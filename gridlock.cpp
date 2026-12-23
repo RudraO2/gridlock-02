@@ -825,6 +825,8 @@ in vec3 vB; in vec3 vK;                           // cars: the point on the unda
 float fold(float x){ x=abs(fract(x)-.5)*2.; return x*x*1.7+x*.3-1.; }
 vec4 folds(vec3 p){ float s=p.z*.9+p.y*1.15,w=sin(s*1.7+p.x*2.9)*.30+sin(p.x*4.7-s*3.1+1.)*.17,u=.5+.5*sin(p.x*2.3-s*3.7+w*3.),v=1.-.75*u; return vec4(fold(p.x*1.7+s*.95+w)*(.35+.65*u),fold(p.x*2.1-s*1.4-w*.8+.3)*v,fold(p.x*4.3+s*2.7+w*2.+.1)*(1.-abs(u*2.-1.)*.6),fold(s*2.3+p.x*.5+w)*(.4+.6*v)); }      // the same as in the vertex shader
 float crease(vec4 f,vec3 k){ return k.x*(.085*f.x+.075*f.y+.022*f.z)+k.y*(.085*f.w+.04*f.y)+k.z*(.03*f.x+.03*f.y); }
+// Clothes that are pushed together: round crests between narrow valleys. x runs across them, f to a metre, A strong; px: metres to a pixel. h: height, v: depth in a valley
+void pleat(float x,float f,float px,float A,inout float h,inout float v){ x=abs(fract(x)-.5)*2.; x*=x; A*=1.-smoothstep(.12,.45,px*f); h+=A*(1.-x); x*=x; v+=A*x*x; }
 #endif
 layout(location=0) out vec4 oC;                    // alpha: how strongly wet ground here mirrors the screen, picked up by the reflection pass
 uniform sampler2DArray uAtlas; uniform sampler2D uRefl,uWear,uWords; uniform sampler2DArrayShadow uShadow; uniform float uPlane;
@@ -836,6 +838,7 @@ const bool hi=true;
 #define ENV(d,r) envAt(d,r,vP)
 vec4 out_(vec3 c,float a){ float s=c.r+c.g+c.b; return vec4(fogged(s>-1.&&s<1e6?min(c,vec3(48.)):vec3(0.),vP),a); }      // what leaves the shader: neither a glint near infinity nor a sliver of a triangle with no direction may get into the smaller copies of the picture
 float ns(vec2 p){return texture(uNoise,p).r;}
+float broad(vec2 p){ p=p*32.+.5; vec2 i=floor(p),f=p-i; return textureLod(uNoise,(i+f*f*(3.-2.*f)-.5)/32.,4.).r-.5; }      // only the broad shapes of the noise, eight to a unit, without kinks from one texel to the next. -.5 .. .5
 
 float shadowTap(vec3 t,float c,mat2 R){
   const vec2 K[8]=vec2[8](vec2(-.32,-.94),vec2(.52,-.68),vec2(.96,-.1),vec2(.46,.52),vec2(-.15,.95),vec2(-.72,.45),vec2(-.85,-.32),vec2(.08,-.12));
@@ -1014,6 +1017,7 @@ void main(){
   float sunv=-1.;                                          // share of the sun that arrives here, if the material has worked it out already
 #ifdef P_BASE
   float rb=length(fwidth(reflect(-V,N)));                  // how far the reflected ray turns from one pixel to the next: gloss is never drawn sharper than that
+  float fuzz=0.;                                           // fibres that stand off the cloth and catch the light along its edge
 #endif
 
 #ifdef P_WALL
@@ -1174,7 +1178,37 @@ void main(){
     else { float w=id==8?.14:1.22; float k=floor(uv.y/w); float f=fract(uv.y/w); vec2 q=vec2(uv.x*.35+h11(k)*7.,uv.y*(id==8?3.5:1.2)); float gr=ns(q)*.7+ns(q*vec2(3.,4.))*.3;
     alb=desat(alb,.86)*(.62+.55*gr)*(id==8?.82+.3*h11(k+2.):1.); float j=pline(uv.y/w,.004/w,f2.y/w); alb*=1.-.65*j; rough=id==8?.75:.55; if(hi) { bh=gr*close-j; bk=.0016; };
     if(id==9){ float sc=smoothstep(.56,.72,texture(uNoise,uv*vec2(.12,1.9)).r); alb=mix(alb,alb*.58,sc*.5); alb*=1.-.35*smoothstep(.55,.8,ns(uv*.17+.2)); } }
-  } else if(id==11){ float w=ns(uv*2.3); alb=desat(alb,.94)*(.88+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
+  } else if(id==11&&((vId>>8&31)==0||(vId>>16&255)==0)){ float w=ns(uv*2.3); alb=desat(alb,.94)*(.88+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
+  } else if(id==11){                               // clothes. The parameter says what they are made of (Fabric) and which part of them this is (Garb), the roughness how far they are pushed together here, the glow byte how many centimetres they measure round
+    int fk=vId>>8&31,pt=vId>>13&7; float G=float(vId>>16&255)*.01,s=vC.a,t=uv.x,b=uv.y,px=max(f2.x*G,f2.y); if(pt==5){ t*=1.25; b*=.4; px=max(f2.x*G*1.25,f2.y*.4); } t=fract(t); bool back=t>.5;
+    float a=min(t,1.-t)*G,h=0.,v=0.,lp=log2(max(px,1e-5)*512.),e=min(a,G*.5-a),d=.0045,dk=.42; vec2 q=vec2(a,b); emi=vec3(0.); wrap=.30; rough=.95; spec=.03; fuzz=.25;      // a: metres from the outer seam, the same over front and back; b: metres along; e: from the nearer seam
+    float w=nsl(q*vec2(2.3,1.4)+.1*float(pt),lp+1.2),g=textureLod(uNoise,q*3.1,lp+1.6).b; alb=desat(alb,.94)*(.86+.16*w+.06*g);
+    bool rib=pt==6||(fk==4||fk==11)&&(pt==1&&b<-.045||pt==2&&b>.525);
+    if(hi&&!rib){
+      vec2 o=vec2(.37,.19)*float(pt); float n1=broad(vec2(a*.50,b*.25)+o),n2=broad(vec2(a*.8+.5,b*.7+.2)+o),lit=smoothstep(-.12,.14,n2);
+      if(pt==1){ vec2 p=vec2(e+.015,.385-b); float r=length(p); pleat(atan(p.y,p.x)*2.3+n1*3.,2.3/max(r,.05),px,.9*exp(-r*4.2)*smoothstep(-.03,.06,p.y)*smoothstep(.0,.06,r),h,v);      // pulled out of the armpits
+        pleat(a*10.+n1*4.,10.,px,lit*smoothstep(.33,-.02,b),h,v); pleat(b*17.+n1*4.+n2*1.5,17.,px,s,h,v); }      // hanging from chest and shoulder blades, pushed up round the waist
+      else if(pt==2){ pleat(b*11.+a*7.+n1*4.,13.,px,.45*lit,h,v); pleat(b*20.+a*9.+n1*5.,22.,px,s*.7,h,v); pleat(b*20.-a*9.+n1*5.+.5,22.,px,s*.7,h,v); }      // a sleeve buckles in diamonds
+      else if(pt==3){ vec2 p=vec2(G*.5-a+.01,b-.075); float r=length(p); pleat(atan(p.y,p.x)*2.6+n1*3.+.3,2.6/max(r,.05),px,(back?.5:.9)*exp(-r*5.)*smoothstep(.01,.07,r),h,v);      // from the crotch across the thigh
+        pleat(a*9.+b*2.5+n1*4.,9.5,px,.5*lit*smoothstep(.10,.30,b),h,v); pleat(b*19.+a*7.+n1*5.,20.,px,s*.75,h,v); pleat(b*19.-a*7.+n1*5.+.5,20.,px,s*.75,h,v); }      // long ones down the leg; behind the knee and over the shoe in diamonds
+      else if(pt==4) pleat(t*14.+n1*1.5,14./G,px,smoothstep(.02,-.30,b),h,v);
+      else if(pt==0) pleat(a*8.+b*6.+n1*4.,10.,px,.4*lit,h,v);
+    }
+    if(rib||fk==3) pleat(t*G/(pt==5?.0105:.0075),pt==5?95.:133.,px,.55,h,v);
+    if(fk==2||fk==10){                             // denim and twill: flat seams down both sides, stitched pockets behind; denim wears pale where it is rubbed
+      float k=min(1.,.005/px),sw=.003+px,seam=pt==3?smoothstep(sw,0.,e)*k:0.,th=pt==3?smoothstep(px+.0012,0.,abs(e-.008))*min(1.,.0014/px):0.,rub=0.;
+      if(pt==3){ float x=a-G*.25; vec2 y=vec2(x/.075,(b-.12)/.075); if(back){ rub=.6*exp(-dot(y,y)); vec2 c=vec2(abs(x),b-.105); float pk=max(c.x-.060+max(c.y,0.)*.12,max(c.y-.066+c.x*.32,-c.y-.066)); seam=max(seam,smoothstep(sw,0.,abs(pk))*k); th=max(th,max(smoothstep(px+.0012,0.,abs(pk+.006)),step(pk,0.)*smoothstep(px+.0012,0.,abs(c.y+.046)))*min(1.,.0014/px)); h+=.45*smoothstep(px+.001,-px,pk); }
+        else rub=exp(-y.x*y.x)*(.55*smoothstep(.05,.18,b)*smoothstep(.48,.30,b)+.8*exp(-pow((b-.47)/.055,2.))); }
+      if(fk==2){ alb*=.80+.36*nsl(q*vec2(3.7,.9),lp+1.9); rub=clamp(rub+(h-.35)*.30,0.,1.)*(.55+.9*w); alb=mix(alb,alb*1.7+vec3(.018,.020,.022),rub*.62); alb=mix(alb,vec3(.34,.20,.07),th*.55*step(.25,fract(b/.0042)*step(px,.002)+step(.002,px))); } else alb*=1.+.25*th;
+      v+=seam*.8; fuzz=.10; dk=.40; d=.0040; }
+    else if(fk==4){ d=.0060; dk=.30; wrap=.40; fuzz=.55; alb*=.93+.14*nsl(q*7.,lp+2.8); }                             // fleece
+    else if(fk==3){ fuzz=.45; alb*=.92+.16*nsl(q*9.,lp+3.2); }                                                             // knitted
+    else if(fk==5){ pleat(t*G*42.+broad(q*1.7)*3.,42.,px,s*.8,h,v); d=.0035; rough=.50; spec=.045; wrap=.10; fuzz=0.; }  // quilted nylon: small puckers along the stitching
+    else if(fk==11){ d=.0036; rough=.52; spec=.045; wrap=.10; fuzz=0.; }                                                   // the smooth stuff of a tracksuit
+    else if(fk==6){ d=.0045; dk=.30; fuzz=.40; alb*=.92+.16*nsl(q*vec2(11.,5.),lp+3.5); }                               // wool
+    else if(fk==7){ d=.0032; dk=.50; rough=.40; spec=.05; wrap=0.; fuzz=0.; alb*=.86+.30*nsl(q*5.+.3,lp+2.3); }          // leather
+    else if(fk==8){ vec2 u=abs(fract(q/.0062)-.5)*2.; float nr=1.-smoothstep(.0012,.0034,px); h+=nr*.30*max(u.x,u.y); alb*=1.+nr*.30*(max(u.x,u.y)-.667); }      // waffle knit
+    v=min(v,1.); alb*=(1.+.05*(h-.4))*(1.-dk*v); ao=1.-.45*v; if(hi){ bh=h*d; bk=1.; }
   } else if(id==16){ emi=alb*(em+1.5*uGain);             // neon, lamps
   } else if(id==17){                               // car paint under clear coat. Some colours carry flakes, all carry dust near the sills and streaks where the rain ran down
     vec3 b=vB; float sat_=max(alb.r,max(alb.g,alb.b)),fl=(vId>>24&1)!=0?step(sat_,.62):0.; clear=1.; rough=max(rough,.42); alb=desat(alb,.94)*(.80+.08*ns(vP.xz*.5));
@@ -1217,6 +1251,7 @@ void main(){
     if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.10+.90*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min(b*4.,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
     else Fc=.04+.96*Fc;
     c=mix(c,ENV(r,gr),Fc*clear); c+=(uSunCol*pow(max(dot(R,uSun),0.),e)*g*sn+sl)*clear; }
+  if(fuzz>0.) c+=dcol*(amb+uSunCol*(sn*.20))*(fuzz*pow(1.-nv,3.));
   if(id==18) c+=vec3(.5,.13,.06)*dcol*uSunCol*smoothstep(-.35,.15,ndl)*smoothstep(.45,.05,ndl)*sn*.5;
   if((id==18||id==11)&&uNight>.01) c+=dcol*vec3(.70,.82,1.)*uNight*(.055+.24*pow(1.-nv,2.5)*max(.35+N.y,0.))*smoothstep(16.,6.,distance(vP,uCam));      // people close by never sink into the dark altogether
 #endif
