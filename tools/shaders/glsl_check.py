@@ -9,11 +9,13 @@ fragment stage, which a compiler of single stages cannot see. Exit code 1 if any
 import concurrent.futures as cf
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 
-GLSLC = os.path.join(os.environ["LOCALAPPDATA"], r"Android\Sdk\ndk\28.2.13676358\shader-tools\windows-x86_64\glslc.exe")
+
+GLSLC = shutil.which("glslc") or os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Android\Sdk\ndk\28.2.13676358\shader-tools\windows-x86_64\glslc.exe")
 
 
 def strings(text):
