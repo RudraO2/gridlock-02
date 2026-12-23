@@ -1204,10 +1204,11 @@ void main(){
     // Wheels polish two tracks into a lane and leave them paler; between them it is dark with oil, most of all where cars wait for the light
     float lane=road||deck?1.:0.,trk=lane*smoothstep(.46,.10,abs(ln-.78)+(q-.5)*.16)*smoothstep(hw-1.8,hw-2.6,abs(t))*(.45+lw.x)*(.35+.65*age),drip=lane*smoothstep(.56,.06,ln+(q-.5)*.5)*smoothstep(.22,.70,lw.y)*(1.+.7*smoothstep(26.,6.,go)*smoothstep(1.,3.,go));
     float sw=mix(.07,.5,smoothstep(.0008,.0048,fg)),stn=smoothstep(.66-sw,.66+sw,g);      // pale stones in the dark binder, sharp where they are seen one by one
-    a*=(1.+.16*trk)*(1.-.24*drip); a*=(.88+.42*stn)*(.78+.44*n1.b)*(.85+.30*n0.b);
+    a*=(1.+.16*trk)*(1.-.24*drip); stn=mix(stn,.5,.45*smoothstep(.001,.004,fg)); a*=(.95+.28*stn)*(.78+.44*n1.b)*(.85+.30*n0.b);
     a*=1.-.80*ck; a=mix(a,vec3(.020,.020,.022),seal*.88); a*=1.-.36*oil; rough=.94-.16*trk-.16*oil-.26*seal;
     float gut=smoothstep(-1.2,-.05,e+(q-.5)*.9),dust=smoothstep(-.62,-.12,e+(q-.5)*.5+(n1.b-.5)*.12)*(1.-uWet); a*=1.-.34*gut; a=mix(a,vec3(.112,.100,.082)*(.6+.8*l),dust*.42); vec4 lf=litter(p,smoothstep(-.8,-.15,e+(q-.5)*.6)*smoothstep(.46,.66,lw.x*.6+n0.g*.4)*.62,fg); a=mix(a,lf.rgb,lf.a);      // what lies along the kerb
-    if(id==19){ float k=smoothstep(.26,.50,texture(uNoise,p*.9+.3).r*.6+ns(p*.17)*.55)*(1.-.85*ck)*(1.-.35*trk); a=mix(a,desat(alb,.82)*(.55+.30*q+.16*g)*(.90+.20*n1.b),mix(k*.90,.72*(1.-.35*trk),smoothstep(.05,.3,fg))); rough=.75; }
+    if(id==19){ vec4 nw=texture(uNoise,p*.31+.3); float wn=.30+.22*trk+.16*(ns(p*.17)-.5),k=smoothstep(wn-.05,wn+.07,(1.-g)*.45+nw.b*.35+nw.r*.42)*(1.-.85*ck);      // worn off the tops of the stones, most where the wheels run
+       a=mix(a,desat(alb,.82)*(.55+.30*q+.16*g)*(.90+.20*n1.b),mix(k*.90,.72*(1.-.35*trk),smoothstep(.05,.3,fg))); rough=.75; }
     alb=a; if(vP.y<3.&&p.y>-7.) wet=puddle(p); film=pools(p); if(film.x>0.){ float r=smoothstep(-.75,-.25,e+(q-.5)*.7)*smoothstep(.35,.85,uWet)*step(-8.,e); film.y=max(film.y,r); film.z=max(film.z,r*.4); }      // rain runs off along the kerb
     if(hi&&fg<.05) { bh=(g*.55*(1.-smoothstep(.002,.007,fg))+n1.b*.55*(1.-smoothstep(.003,.0085,min(fp.x,fp.y))))*(1.-seal)+l*.3-ck*.6+seal*.3-cut*.35; bk=.0042*(1.-smoothstep(.01,.05,fg)); };
   } else if(id==3){                                // sidewalk flags: a brushed middle in a border smoothed with the trowel, joints, gum, stains, a hairline crack here and a new flag there
@@ -1252,7 +1253,8 @@ void main(){
   } else if(id==27){                               // big water: wind waves, a sun path, foam along the shore; colour = its body, param = how rough
     vec2 p=vP.xz; float amp=.35+1.1*par+.25*uRain,sh=shadowAt(vP,vec3(0,1,0)); vec4 wv=river(p,amp); float shore=min(min(abs(p.x+478.),abs(p.x+1270.)),abs(p.x-1908.)); if(min(shore,0.)<0.) shore=0.; vec2 g=wv.xy; if(fg<.16){ vec4 e=texture(uWave,(p+vec2(.61,.79)*uTime*.9)/3.7+.5); float k=(1.-smoothstep(.07,.16,fg))*(.15+wv.w)*.42*amp; g+=e.xy*k; } if(uRain>.05&&fg<.12) g+=dropRings(p,.9,1.1)*.10*uRain;      // close by short ripples show that run across the wind
     N=normalize(vec3(-g.x,1.,-g.y)); float nv=max(dot(N,V),.001),flat_=max(V.y,.001),F=.02+.98*pow(1.-max(nv,.06),5.); F*=1./(1.+wv.z*9.); vec3 R=reflect(-V,N); R.y=abs(R.y)+.02+wv.z*.6; R=normalize(R);
-    vec3 body=alb*(uPal[8].rgb*.42+uSunCol*sh*.16*max(uSun.y,0.))*mix(.75,1.35,wv.w); vec3 c=body*(1.-F)+envOpen(R,clamp(.12+wv.z*2.,0.,.6))*F;
+    vec3 body=mix(alb,vec3(.075,.090,.078),.55)*(uPal[8].rgb*.62+uSunCol*sh*.24*max(uSun.y,0.))*mix(.85,1.22,wv.w);      // silt: the river is grey-green and lit from inside, not a black mirror
+     vec3 c=body*(1.-F)+envOpen(R,clamp(.12+wv.z*2.,0.,.6))*F;
     vec3 H=normalize(V+uSun); float a2=clamp(.0009+wv.z*1.1,.0009,.25); float ch=max(dot(N,H),1e-3),tn=(1.-ch*ch)/(ch*ch),D=exp(-tn/a2)/(PI*a2*ch*ch*ch*ch); c+=uSunCol*sh*min(D*.06,14.)*(.02+.98*pow(1.-max(dot(V,H),0.),5.))*max(uSun.y*2.,.12)/max(nv,.08);      // slopes inside the pixel widen the highlight, so the glitter path never sparkles
     float fn=nsl(p*.11+uTime*vec2(.011,-.007),0.)*.6+nsl(p*.031-uTime*vec2(.004,.006),0.)*.4,lace=1.-5.*abs(nsl(p*.19+(fn-.5)*.35+uTime*vec2(.004,-.003),0.)-.5),edge=smoothstep(7.,.2,shore+(fn-.5)*7.+sin(uTime*.6+p.y*.07)*.8),fo=edge*mix(smoothstep(.35,.95,lace),.8,smoothstep(.9,.1,shore+sin(uTime*.9+p.y*.21)*.4))*smoothstep(.02,.35,lace+edge*.5); fo=max(fo,smoothstep(.70,.80,wv.w+.12*(fn-.5))*.5*par*(1.-smoothstep(.2,1.2,fg))); c=mix(c,vec3(.62,.66,.68)*(uPal[8].rgb*.55+uSunCol*sh*.35),fo*.75);
     vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,clamp(.12+wv.z*2.,0.,.7),0.,dl,sl); c+=sl*.5+dl*alb*.3; oC=out_(c,F*(1.-fo)*(1.-hazeAmt(vP))*step(.5,float(hi))); return;

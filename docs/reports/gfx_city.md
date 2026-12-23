@@ -208,4 +208,17 @@ Flicker of the lean state (llvmpipe): skate 4.8, turtle 4.2, lofts 3.1, wall 4.5
 1. On a graphics card: capture with -f -p for turtle, parkave, midtown, skynight, river, cpark against `base`. If P_WALL is too dear at night, narrow the range of the far bars first (`nr`).
 2. The messages of 10.3 are still not sent.
 3. C10 plain walls, the rest of C11 (sign lamps are white lumps by night, neon), C13 far view, C14 street furniture.
-4. Seen on the way and belonging to gfx-light: a woven pattern in the reflections on dry asphalt at Times Square by night (this branch lacks its commit a847019).
+4. For gfx-light: **its sharpening (d854e1a, `uCrisp` .13) roughly doubles the flicker of fine ground.** Crosswalk at Fifth Avenue (`furn 790 ~1.6 452 -60 -6 60 15 0 static=1`), share of points that change
+   over 2 cm: 4.3 % before the merge, 9.7 % after it, 4.5 % with the sharpening off, 6.1 % at half strength. Calmer road grain on this side brings 9.7 to 7.3 %; together with half strength 4.9 %. Proposal: `uCrisp` .065.
+   Not changed here, because the last pass is theirs.
+
+### Added after the table above
+| Commit | Item | Seen |
+|---|---|---|
+| 38de756, 0affc35 | trees of New Jersey and yards with limbs, bushes, hoods for the lamps of big boards | New Jersey by day, Times Square at night |
+| ad3c66e | dense picture for flower beds and bushes (layer 6 of `makeLeaves`), lamps pale by day | parkave, New Jersey |
+| aa4d455 | merge of gfx-light cf47270, not its unfinished tip | times, turtle, sidenight, rainnight, cpark: shadows present by sun and moon, no weave on dry asphalt |
+| 94ac895 | C10 plain brick: soot, patches, walled-up openings. A small gain; the baked brick picture of the design is not built | wall, sidenight, a roof view |
+| the one after | paint wears off the stones instead of in blots; river grey-green and lit from inside; calmer road grain | Fifth Avenue, jersey, river, bridge, river at night |
+
+Still open: baked brick (C10), neon that keeps its width far away (C11), C13 far view, C14 street furniture (grates, hydrants, bags, newspaper boxes).
