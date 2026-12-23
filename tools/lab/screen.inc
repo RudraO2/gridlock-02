@@ -113,7 +113,7 @@ static void shot(const std::string &name, int warm = 3) {
   if (!scr.w) return;
   R.scale = 1;
   R.budget = 1e9f;  // slow as this is, nothing may be left out
-  for (int k = 0; k < warm; k++) game.draw(seen, 1 / 60.f, scr.fb, scr.w, scr.h, 1);
+  for (int k = 0; k < warm; k++) game.draw(seen, k ? 1 / 60.f : .4f, scr.fb, scr.w, scr.h, 1);  // the first one lets the interface come to rest
   grab(name);
 }
 }  // namespace lab

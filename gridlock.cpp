@@ -21,7 +21,7 @@
 //    SPACE ........... jump, handbrake, ollie, hop   SHIFT ... sprint, manual, wheelie
 //    J K L U I O N M . tricks on board, BMX and motorcycle
 //    J or left click . punch, swing, fire            Q or right click ... aim
-//    1 2 3 4 ......... fists, bat, pistol, SMG       X ....... crouch
+//    1 2 3 4 5, wheel  weapons, T held: all of them   X ....... crouch
 //    E ............... talk, buy, answer the phone, grab a bumper on the board
 //    Z ............... cinematic replay of the last trick, stunt or crash
 //    H horn, siren     B radio, music     V look back     C camera     R back on the wheels
@@ -391,7 +391,8 @@ struct Input {
   bool down[K_COUNT] = {}, hit[K_COUNT] = {}, rel[K_COUNT] = {};
   bool any = false;
   float mx = 0, my = 0;
-};  // mx, my: mouse travel since the last tick, points
+  int wheel = 0;
+};  // mx, my: mouse travel since the last tick, points. wheel: notches of the mouse wheel, up is positive
 
 static float gTime = 0;  // world time in seconds; drives water, signs and signals (rewinds during replay)
 
@@ -29112,12 +29113,13 @@ struct Event {
   vec3 p;
   float mag;
   int who, by;
+  float r = 9;  // of a blast: how far it reaches
 };  // who: vehicle, pedestrian or prop index; by: 0 the player, -1 nobody in particular, else a DriverKind. mag: closing speed, points, seconds or dollars as
     // fits the type
 struct EventBus {
   std::vector<Event> now, last;
-  void push(int t, vec3 p, float mag = 0, int who = -1, int by = -1) {
-    if (now.size() < 256) now.push_back({t, p, mag, who, by});
+  void push(int t, vec3 p, float mag = 0, int who = -1, int by = -1, float r = 9) {
+    if (now.size() < 256) now.push_back({t, p, mag, who, by, r});
   }
   void flip() {
     last.swap(now);
@@ -29125,6 +29127,14 @@ struct EventBus {
   }
 };  // read `last`
 static EventBus gEvents;
+// How hard a blast takes somebody at p: 1 in the middle, 0 from its edge on, and a quarter behind a wall.
+static float blastAt(const Event &e, vec3 p) {
+  const vec3 o = e.p + vec3{0, .4f, 0}, d = p - o;
+  const float l = len(d);
+  if (l >= e.r) return 0;
+  const float k = (1 - l / e.r) * std::min(1.5f, e.mag);
+  return l > 1.5f && W.ray(o, d / l, l) < l - .3f ? k * .25f : k;
+}
 
 // After dark: pools of warm light under the lantern posts nearest the camera. The posts are baked into the tiles; each leaves an emitter of kind 5 at its bell.
 static void lanternLights(vec3 eye) {
@@ -31666,17 +31676,20 @@ static void gripAlong(BodyIn &b, int q, vec3 t) {
   vec3 pm = norm(cross(t, fd));
   (q ? b.pmR : b.pmL) = pm * (q ? .112f : -.112f);
 }
-// Both hands on a gun pointed along d. kick 0..1 is the recoil; small guns are held at arm's length, long ones close.
-static void aimPose(BodyIn &b, vec3 d, bool smg, float w, float kick) {
+// Both hands on a gun pointed along d. kick 0..1 is the recoil. lead: how far ahead of the grip the other hand holds it; 0 is a small gun, held at arm's length,
+// long ones are pulled into the shoulder. high: raised by so much, for what lies on the shoulder. Returns the grip.
+static vec3 aimPose(BodyIn &b, vec3 d, float lead, float w, float kick, float high = 0) {
+  const bool big = lead > 0;
   vec3 up = norm(projPlane({0, 1, 0}, d)), r = cross(d, up), ch = b.pelvis + b.spine * .36f;
   b.look = norm(lerp(b.look, d, w));
   vec3 f0 = norm(flat(d)), sr = cross(f0, vec3{0, 1, 0});
-  b.shR = norm(lerp(b.shR, projPlane(sr + f0 * (smg ? -.30f : .10f), b.spine), w));
+  b.shR = norm(lerp(b.shR, projPlane(sr + f0 * (big ? -.30f - lead * .5f : .10f), b.spine), w));
   b.hipR = norm(lerp(b.hipR, projPlane(sr - f0 * .12f, b.up), w * .6f));
-  vec3 g = ch + vec3{0, smg ? .06f : .15f, 0} + d * (smg ? .30f : .48f) + r * (smg ? .12f : .05f) - d * (.07f * kick) + up * (.05f * kick);
+  vec3 g = ch + vec3{0, (big ? .06f + lead * .16f : .15f) + high, 0} + d * (big ? .30f : .48f) + r * (high > 0 ? .19f : big ? .12f : .05f) - d * (.07f * kick) + up * (.05f * kick);
   reachTo(b, 1, g, -up * .9f + r * .5f, w, -r * .112f);
-  reachTo(b, 0, smg ? g + d * .13f - r * .03f + up * .012f : g - r * .055f - up * .035f - d * .01f, -up * .8f - r * .6f, w,
-          smg ? up * .1f + r * .05f : r * .112f);
+  reachTo(b, 0, big ? g + d * lead - r * .03f + up * (lead > .2f ? .032f : .012f) : g - r * .055f - up * .035f - d * .01f, -up * .8f - r * .6f, w,
+          big ? up * .1f + r * .05f : r * .112f);
+  return g;
 }
 
 // ---- working with finished skeletons ---------------------------------------------
@@ -32010,9 +32023,9 @@ struct DebS {
   quat q;
   int16_t mesh = -1, dent = -1;
   vec3 col;
-};  // a flying piece: mesh >= 0 is a PropKind, 100 + kind * VP_N + part is a car part. p, q place the mesh as it is modelled: a prop by its foot, a car part in
+};  // a flying piece: mesh >= 0 is a PropKind, 100 + kind * VP_N + part is a car part, 1000 + weapon something thrown. p, q place the mesh as it is modelled: a prop by its foot, a car part in
     // the body frame of its car. dent: the shape a car part was torn off in, for inst()
-static const int DEB_N = 40;
+static const int BIT_N = 40, LOB_N = 14, DEB_N = BIT_N + LOB_N;  // pieces of cars and street furniture; grenades, bottles and rockets behind them
 
 // ---- vehicle bodies ----------------------------------------------------------
 // A car is cut out of a few smooth master surfaces: a tub (plan outline swept by a height profile), the lid over it (hood and deck)
@@ -35740,6 +35753,7 @@ struct Garage {
   void solve(float dt);
   void people(float dt);
   void explode(int i, int by = -1);
+  void shock(vec3 at, float R, float power, int by, int skip);
   void hurt(int i, vec3 p, vec3 dir, float amount, int by = -1);
   void draw(const Snap &s, const View &v);  // below, once Snap is known
 };
@@ -35830,7 +35844,8 @@ struct Snap {
   vec3 pos, vel, up{0, 1, 0};
   float heading = 0, shake = 0;
   int flags = 0, mode = PM_BOARD, veh = -1, item = 0;
-  vec3 aim;  // item: what is in the player's hand (a Weapon), + 16 while the muzzle flashes; aim: where he points a gun, 0 when he does not
+  vec3 aim;  // item: what is in the player's hand (a Weapon and IT_ bits); from bit 8 on, how far its moving part is back, 0..255. aim: where he points a gun, 0 when he does not
+  vec3 grip;  // where that gun is held; the hands may be somewhere else for a moment, at the magazine or the bolt
   NpcS npc[NPC_ALL];
   BirdS bird[BIRD_N];
   VehS veh_[VEH_MAX];
@@ -35858,6 +35873,7 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
   o.veh = n.veh;
   o.item = n.item;
   o.aim = lerp(a.aim, b.aim, t);
+  o.grip = lerp(a.grip, b.grip, len(a.grip - b.grip) > 1 ? 1 : t);
   for (int i = 0; i < NPC_ALL; i++) {
     const NpcS &x = a.npc[i], &y = b.npc[i];
     NpcS &z = o.npc[i];
@@ -35933,8 +35949,48 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
   }
 }
 
+// ---- weapons ----
+// Every number of a weapon stands here and nowhere else. New ones go to the end: saved games keep the index.
+enum Weapon { WP_FISTS, WP_BAT, WP_PISTOL, WP_SMG, WP_KNIFE, WP_TIRE, WP_DECK, WP_REVOLVER, WP_SHOTGUN, WP_RIFLE, WP_SNIPER, WP_GRENADE, WP_MOLOTOV, WP_ROCKET, WP_N };
+enum WeaponKind { WK_MELEE, WK_GUN, WK_TUBE, WK_THROW };
+struct WeaponSpec {
+  const char *name;
+  int kind, slot;                            // slot: the number key that reaches for it
+  bool two, automatic;                       // two: held with both hands close to the body. automatic: fires as long as the trigger is down
+  float dmg, every;                          // dmg: 1 is a passer-by's life. every: seconds between two shots
+  float spread, bloom, most, climb;          // radians: how far a shot strays, what each one adds to that and up to where, and how much it lifts the view
+  float range, full, far, low;               // metres; a bullet does all its damage up to full and low times that from far on
+  float push, head;                          // push: m/s whoever is hit is knocked back with. head: damage there
+  int pellets, mag;
+  float reload;                              // seconds; for the shotgun per shell
+  int cap, box;                              // the most he carries, and how many rounds a box holds
+  long price, boxPrice;
+  float tip, lead;                           // metres from the grip to the muzzle and to where the other hand holds it
+};
+static const WeaponSpec ARMS[WP_N] = {
+    {"Fists", WK_MELEE, 1, 0, 0, .15f, 0, 0, 0, 0, 0, 1.05f, 0, 0, 1, 1.6f, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0},
+    {"Bat", WK_MELEE, 2, 0, 0, .50f, 0, 0, 0, 0, 0, 1.55f, 0, 0, 1, 5.5f, 1, 1, 0, 0, 0, 1, 40, 0, 0, 0},
+    {"Pistol", WK_GUN, 3, 0, 0, .35f, .16f, .007f, .006f, .024f, .0085f, 100, 35, 90, .6f, 2.0f, 3, 1, 15, 1.25f, 300, 34, 220, 30, .24f, 0},
+    {"Submachine gun", WK_GUN, 4, 1, 1, .22f, .085f, .017f, .0030f, .028f, .0046f, 100, 25, 60, .5f, 1.5f, 2.2f, 1, 30, 1.75f, 400, 90, 900, 120, .46f, .13f},
+    {"Knife", WK_MELEE, 2, 0, 0, .40f, 0, 0, 0, 0, 0, 1.15f, 0, 0, 1, 1.4f, 1, 1, 0, 0, 0, 1, 30, 0, 0, 0},
+    {"Tire iron", WK_MELEE, 2, 0, 0, .38f, 0, 0, 0, 0, 0, 1.35f, 0, 0, 1, 4.2f, 1, 1, 0, 0, 0, 1, 25, 0, 0, 0},
+    {"Skateboard", WK_MELEE, 2, 0, 0, .45f, 0, 0, 0, 0, 0, 1.45f, 0, 0, 1, 5.2f, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0},
+    {"Revolver", WK_GUN, 3, 0, 0, 1.05f, .40f, .004f, .018f, .034f, .034f, 130, 45, 110, .7f, 4.6f, 3, 1, 6, 2.1f, 96, 18, 650, 45, .27f, 0},
+    {"Pump shotgun", WK_GUN, 4, 1, 0, .14f, .80f, .052f, .006f, .012f, .044f, 45, 8, 30, .25f, 1.6f, 1.5f, 9, 6, .46f, 64, 16, 900, 40, .68f, .35f},
+    {"Rifle", WK_GUN, 4, 1, 1, .30f, .100f, .0050f, .0022f, .016f, .0060f, 160, 70, 140, .75f, 2.2f, 2.5f, 1, 30, 2.0f, 300, 60, 3500, 150, .66f, .30f},
+    {"Scoped rifle", WK_GUN, 4, 1, 0, 1.6f, 1.25f, .0006f, 0, 0, .050f, 420, 420, 421, 1, 7, 4, 1, 5, 2.6f, 40, 10, 6000, 120, .86f, .29f},
+    {"Grenade", WK_THROW, 5, 0, 0, 1.6f, .8f, 0, 0, 0, 0, 60, 0, 0, 1, 0, 1, 1, 0, 0, 10, 2, 120, 200, 0, 0},
+    {"Molotov", WK_THROW, 5, 0, 0, .28f, .8f, 0, 0, 0, 0, 50, 0, 0, 1, 0, 1, 1, 0, 0, 10, 2, 60, 100, 0, 0},
+    {"Rocket launcher", WK_TUBE, 5, 1, 0, 3, .9f, .004f, 0, 0, .040f, 300, 0, 0, 1, 0, 1, 1, 1, 2.6f, 10, 2, 12000, 900, .66f, .20f}};
+static GpuMesh gArms[WP_N], gMoving[WP_N];  // built by Player::makeGuns. gMoving: the part that slides or turns
+static bool isGun(int w) { return ARMS[w].kind == WK_GUN || ARMS[w].kind == WK_TUBE; }
+static bool longGun(int w) { return ARMS[w].two; }
+static bool deadly(int w) { return ARMS[w].kind != WK_MELEE; }  // people put their hands up
+static float falloff(const WeaponSpec &s, float d) { return s.far > s.full ? lerp(1.f, s.low, sat((d - s.full) / (s.far - s.full))) : 1; }
+// What a snapshot keeps in the hand: the weapon in the low five bits and these
+enum { IT_KIND = 31, IT_LEFT = 32, IT_FLASH = 64, IT_BUSY = 128 };  // left: in the left hand. busy: the left hand is off the gun, loading it
+
 // The player, as every other system sees them. p, v and yaw are right in every mode.
-enum Weapon { WP_FISTS, WP_BAT, WP_PISTOL, WP_SMG, WP_N };
 struct Hero {
   PMode mode = PM_BOARD;
   vec3 p{-33, 0, -1}, v;
@@ -35943,15 +35999,22 @@ struct Hero {
   float hp = 1, armor = 0, stamina = 1;
   long cash = 40;
   float heat = 0;
-  int weapon = WP_FISTS, ammo[WP_N] = {};
-  bool has[WP_N] = {true, false, false, false};
+  int weapon = WP_FISTS, ammo[WP_N] = {}, clip[WP_N] = {};  // ammo: every round he carries, those in the magazine (clip) included
+  bool has[WP_N] = {true};
+  struct Sting {
+    float t = -9;
+    vec3 from;
+  } sting[4];
+  int stung = 0;  // who has just hurt him, for the marks round the middle of the picture
   bool dead = false, busted = false;
   float deadT = 0, aim = 0;
   vec3 look{1, 0, 0};  // heat: 0..5 stars; look: where the camera points
+  bool low = false;  // crouched, for whoever takes aim at him
   int stars() const { return (int)ceilf(heat - .01f); }
   bool riding() const { return mode == PM_CAR || mode == PM_BIKE; }
-  void hurt(float a) {
+  void hurt(float a, const vec3 *from = nullptr) {
     if (dead) return;
+    if (from) sting[stung++ & 3] = {gTime, *from};
     float s = std::min(armor, a * .7f);
     armor -= s;
     hp -= a - s;
@@ -35964,6 +36027,11 @@ struct Hero {
   }
 };
 static Hero hero;
+struct Fallen {
+  vec3 p;
+  int w, n;
+};
+static std::vector<Fallen> gFallen;  // weapons that have just slipped out of somebody's hand; Places picks them up from here
 // ---- particles, tyre marks and everything else that glows, smokes or splashes ----
 struct Particle {
   vec3 p, v;
@@ -36000,7 +36068,7 @@ struct Fx {
 
   // ---- effects other systems ask for ----
   // Each request goes into a log with its moment and its own random seed, so that the cinematic replay shows the same sparks again.
-  enum Ask { A_BURST, A_SMOKE, A_FIRE, A_SPARKS, A_SHARDS, A_SPLASH, A_BOOM, A_FLASH, A_TYRE, A_DUST, A_EXHAUST, A_WAKE };
+  enum Ask { A_BURST, A_SMOKE, A_FIRE, A_SPARKS, A_SHARDS, A_SPLASH, A_BOOM, A_FLASH, A_TYRE, A_DUST, A_EXHAUST, A_WAKE, A_TRACER };
   struct Call {
     float t;
     int what, n, kind;
@@ -36041,7 +36109,19 @@ struct Fx {
     ask(A_BOOM, p, {0, 0, 0}, power);
     mark(p, {0, 0, 0}, 0, .9f, SF_ASPHALT, 2.4f * power);
   }
-  void flash(vec3 p, vec3 d) { ask(A_FLASH, p, d); }  // gun muzzle
+  void flash(vec3 p, vec3 d, float k = 1) { ask(A_FLASH, p, d, k); }  // gun muzzle; k: how big a gun
+  void tracer(vec3 p, vec3 d, float L) { ask(A_TRACER, p, d, L); }  // a bullet on its way
+  // Burning ground. It carries its time like the marks, so a replay shows it too.
+  struct Hearth {
+    vec3 p;
+    float t, r, life;
+  };
+  std::vector<Hearth> hearth;
+  void blaze(vec3 p, float rad, float life) {
+    hearth.push_back({p, gTime, rad, life});
+    if (hearth.size() > 40) hearth.erase(hearth.begin());
+    mark(p, {0, 0, 0}, 0, .8f, SF_ASPHALT, rad * 1.1f);
+  }
   void tyre(vec3 p, vec3 v, float k, int surf) {
     ask(A_TYRE, p, v, k, surf == SF_GRASS || surf == SF_DIRT ? 1 : 0);
   }  // smoke off a sliding tyre, or dirt thrown up
@@ -36140,10 +36220,15 @@ struct Fx {
         break;
       }
       case A_FLASH:
-        add(p + v * .07f, v * 2.5f, .055f, .10f, .17f, {1, .78f, .4f}, 1, FLAME, 0);
-        add(p + v * .2f, v * 5.f, .045f, .05f, .10f, {1, .7f, .3f}, 1, FLAME, 0);
-        add(p + v * .1f, v * 1.4f + vec3{0, .3f, 0}, .7f, .04f, .30f, {.75f, .74f, .72f}, .16f, VAPOUR, -.3f, 2);
-        shine(p + v * .2f, {2.4f, 1.5f, .6f}, 5, .06f);
+        k = std::max(k, .6f);
+        add(p + v * (.07f * k), v * 2.5f, .055f, .10f * k, .17f * k, {1, .78f, .4f}, 1, FLAME, 0);
+        add(p + v * (.2f * k), v * (5.f * k), .045f, .05f * k, .10f * k, {1, .7f, .3f}, 1, FLAME, 0);
+        for (int i = 0; i < (int)(1.4f * k); i++)
+          add(p + v * .1f, v * (1.4f * k) + r.dir() * (.3f * (k - 1)) + vec3{0, .3f, 0}, .7f * k, .04f, .30f * k, {.75f, .74f, .72f}, .16f, VAPOUR, -.3f, 2);
+        shine(p + v * .2f, vec3{2.4f, 1.5f, .6f} * k, 5 * sqrtf(k), .06f);
+        break;
+      case A_TRACER:
+        add(p + v * .6f, v * 260, std::min(k / 260, .4f), .0045f, .003f, {8, 6, 3}, .9f, SPARK, 0);
         break;
       case A_TYRE:
         if (q.y > .5f) {
@@ -36351,6 +36436,18 @@ struct Fx {
       if (g.t < g.life) glow[ng++] = g;
     }
     glow.resize(ng);
+    for (const Hearth &q : hearth)
+      if (s.t > q.t && s.t < q.t + q.life && len(q.p - s.pos) < 150) {
+        const float k = smooth(0, .35f, s.t - q.t) * smooth(q.life, q.life - 2.5f, s.t - q.t), area = q.r * q.r;
+        for (float n = (26 + 20 * area) * k * dt + r.f(); n >= 1; n--) {
+          const float a = r.r(0, TAU), o = sqrtf(r.f()) * q.r;
+          add(q.p + vec3{cosf(a) * o, r.r(.02f, .12f), sinf(a) * o}, {r.r(-.25f, .25f), r.r(.7f, 1.9f), r.r(-.25f, .25f)}, r.r(.28f, .62f), r.r(.18f, .36f) * (.6f + .4f * k), .07f,
+              {1, r.r(.52f, .66f), r.r(.16f, .28f)}, .9f, FLAME, -2.4f, .9f);
+        }
+        if (r.f() < 6 * k * dt) add(q.p + vec3{r.r(-.3f, .3f) * q.r, .8f, r.r(-.3f, .3f) * q.r}, {r.r(-.2f, .2f), 1.5f, r.r(-.2f, .2f)}, r.r(1.6f, 3), .4f, 1.7f, {.12f, .115f, .11f}, .5f, VAPOUR, -.5f, .7f);
+        if (r.f() < 7 * k * dt) add(q.p + vec3{r.r(-.6f, .6f) * q.r, .3f, r.r(-.6f, .6f) * q.r}, {r.r(-.6f, .6f), r.r(1.4f, 3), r.r(-.6f, .6f)}, r.r(.5f, 1.2f), .006f, .003f, {9, 4.4f, 1.3f}, 1, SPARK, -1.2f, .6f);
+        if (r.f() < 14 * dt) shine(q.p + vec3{0, .7f, 0}, vec3{3.6f, 1.55f, .45f} * (k * r.r(.8f, 1.1f) * std::min(1.4f, .5f + q.r * .4f)), 7 + 2 * q.r, .2f);
+      }
     for (const Spout &q : spout)
       if (s.t > q.t && s.t < q.t + 45 && len(q.p - s.pos) < 110) {  // the main under a broken hydrant blows for a while
         float k = smooth(45, 38, s.t - q.t);
@@ -38806,7 +38903,7 @@ static Skel npcSkel(const NpcS &n, const Look &l, const Snap &s) {
       m.crouch = n.cheer;
       BodyIn b = moveBody(n.p, n.yaw, m, l, s.t);
       vec3 f = yawDir(n.yaw);
-      aimPose(b, f * cosf(n.a) + vec3{0, sinf(n.a), 0}, false, 1, n.b);
+      aimPose(b, f * cosf(n.a) + vec3{0, sinf(n.a), 0}, ARMS[std::min((int)n.item & IT_KIND, WP_N - 1)].lead, 1, n.b);
       return sized(solveBody(b), n.p, l.scale);
     }
     default:
@@ -38895,10 +38992,31 @@ enum Sfx {
   SX_SHUTTER,
   SX_PHONE,
   SX_HANDBRAKE,
+  SX_MAGNUM,  // shots, up to SX_SNIPE
+  SX_SHOTGUN,
+  SX_RIFLE,
+  SX_SNIPE,
+  SX_PUMP,
+  SX_BOLT,
+  SX_MAGOUT,
+  SX_MAGIN,
+  SX_RACK,
+  SX_SHELL,
+  SX_PIN,
+  SX_BOUNCE,
+  SX_WHUMP,
+  SX_LAUNCH,
+  SX_TICK,
+  SX_SLASH,
   SX_VOX,  // recorded lines, one id each
   SX_VOX_END = SX_VOX + 160,
   SX_N
 };
+
+static bool isShot(int s) { return s == SX_SHOT || s == SX_SMG || (s >= SX_MAGNUM && s <= SX_SNIPE); }
+static int gunSfx(int w) {
+  return w == WP_SMG ? SX_SMG : w == WP_REVOLVER ? SX_MAGNUM : w == WP_SHOTGUN ? SX_SHOTGUN : w == WP_RIFLE ? SX_RIFLE : w == WP_SNIPER ? SX_SNIPE : w == WP_ROCKET ? SX_LAUNCH : SX_SHOT;
+}
 
 struct Svf {  // state-variable filter, stable while its cutoff moves
   float s1 = 0, s2 = 0, a1 = 0, a2 = 0, a3 = 0, k = 1;
@@ -40205,6 +40323,167 @@ struct Noises : Foley {
           burst(w, .034f, 2500, .9f, 240, .5f);
           mode(w, .034f, 420, 90, .4f);
           add(w, .7f);
+        }
+        break;
+      case SX_MAGNUM:
+        for (int v = 0; v < 3; v++) {
+          Wave w = len(1.2f);
+          burst(w, 0, 2700 + v * 220, .35f, 72, 2.7f, .0001f);
+          burst(w, .0008f, 820, .5f, 30, 2.0f, .0002f);
+          sweep(w, 0, .13f, 190, 58, .5f, 1.1f);
+          roar(w, .002f, 4600, 260, 10, 5.5f, 1.2f);
+          drive(w, 2.6f);
+          room(w, .08f);
+          add(w, .97f);
+        }
+        break;
+      case SX_SHOTGUN:
+        for (int v = 0; v < 3; v++) {
+          Wave w = len(1.3f);
+          burst(w, 0, 2200 + v * 180, .35f, 46, 2.9f, .0001f);
+          burst(w, .001f, 610, .5f, 24, 2.2f, .0003f);
+          sweep(w, 0, .16f, 150, 46, .5f, 1.3f);
+          roar(w, .002f, 4200, 220, 8, 4.8f, 1.4f, .3f);
+          drive(w, 2.8f);
+          room(w, .10f);
+          add(w, 1);
+        }
+        break;
+      case SX_RIFLE:
+        for (int v = 0; v < 4; v++) {
+          Wave w = len(.8f);
+          burst(w, 0, 4300 + v * 300, .4f, 112, 2.6f, .0001f);
+          burst(w, .0006f, 1700, .55f, 52, 1.8f, .0002f);
+          sweep(w, 0, .07f, 260, 88, .5f, .95f);
+          roar(w, .002f, 6000, 480, 14, 8.5f, 1);
+          drive(w, 2.4f);
+          mode(w, .04f, 2100, 150, .05f);
+          add(w, .95f);
+        }
+        break;
+      case SX_SNIPE:
+        for (int v = 0; v < 2; v++) {
+          Wave w = len(2.2f);
+          burst(w, 0, 6200, .5f, 200, 2.2f, .0001f);
+          burst(w, .0018f, 1500 + v * 160, .45f, 30, 2.4f, .0002f);
+          sweep(w, .001f, .12f, 210, 62, .5f, 1.1f);
+          roar(w, .004f, 5200, 180, 6, 2.4f, 1.3f);
+          roar(w, .34f + v * .05f, 1800, 160, 3, 3, .35f, .5f);
+          drive(w, 2.2f);
+          room(w, .2f);
+          add(w, 1);
+        }
+        break;  // the second roar: the street answers
+      case SX_PUMP: {
+        Wave w = len(.42f);
+        burst(w, 0, 1500, .8f, 150, .9f);
+        mode(w, 0, 420, 70, .5f);
+        mode(w, 0, 1180, 110, .3f);
+        whoosh(w, .03f, .09f, 900, 2200, .3f);
+        burst(w, .14f, 2600, .8f, 170, 1);
+        mode(w, .14f, 520, 70, .5f);
+        mode(w, .14f, 900, 90, .4f);
+        mode(w, .14f, 2350, 130, .2f);
+        add(w, .8f);
+      } break;
+      case SX_BOLT: {
+        Wave w = len(.62f);
+        static const float at[] = {0, .11f, .30f, .41f}, f[] = {3300, 1900, 2300, 3000}, a[] = {.5f, .8f, 1, .6f};
+        for (int k = 0; k < 4; k++) {
+          burst(w, at[k], f[k], .9f, 210, a[k]);
+          mode(w, at[k], f[k] * .31f, 90, a[k] * .4f);
+          mode(w, at[k], 2600 + k * 340.f, 140, a[k] * .16f);
+        }
+        whoosh(w, .13f, .10f, 1400, 2600, .25f);
+        whoosh(w, .32f, .08f, 2400, 1500, .2f);
+        add(w, .7f);
+      } break;
+      case SX_MAGOUT: {
+        Wave w = len(.3f);
+        burst(w, 0, 2900, .9f, 230, .8f);
+        mode(w, 0, 880, 110, .3f);
+        whoosh(w, .02f, .11f, 1300, 2500, .5f);
+        burst(w, .12f, 1500, .7f, 170, .35f);
+        add(w, .62f);
+      } break;
+      case SX_MAGIN: {
+        Wave w = len(.3f);
+        whoosh(w, 0, .07f, 1700, 1100, .3f);
+        burst(w, .065f, 1250, .7f, 120, 1);
+        mode(w, .065f, 215, 52, .6f);
+        mode(w, .065f, 1450, 130, .3f);
+        burst(w, .085f, 3100, .9f, 260, .5f);
+        add(w, .72f);
+      } break;
+      case SX_RACK: {
+        Wave w = len(.34f);
+        burst(w, 0, 2400, .8f, 190, .7f);
+        mode(w, 0, 760, 95, .3f);
+        whoosh(w, .02f, .07f, 1800, 3200, .35f);
+        burst(w, .105f, 3000, .8f, 185, 1);
+        mode(w, .105f, 640, 90, .4f);
+        mode(w, .105f, 2150, 120, .25f);
+        add(w, .75f);
+      } break;
+      case SX_SHELL:
+        for (int v = 0; v < 2; v++) {
+          Wave w = len(.2f);
+          burst(w, 0, 1700 + v * 240, .8f, 200, .8f);
+          mode(w, 0, 520 + v * 40, 80, .45f);
+          whoosh(w, .015f, .06f, 1500, 2300, .25f);
+          burst(w, .075f, 2500, .9f, 240, .6f);
+          add(w, .6f);
+        }
+        break;
+      case SX_PIN: {
+        Wave w = len(.4f);
+        burst(w, 0, 4200, 1.2f, 260, .6f);
+        mode(w, .001f, 3650, 30, .35f);
+        mode(w, .001f, 5230, 36, .2f);
+        burst(w, .13f, 3000, .9f, 210, .7f);
+        mode(w, .13f, 2050, 60, .25f);
+        add(w, .55f);
+      } break;
+      case SX_BOUNCE:
+        for (int v = 0; v < 3; v++) {
+          Wave w = len(.32f);
+          burst(w, 0, 1900 + v * 300, .8f, 160, .8f);
+          mode(w, 0, 640 + v * 70, 46, .55f);
+          mode(w, 0, 1730 + v * 110, 60, .3f);
+          mode(w, 0, 190, 60, .4f);
+          add(w, .7f);
+        }
+        break;
+      case SX_WHUMP: {
+        Wave w = len(1.6f);
+        sweep(w, 0, .35f, 96, 38, .6f, 1);
+        roar(w, 0, 1900, 260, 4, 3.1f, 1.5f, .7f);
+        roar(w, .05f, 4200, 700, 5, 4, .5f, .9f);
+        drive(w, 1.5f);
+        add(w, .9f);
+      } break;
+      case SX_LAUNCH: {
+        Wave w = len(1.9f);
+        burst(w, 0, 900, .4f, 40, 2, .0004f);
+        sweep(w, 0, .16f, 160, 60, .5f, 1);
+        roar(w, .004f, 7200, 1300, 1.6f, 2.0f, 1.3f, .35f);
+        whoosh(w, .02f, 1.1f, 2600, 700, .8f);
+        drive(w, 1.7f);
+        add(w, .95f);
+      } break;
+      case SX_TICK: {
+        Wave w = len(.07f);
+        mode(w, 0, 2350, 120, .7f);
+        burst(w, 0, 4600, 1.2f, 420, .5f);
+        add(w, .5f);
+      } break;
+      case SX_SLASH:
+        for (int v = 0; v < 2; v++) {
+          Wave w = len(.3f);
+          whoosh(w, 0, .12f, 1500 + v * 200, 4200, .5f);
+          burst(w, .05f, 1300, .6f, 70, .9f, .004f);
+          burst(w, .06f, 3400, .8f, 95, .4f, .003f);
+          add(w, .75f);
         }
         break;
       case SX_BACKFIRE:
@@ -43372,7 +43651,7 @@ struct Mixer {
     if (vol > .3f)
       punch = std::max(punch, sat(vol * (t == SX_BOOM                      ? 1.3f
                                          : t == SX_CRASH                   ? .9f
-                                         : t == SX_SHOT || t == SX_SMG     ? .55f
+                                         : isShot(t)                       ? .55f
                                          : t == SX_THUNDER || t == SX_BAIL ? .5f
                                                                            : 0)));  // the rest of the world steps back for a moment
     *b = Voice();
@@ -43385,7 +43664,7 @@ struct Mixer {
     b->a = 1 - .95f * sqrtf(sat(dull));
     b->near = near;
     b->echo = t == SX_BOOM                                                         ? loudEcho[0]
-              : t == SX_SHOT || t == SX_SMG                                        ? loudEcho[1]
+              : isShot(t) || t == SX_LAUNCH                                         ? loudEcho[1]
               : t == SX_CRASH || t == SX_BACKFIRE                                  ? loudEcho[2]
               : t == SX_SCREAM || t == SX_WHISTLE || t == SX_GLASS || t == SX_RICO ? loudEcho[3]
                                                                                    : 0;
@@ -44372,7 +44651,7 @@ struct Audio : Mixer {
   }
   // The ear is sharpest between 2 and 5 kHz. Whatever is piercing there is turned down until it sits with the rest.
   void soothe(int k) {
-    if (k == SX_CRASH || k == SX_SHOT || k == SX_SMG || k == SX_BOOM || k == SX_THUNDER || k == SX_START) return;  // short and meant to hit
+    if (k == SX_CRASH || isShot(k) || k == SX_LAUNCH || k == SX_BOOM || k == SX_THUNDER || k == SX_START) return;  // short and meant to hit
     for (Wave &w : bank[k]) {
       Svf f;
       f.set(3200, .7f, SR);
@@ -44568,6 +44847,24 @@ struct Ears {
         return 38;
       case SX_SMG:
         return 32;
+      case SX_MAGNUM:
+      case SX_SHOTGUN:
+      case SX_RIFLE:
+        return 44;
+      case SX_SNIPE:
+        return 60;
+      case SX_LAUNCH:
+        return 34;
+      case SX_WHUMP:
+        return 22;
+      case SX_PUMP:
+      case SX_BOLT:
+      case SX_MAGOUT:
+      case SX_MAGIN:
+      case SX_RACK:
+      case SX_SHELL:
+      case SX_PIN:
+        return 6;
       case SX_CRASH:
         return 22;
       case SX_GLASS:
@@ -44601,7 +44898,7 @@ struct Ears {
 
   // Turns one entry of the diary into something to play.
   void tell(const Audio::Note &q, const Snap &s, float slow, bool rp) {
-    if (q.sfx != SX_SHOT && q.sfx != SX_SMG && q.where != Audio::AT_SCREEN) {
+    if (!isShot(q.sfx) && q.where != Audio::AT_SCREEN) {
       for (Audio::Note &o : lately)
         if (o.sfx == q.sfx && fabsf(q.t - o.t) < .07f && dot(o.p - q.p, o.p - q.p) < 4) {
           if (q.vol < o.vol * 1.4f) {
@@ -44615,7 +44912,7 @@ struct Ears {
     float vol = q.vol, pn = q.pan, dull = 0, wait = 0, pitch = q.pitch;
     int sfx = q.sfx, var = -1;
     const bool world = q.where == Audio::AT_PLACE || (rp && q.where == Audio::AT_HERO);
-    if (world && (sfx == SX_SHOT || sfx == SX_SMG)) vol *= .8f;
+    if (world && isShot(sfx)) vol *= .8f;
     if (world) {
       float d = std::max(0.f, len(q.p - eye) - (rp ? 2.f : 4.f)), rf = reach(sfx);
       vol *= fall(d, rf);
@@ -45975,12 +46272,12 @@ struct Debris {
     quat q;
     float m = 10, t = 0, rest = 0;
   };
-  Bit b[DEB_N];
+  Bit b[BIT_N];
   Rng r{606};  // c: middle, h: half size, off: from the mesh's origin to its middle
   void add(int mesh, vec3 origin, quat q, vec3 off, vec3 h, float m, vec3 v, vec3 w, vec3 col, int dent) {
     int k = -1;
     float worst = -1;
-    for (int i = 0; i < DEB_N; i++) {
+    for (int i = 0; i < BIT_N; i++) {
       if (!b[i].on) {
         k = i;
         break;
@@ -46133,7 +46430,7 @@ struct Debris {
     }
   }
   void write(Snap &s) const {
-    for (int i = 0; i < DEB_N; i++) {
+    for (int i = 0; i < BIT_N; i++) {
       const Bit &o = b[i];
       DebS &d = s.deb[i];
       d.mesh = o.on ? (int16_t)o.mesh : (int16_t)-1;
@@ -46923,22 +47220,28 @@ inline void Garage::explode(int i, int by) {
     c.soft = true;
     c.crushT = 0;
   }
+  if (c.mode != VM_SIM) {
+    c.mode = VM_SIM;
+    c.lane = -1;
+  }
+  c.v += vec3{q.r(-1, 1), 6.5f, q.r(-1, 1)};
+  c.w += q.dir() * 2.2f;
+  shock(at, 11, 1, by, i);
+}
+// A blast shoves the vehicles around it, dents them and may set them on fire.
+inline void Garage::shock(vec3 at, float R, float power, int by, int skip) {
+  Rng &q = debris.r;
   for (auto &o : v)
-    if (o.on) {
+    if (o.on && o.id != skip) {
       vec3 d = o.at({0, o.s().cy, 0}) - at;
-      float l = len(d);
-      if (o.id != i && l > 11) continue;
+      const float l = std::max(0.f, len(d) - (skip < 0 ? o.s().half.z : 0));  // a grenade under the sill is no distance away
+      if (l > R) continue;
       if (o.mode != VM_SIM) {
         o.mode = VM_SIM;
         o.lane = -1;
       }
       o.idle = 0;
-      if (o.id == i) {
-        o.v += vec3{q.r(-1, 1), 6.5f, q.r(-1, 1)};
-        o.w += q.dir() * 2.2f;
-        continue;
-      }
-      float k = 1 - l / 11;
+      float k = (1 - l / R) * power;
       k *= std::min(1.f, 1700 / o.s().mass);
       vec3 n = norm(d + vec3{0, l * .3f, 0});
       o.v += n * (11 * k);
@@ -49567,6 +49870,10 @@ inline void Garage::draw(const Snap &s, const View &vw) {
   for (auto &d : s.deb) {  // pieces that have come off
     if (d.mesh < 0 || len(d.p - vw.eye) > 130) continue;
     mat4 X = mTrans(d.p) * mQuat(d.q);
+    if (d.mesh >= 1000) {
+      if (gArms[d.mesh - 1000].n) R.inst(&gArms[d.mesh - 1000], X);
+      continue;
+    }
     if (R.thin = 0; vw.live && len(d.p - vw.eye) < 16) {
       const GpuMesh *m = d.mesh < PR_COUNT                                       ? &W.propMesh[d.mesh]
                          : d.mesh >= 100 && (d.mesh - 100) / VP_N < VK_SPORTBIKE ? &A.lod[(d.mesh - 100) / VP_N][0].part[(d.mesh - 100) % VP_N]
@@ -52645,12 +52952,9 @@ struct Life {
         case EV_EXPLODE:
           for (int i = 0; i < NPC_N; i++)
             if (npc[i].on) {
-              vec3 d = npc[i].p + vec3{0, .9f, 0} - e.p;
-              float l = len(d);
-              if (l < 9) {
-                float k = 1 - l / 9;
-                hit(i, npc[i].p + vec3{0, .8f, 0}, norm(d) * (3 + 11 * k) + vec3{0, 2 + 4 * k, 0}, k * 1.2f);
-              }
+              const vec3 d = npc[i].p + vec3{0, .9f, 0} - e.p;
+              const float k = blastAt(e, npc[i].p + vec3{0, .9f, 0});
+              if (k > .02f) hit(i, npc[i].p + vec3{0, .8f, 0}, norm(d) * (3 + 11 * k) + vec3{0, 2 + 4 * k, 0}, k * 1.6f);
             }
           alarm(e.p, 62, L_BOOM, 14);
           report(e.p, 90, .5f);
@@ -52836,6 +53140,7 @@ struct Life {
     }
     Npc &n = npc[i];
     if (!n.on) return;
+    const bool again = gTime - hitT[i] < .5f;  // twelve shots a second are one cry, not twelve
     hitT[i] = gTime;
     n.hp -= dmg;
     n.by = 0;
@@ -52856,6 +53161,7 @@ struct Life {
       n.slide = flat(dv) * 1.1f;
       n.stun = .42f;
       n.react = 1;
+      if (again) return;
       speak(n, n.mode == M_FIGHT ? L_ANGRY : L_HURT, true);
       shout(n, .3f);
       if (n.mode != M_FIGHT) provoke(i, from);
@@ -52882,11 +53188,28 @@ struct Life {
     if (n.hp > 0) speak(n, L_HURT, true);
     shout(n, .45f);
   }
+  // Fire has hold of somebody: he runs, and it hurts until he is out of it.
+  void burn(int i, vec3 from, float dmg) {
+    Npc &n = npc[i];
+    if (!n.on) return;
+    if (i >= NPC_N || n.rag >= 0 || n.hp <= dmg) {
+      hit(i, n.p + vec3{0, 1, 0}, {0, .4f, 0}, dmg);
+      return;
+    }
+    n.hp -= dmg;
+    n.react = 1;
+    if (n.mode == M_FLEE) return;
+    speak(n, L_HURT, true);
+    n.dread = .02f;
+    n.from = from;
+    n.fuss = 9;
+    n.lines = &L_FLEE;
+  }
   // Hit, and still standing: some have had enough of this town.
   void provoke(int i, vec3 from) {
     Npc &n = npc[i];
     if (n.puppet) return;
-    bool armed = hero.weapon >= WP_PISTOL;
+    bool armed = deadly(hero.weapon);
     if (n.guts > (armed ? .97f : .62f) && !(n.kit & (KT_PRAM | KT_DOG)) && hero.veh < 0) {
       part(i);
       if (!n.vendor) leave(n);
@@ -52987,7 +53310,7 @@ struct Life {
       n.from = me;
       n.fuss = r.r(7, 12);
       n.lines = &L_FLEE;
-    } else if (n.guts > .72f && hero.veh < 0 && hero.weapon < WP_PISTOL) {
+    } else if (n.guts > .72f && hero.veh < 0 && !deadly(hero.weapon)) {
       n.mode = M_FIGHT;
       n.a = 9;
       n.fuss = r.r(8, 15);
@@ -53052,7 +53375,7 @@ struct Life {
     n.sp = 0;
   }
   bool aimedAt(const Npc &n) const {
-    if (hero.aim < .6f || hero.weapon < WP_PISTOL || hero.veh >= 0) return false;
+    if (hero.aim < .6f || !deadly(hero.weapon) || hero.veh >= 0) return false;
     vec3 d = n.p + vec3{0, 1.1f, 0} - (me + vec3{0, 1.5f, 0});
     float L = len(d);
     return L < 13 && dot(d / std::max(L, .1f), norm(hero.look)) > cosf(std::min(.5f, .45f / std::max(L, .8f) + .05f));
@@ -53444,7 +53767,7 @@ struct Life {
       if (r.chance(.5f)) speak(n, l ? *l : L_FLEE);
       if (r.chance(.3f)) shout(n, .35f);
     }
-    if (slot_ && (tick + i) % 12 == 0 && d < 14 && hero.aim > .3f && up(n) && !upset(n) && hero.weapon >= WP_PISTOL && !hero.dead &&
+    if (slot_ && (tick + i) % 12 == 0 && d < 14 && hero.aim > .3f && up(n) && !upset(n) && deadly(hero.weapon) && !hero.dead &&
         W.clear(n.p + vec3{0, 1.5f, 0}, me + vec3{0, 1.3f, 0})) {
       if (aimedAt(n) && n.guts > .24f && d < 11) {
         if (n.mode == M_SIT) unseat(n);
@@ -54240,10 +54563,32 @@ struct Life {
     if (gEnv.rain > .3f) o.kit |= KT_UMBRELLA;
     figs++;
   }
+  // Where a figure stands.
+  vec3 figAt(int i) const {
+    const Fig &f = fig[i];
+    vec3 p = spot(at(f.link), f.s, f.lat);
+    p.y = W.ground(p.x, p.z, p.y + 1.2f).y;
+    return p;
+  }
+  // A shot from far away has met a figure: he becomes somebody at once. Returns who, or -1 when there is no room.
+  int summon(int i) {
+    const int id = fig[i].id;
+    if (slot() < 0 && !makeRoom()) {  // everybody is taken: whoever is furthest from being seen goes
+      int b = -1;
+      float bd = 20;
+      for (int q = 0; q < NPC_N; q++)
+        if (const float d = len(npc[q].p - me) + (seen(npc[q].p) ? 0 : 60); d > bd && npc[q].on && npc[q].mode == M_WALK && npc[q].rag < 0 && !npc[q].puppet && !npc[q].vendor) bd = d, b = q;
+      if (b >= 0) drop(b), count--;
+    }
+    promote(i, true);
+    for (int q = 0; q < NPC_N; q++)
+      if (npc[q].on && npc[q].id == id) return q;
+    return -1;
+  }
   // A figure is close enough to be looked at: gives him a body. The two of a pair come together.
-  bool promote(int i) {
+  bool promote(int i, bool must = false) {  // must: whatever stands in the way
     Fig &f = fig[i];
-    if (f.mate >= 0 && fig[f.mate].link >= 0) return promote(f.mate);
+    if (f.mate >= 0 && fig[f.mate].link >= 0) return promote(f.mate, must);
     int m = -1;
     for (int k = 0; k < FAR_N; k++)
       if (fig[k].link >= 0 && fig[k].mate == i) m = k;
@@ -54255,11 +54600,11 @@ struct Life {
       if (q < 0) break;
       const auto &l = at(g.link);
       vec3 p = spot(l, g.s, g.lat);
-      if (!stand(p)) {
+      if (!stand(p) && !must) {
         p = spot(l, g.s, 0);
         if (!stand(p)) break;
       }
-      if (carAt(p, .3f) >= 0 || crowded(p, .45f)) break;
+      if (!must && (carAt(p, .3f) >= 0 || crowded(p, .45f))) break;
       Npc &n = npc[q];
       n = Npc();
       n.on = true;
@@ -54450,7 +54795,8 @@ struct Life {
       vec3 d = n.p - me;
       float L = len(flat(d));
       const bool hid = L > 24 && !seen(n.p);
-      if (L > rIn + 5 && demote(i))
+      if (gTime - hitT[i] < 20) {  // somebody he has just shot from far away does not vanish before his eyes
+      } else if (L > rIn + 5 && demote(i))
         count--;
       else if (L > rIn + 45 || fabsf(d.y) > 40 || (hid && (L > rIn + 8 || (spd > 7 && L > 45) || count > wantIn + 14 || n.downT > 40))) {
         drop(i);
@@ -54862,7 +55208,7 @@ struct Actor {  // slot k is person NPC_N + k for everybody else (life.npc, Snap
   const char *say = nullptr;
   Look look;  // at: what the gun points at. hold: seconds of having a grip on the suspect. lost: seconds since he saw him. duck: seconds left behind cover.
               // open: his last look along the barrel showed nothing in the way
-  bool gun() const { return weapon >= WP_PISTOL; }
+  bool gun() const { return isGun(weapon); }
 };
 struct Squad {  // a car with people in it who act together
   enum Task { PATROL, CHASE, BLOCK, LEAVE, CROOK, ANSWER };
@@ -56624,6 +56970,116 @@ static Look crewOf(const Vehicle &c) {
   o.col = c.col;
   return driverLook(o);
 }  // the person seen at the controls, for when he is pulled out
+// ---- what flies, burns and goes off ----
+struct Arsenal {
+  struct Lob {
+    bool on = false;
+    int kind = 0, by = 0;
+    float t = 0, knock = 0;
+    vec3 p, v, w;
+    quat q;
+  };  // a grenade, a bottle or a rocket on its way. by: whose, a DriverKind. knock: when it last made a noise
+  struct Blaze {
+    vec3 p;
+    float r, t, life, next;
+    int by, young;
+  };  // burning ground. young: how many more it may still set alight
+  Lob lob[LOB_N];
+  std::vector<Blaze> fires;
+  Rng r{9090};
+  static constexpr float FUSE = 2.8f;
+  Lob &room() {
+    Lob *o = lob;
+    for (Lob &q : lob) {
+      if (!q.on) return q;
+      if (q.t > o->t) o = &q;
+    }
+    return *o;
+  }
+  void toss(int kind, vec3 p, vec3 v, int by) {
+    Lob &o = room() = Lob();
+    o.on = true;
+    o.kind = kind;
+    o.by = by;
+    o.p = p;
+    o.v = v;
+    o.w = cross(vec3{0, 1, 0}, norm(flat(v))) * 9.f + r.dir() * 4.f;
+  }
+  void launch(vec3 p, vec3 d, int by) {
+    Lob &o = room() = Lob();
+    o.on = true;
+    o.kind = WP_ROCKET;
+    o.by = by;
+    o.p = p;
+    o.v = d * 22.f;
+    o.q = along(d);
+  }
+  static quat along(vec3 d) {
+    const vec3 z = norm(projPlane({0, 1, 0}, d));
+    return qbasis(d, cross(z, d));
+  }
+  static vec3 facing(const Solid &s, vec3 p) {  // which way the side of a solid looks that is nearest to p
+    float u, v;
+    s.local(p.x, p.z, u, v, 1);
+    if (p.y > s.top(clampf(u, -s.hx, s.hx)) - .05f) return {0, 1, 0};
+    if (s.t == SOL_CYL) return norm(vec3{p.x - s.cx, 0, p.z - s.cz});
+    if (s.t == SOL_POLY) {
+      vec2 n{1, 0};
+      s.edge(u, v, &n);
+      return {n.x, 0, n.y};
+    }
+    const vec2 n = fabsf(u) - s.hx > fabsf(v) - s.hz ? vec2{sgn(u), 0} : vec2{0, sgn(v)};
+    return {n.x * s.cs - n.y * s.sn, 0, n.x * s.sn + n.y * s.cs};
+  }
+  // One step of something thrown, bounces included. Returns true when it has met something; n: which way that looks.
+  static bool fly(vec3 &p, vec3 &v, float dt, int skip, vec3 &n) {
+    const float rad = .045f;
+    v.y -= 9.8f * dt;
+    const vec3 s = v * dt;
+    const float L = len(s);
+    bool hit = false;
+    n = {0, 1, 0};
+    if (L > 1e-5f) {
+      const vec3 d = s / L;
+      int id = -1, c = -1;
+      float t = W.ray(p, d, L + rad, true, &id);
+      if (const float u = carsRay(p, d, t, &c, skip); c >= 0) t = u;
+      if (t < L + rad) {
+        hit = true;
+        p += d * std::max(0.f, t - rad);
+        if (c >= 0) {
+          const Vehicle &q = cars.v[c];
+          const vec3 l = q.local(p), h = q.s().half;
+          n = l.y > q.s().cy + h.y * .55f ? vec3{0, 1, 0} : fabsf(l.x) / h.x > fabsf(l.z) / h.z ? q.fwd() * sgn(l.x) : q.right() * sgn(l.z);
+        } else if (id >= 0)
+          n = facing(W.sol[id], p);
+        if (dot(n, d) > 0) n = d * -1.f;
+      } else
+        p += s;
+    }
+    const Ground g = W.ground(p.x, p.z, p.y + .35f);
+    if (p.y < g.y + rad) {
+      p.y = g.y + rad;
+      n = g.n;
+      hit = true;
+    }
+    if (const float vn = dot(v, n); hit && vn < 0) {
+      const vec3 a = v - n * vn;
+      v = a * .74f - n * (vn < -.8f ? vn * .36f : 0);
+    }
+    return hit;
+  }
+  void blast(vec3 at, float power, float R, int by);
+  void smash(vec3 at, int by);
+  void ignite(vec3 p, float rad, float life, int by, int young);
+  void step(float dt);
+  void write(Snap &s) const {
+    for (int i = 0; i < LOB_N; i++)
+      if (const Lob &o = lob[i]; o.on) s.deb[BIT_N + i] = {o.p, o.q, (int16_t)(1000 + o.kind), -1, {1, 1, 1}};
+  }
+};
+static Arsenal arsenal;
+
 struct Player {
   // ---- state ----
   enum Act { A_MOVE, A_AIR, A_LAND, A_ROLL, A_CLIMB, A_VAULT, A_FENCE, A_HIT };
@@ -56667,7 +57123,6 @@ struct Player {
   int lockNpc = -1, lockCar = -1;
   vec3 aimDir{1, 0, 0}, aimAt, camEye;
   bool aiming = false, lookBack = false;
-  GpuMesh gun[WP_N];
   float turn = 0,
         mouseT = 0;  // aimAt: the point being aimed at; camEye: written by the camera; turn: aiming with the keys alone, left and right turn the camera
 
@@ -57246,14 +57701,16 @@ struct Player {
     return l > 1 ? w / l : w;
   }
   void onFoot(const Input &in, float dt) {
-    if (in.hit[K_RESET] && ground && act == A_MOVE && len(hv) < .6f && sinceMode > 1) {
+    if (in.hit[K_RESET] && gunOut() && canLoad())
+      load();
+    else if (in.hit[K_RESET] && !deadly(hero.weapon) && ground && act == A_MOVE && len(hv) < .6f && sinceMode > 1) {
       vec3 p = hero.p;
       float y = hero.yaw;
       if (Skater::sidewalk(p, y)) {
         toFoot(p, y);
         return;
       }
-    }  // R: out of a corner he cannot climb out of
+    }  // R: loads a gun; without one, out of a corner he cannot climb out of
     nearVeh = canEnter();
     if (in.hit[K_ENTER] && sinceMode > .2f && act != A_CLIMB && act != A_FENCE && nearVeh >= 0) {
       beginEnter(nearVeh);
@@ -57278,7 +57735,7 @@ struct Player {
       w = c * dot(w, c);
     }
     float wl = len(w);
-    sneaking = in.down[K_X] && ground;
+    sneaking = hero.low = in.down[K_X] && ground;
     bool sprint = in.down[K_MANUAL] && wl > .1f && !aiming && windedT <= 0;
     if (sprint) {
       hero.stamina -= dt / 14;
@@ -57289,7 +57746,7 @@ struct Player {
     } else
       hero.stamina = std::min(1.f, hero.stamina + dt / 9);
     windedT -= dt;
-    float top = sneaking ? 1.6f : aiming ? 2.3f : sprint ? 7.1f : 4.0f;
+    float top = sneaking ? 1.6f : scope > .4f ? 1.2f : aiming ? hero.weapon == WP_ROCKET ? 2.1f : in.down[K_AIM] || in.down[K_Q] ? longGun(hero.weapon) ? 2.5f : 3.0f : 3.5f : sprint ? 7.1f : 4.0f;
     if (slope.y < .9f) top *= lerp(.55f, 1.f, sat((slope.y - .6f) / .3f));
     actT += dt;
     if (act == A_ROLL) {
@@ -57302,6 +57759,15 @@ struct Player {
       hv = damp(hv, yawDir(hero.yaw) * (actT < actD * .45f ? lungeV : 0), 12, dt);
     } else
       steerBody(w, top, dt, aiming);
+    if (in.hit[K_OLLIE] && ground && aiming && wl > .1f && hero.stamina > .15f && act == A_MOVE) {  // out of the line of fire
+      hero.stamina -= .15f;
+      hero.yaw = atan2f(w.z, w.x);
+      hv = norm(w) * 5.4f;
+      loadT = charge = -1;
+      go(A_ROLL, CL_ROLL.len(), .06f);
+      snd.play(SX_PUSH, .4f, 0, .8f);
+      return;
+    }
     if (in.hit[K_OLLIE] && ground && act != A_ROLL && act != A_HIT) {
       Ledge l;
       vec3 d = wl > .1f ? norm(w) : yawDir(hero.yaw);
@@ -57487,15 +57953,125 @@ struct Player {
     return false;
   }
 
-  // ---- fists, bat and guns ----
+  // ---- fists, blades, guns and what is thrown ----
   float lungeV = 0, stow = 0, stowT = 0;  // stow: the board is under his arm at 0 and on his back at 1
+  float drawT = 9, loadT = -1, bloom = 0, restT = 9, pullT = 0, cockT = 9, scope = 0, charge = -1, throwT = -1, gap = 6, hitT = 9, wheelT = 0;
+  // drawT: since the weapon came out. loadT: since he began to load it, -1 when he does not. bloom: what the last shots add to the spread. restT: since the last
+  // shot. pullT: a click that comes a moment too early still counts. cockT: since pump or bolt were worked. scope: 1 while he looks through it. charge: since the
+  // arm went back for a throw. throwT: since it came forward. gap: of the cross hairs. hitT: since somebody was hit. wheelT: how long the key has been held
+  int inSlot[6] = {0, WP_FISTS, WP_BAT, WP_PISTOL, WP_SMG, WP_GRENADE}, over = -1, wheelAt = -1, before = WP_FISTS;  // over: who stands in the cross hairs
+  bool hitLast = false, hitHead = false, tossed = true, wheelOn = false;
+  vec2 rise, owed, wheelV;  // rise: how far the last shots still have to lift the view, up and to the right. owed: what will sink back by itself
+  vec3 camDir{1, 0, 0};     // where the middle of the picture looks
+  float lens = .22f;        // the angle the telescope shows
+  bool steady = false;      // he holds his breath
   vec3 chestOf(int i) const {
     const auto &n = life.npc[i];
     if (i < NPC_N && n.rag >= 0) return life.rag[n.rag].p[J_CHEST];
     if (i >= NPC_N && police.a[i - NPC_N].rag >= 0) return police.rag[police.a[i - NPC_N].rag].p[J_CHEST];
     return n.p + vec3{0, n.rag >= 0 ? .25f : 1.15f, 0};
   }
-  bool gunOut() const { return hero.weapon >= WP_PISTOL; }
+  bool gunOut() const { return isGun(hero.weapon); }
+  bool guarding(vec3 from) const {  // fists up against a blow from there
+    return aiming && !deadly(hero.weapon) && hero.mode == PM_FOOT && act == A_MOVE && dot(yawDir(hero.yaw), norm(flat(from - hero.p) + vec3{1e-3f, 0, 0})) > .3f;
+  }
+
+  // ---- what he has and what he reaches for ----
+  static const int *order() {  // as the number keys have them
+    static const int o[WP_N] = {WP_FISTS, WP_BAT, WP_KNIFE, WP_TIRE, WP_DECK, WP_PISTOL, WP_REVOLVER, WP_SMG, WP_SHOTGUN, WP_RIFLE, WP_SNIPER, WP_GRENADE, WP_MOLOTOV, WP_ROCKET};
+    return o;
+  }
+  bool owns(int w) const {
+    if (w == WP_FISTS) return true;
+    if (w == WP_DECK) return board;
+    return hero.has[w] && (ARMS[w].slot < 5 || hero.ammo[w] > 0);
+  }
+  void choose(int w, bool loud = true) {
+    if (w == hero.weapon || !owns(w)) return;
+    if (ARMS[hero.weapon].slot < 5) before = hero.weapon;
+    hero.weapon = w;
+    inSlot[ARMS[w].slot] = w;
+    loadT = charge = throwT = -1;
+    drawT = bloom = pullT = 0;
+    cockT = 9;
+    fireT = std::max(fireT, .20f);
+    if (loud) snd.play(isGun(w) ? SX_RACK : SX_CATCH, .5f, 0, longGun(w) ? .86f : 1.06f);
+  }
+  void next(int d) {  // the mouse wheel
+    int at = 0;
+    while (at < WP_N - 1 && order()[at] != hero.weapon) at++;
+    for (int k = 1; k < WP_N; k++)
+      if (const int w = order()[((at + d * k) % WP_N + WP_N) % WP_N]; owns(w)) {
+        choose(w);
+        return;
+      }
+  }
+  void reach(int slot) {  // a number key; pressed again it takes the next one of that kind
+    if (ARMS[hero.weapon].slot != slot && owns(inSlot[slot])) {
+      choose(inSlot[slot]);
+      return;
+    }
+    int at = 0;
+    while (at < WP_N - 1 && order()[at] != hero.weapon) at++;
+    for (int k = 1; k <= WP_N; k++)
+      if (const int w = order()[(at + k) % WP_N]; ARMS[w].slot == slot && owns(w)) {
+        choose(w);
+        return;
+      }
+  }
+  // Something for his pockets, with n rounds in it. Returns how many he had room for.
+  int give(int w, int n) {
+    const WeaponSpec &s = ARMS[w];
+    const bool fresh = !owns(w);
+    const int had = hero.ammo[w];
+    hero.has[w] = true;
+    if (s.cap) hero.ammo[w] = std::min(s.cap, had + n);
+    if (fresh && s.mag) hero.clip[w] = std::min(s.mag, hero.ammo[w]);
+    if (fresh && s.slot < 5) choose(w, false);
+    if (fresh) inSlot[s.slot] = w;
+    return hero.ammo[w] - had;
+  }
+
+  // ---- loading ----
+  bool canLoad() const {
+    const WeaponSpec &s = ARMS[hero.weapon];
+    return s.mag && hero.clip[hero.weapon] < std::min(s.mag, hero.ammo[hero.weapon]);
+  }
+  void load() {
+    if (loadT < 0 && canLoad() && fireT < .5f) loadT = 0;
+  }
+  void loading(float dt) {
+    if (loadT < 0) return;
+    const int w = hero.weapon;
+    const WeaponSpec &s = ARMS[w];
+    const float t0 = loadT;
+    loadT += dt;
+    auto at = [&](float k) { return t0 < k * s.reload && loadT >= k * s.reload; };
+    if (w == WP_SHOTGUN) {  // shell after shell, until it is full or he wants to fire
+      if (at(.7f)) {
+        hero.clip[w]++;
+        snd.play(SX_SHELL, .5f, 0, r.r(.95f, 1.05f));
+      }
+      if (loadT >= s.reload) {
+        loadT = canLoad() ? loadT - s.reload : -1;
+        if (loadT < 0) work();
+      }
+      return;
+    }
+    if (at(.06f)) snd.play(SX_MAGOUT, .5f, 0, longGun(w) ? .9f : 1);
+    if (at(.56f)) {
+      snd.play(w == WP_ROCKET ? SX_BOLT : SX_MAGIN, .6f, 0, longGun(w) ? .88f : 1);
+      hero.clip[w] = std::min(s.mag, hero.ammo[w]);
+    }
+    if (at(.82f)) snd.play(w == WP_SNIPER ? SX_BOLT : SX_RACK, .5f, 0, longGun(w) ? .9f : 1.05f);
+    if (loadT >= s.reload) loadT = -1;
+  }
+  void work() {  // the pump or the bolt
+    cockT = 0;
+    snd.play(hero.weapon == WP_SNIPER ? SX_BOLT : SX_PUMP, .55f);
+  }
+
+  // ---- who and what a line meets ----
   // The person or vehicle nearest to a direction, preferring people. Returns false when there is nobody.
   bool pick(vec3 o, vec3 d, float range, float cone, int &npc, int &car) const {
     float best = 1e9f;
@@ -57529,33 +58105,126 @@ struct Player {
       }
     return npc >= 0 || car >= 0;
   }
-  vec3 muzzle() const {
-    vec3 h = sk.j[J_HAR];
-    return h + aimDir * (hero.weapon == WP_SMG ? .46f : .24f) + vec3{0, .08f, 0};
+  static float tall(int i) {  // how high the top of somebody's head is above the ground just now
+    const auto &n = life.npc[i];
+    if (i >= NPC_N) {
+      const auto &q = police.a[i - NPC_N];
+      return q.rag >= 0 ? .45f : 1.8f - .5f * q.crouch;
+    }
+    return n.rag >= 0 ? .45f : n.mode == Life::M_SIT ? 1.35f : n.mode == Life::M_COWER ? 1.2f : n.mode == Life::M_DIVE ? .8f : 1.8f * n.look.scale;
+  }
+  struct Struck {
+    float t = 0;
+    int sol = -1, car = -1, npc = -1, zone = 0, fig = -1;
+    bool me = false, heli = false;
+  };  // zone of the body: 0 trunk, 1 head, 2 legs. fig: one of the figures of the far crowd
+  // An upright person is a cylinder. Returns where the line enters it, or best.
+  static float upright(vec3 o, vec3 d, vec3 p, float h, float best, int &zone) {
+    const float a = d.x * d.x + d.z * d.z, x = o.x - p.x, z = o.z - p.z, b = x * d.x + z * d.z, q = b * b - a * (x * x + z * z - .27f * .27f);
+    if (a < 1e-6f || q < 0) return best;
+    float s = (-b - sqrtf(q)) / a, y = o.y + d.y * s - p.y;
+    if (y > h && d.y < 0) {  // from above, through the crown
+      s += (h - y) / d.y;
+      y = h;
+      if (s > (-b + sqrtf(q)) / a) return best;
+    }
+    if (s <= 0 || s >= best || y < 0 || y > h) return best;
+    zone = h < .6f ? 0 : y > h - .27f && fabsf(x * d.z - z * d.x) < .17f * sqrtf(a) ? 1 : y < h * .46f ? 2 : 0;  // beside the head still counts as the shoulder
+    return s;
+  }
+  // The first person on a line, if nearer than best. by, self: the shooter, whose own side is passed over.
+  static float bodies(vec3 o, vec3 d, float best, int by, int self, int &who, int &zone) {
+    for (int i = 0; i < NPC_ALL; i++)
+      if (life.npc[i].on && i != self && !(i >= NPC_N && (by == DR_COP || by == DR_GANG) && (police.a[i - NPC_N].role == AR_THUG) == (by == DR_GANG)))
+        if (const float s = upright(o, d, life.npc[i].p, tall(i), best, zone); s < best) best = s, who = i;
+    return best;
+  }
+  static Struck trace(vec3 o, vec3 d, float range, int by, int self, int skip = -1) {
+    Struck h;
+    h.t = W.ray(o, d, range, true, &h.sol);
+    if (const float t = W.sight(o, d, h.t); t < h.t - .01f) h.t = t, h.sol = -1;
+    int c = -1;
+    if (const float t = carsRay(o, d, h.t, &c, skip); c >= 0) h.t = t, h.car = c, h.sol = -1;
+    int who = -1, zone = 0;
+    if (const float t = bodies(o, d, h.t, by, self, who, zone); who >= 0) h.t = t, h.npc = who, h.zone = zone, h.car = h.sol = -1;
+    if (by == 0 && h.t > 25)
+      for (int i = 0; i < FAR_N; i++) {
+        if (life.fig[i].link < 0) continue;
+        const vec3 p = life.figAt(i), e = p + vec3{0, .9f, 0} - o;
+        const float t = dot(e, d);
+        if (t < 20 || t > h.t + 1 || dot(e, e) - t * t > 1.2f) continue;
+        if (const float s = upright(o, d, p, 1.8f, h.t, zone); s < h.t) h.t = s, h.fig = i, h.zone = zone, h.npc = h.car = h.sol = -1;
+      }
+    if (police.heli.on && !police.heli.down) {
+      const vec3 e = police.heli.p + vec3{0, .4f, 0} - o;
+      const float t = dot(e, d), q = dot(e, e) - t * t;
+      if (t > 0 && t < h.t && q < 1.9f * 1.9f && by == 0) h.t = t - sqrtf(1.9f * 1.9f - q), h.heli = true, h.npc = h.car = h.sol = h.fig = -1;
+    }
+    if (by != 0 && hero.mode != PM_CAR)
+      if (const float t = upright(o, d, hero.p, hero.mode == PM_RAGDOLL ? .5f : hero.low ? 1.25f : 1.8f, h.t, zone); t < h.t) {
+        h.t = t;
+        h.me = true;
+        h.zone = 0;
+      }
+    return h;
+  }
+  // ---- aiming ----
+  float cone() const {  // how far the next shot may stray, radians
+    const WeaponSpec &s = ARMS[hero.weapon];
+    if (hero.weapon == WP_SNIPER) return scope > .8f ? s.spread : .05f;
+    return (s.spread * (restT > .5f ? .6f : 1) + bloom) * (act == A_AIR ? 2.2f : 1 + .8f * sat(len(hv) / 2.6f)) * (sneaking ? .7f : 1);
+  }
+  vec3 muzzle() const { return sk.j[J_HAR] + aimDir * ARMS[hero.weapon].tip + vec3{0, .08f, 0}; }
+  vec3 pitchOf() const {  // the speed a thing leaves his hand with: where he looks, and a little above
+    return norm(camDir + vec3{0, .17f, 0}) * (hero.weapon == WP_MOLOTOV ? 15.5f : 18.f) + hv * .5f;
+  }
+  vec3 handUp() const { return hero.p + vec3{0, 1.78f, 0} + cross(yawDir(hero.yaw), vec3{0, 1, 0}) * .22f; }
+  // What the view turns by in this picture: up with a shot at once, and most of it back by itself.
+  vec2 recoil(float dt) {
+    const vec2 a = rise * (1 - expf(-38 * dt));
+    rise = rise - a;
+    owed = owed + a * .66f;
+    const vec2 b = owed * (restT > .11f ? 1 - expf(-7.5f * dt) : 0);
+    owed = owed - b;
+    return a - b;
   }
   void arms(const Input &in, float dt) {
-    for (int k = 0; k < WP_N; k++)
-      if (in.hit[K_1 + k] && hero.has[k] && hero.weapon != k) {
-        hero.weapon = k;
-        snd.play(k >= WP_PISTOL ? SX_RELOAD : SX_CATCH, .5f);
-      }
+    static const Key slot[] = {K_1, K_2, K_3, K_4, K_5};
+    if (!owns(hero.weapon)) hero.weapon = WP_FISTS;
+    for (int k = 0; k < 5; k++)
+      if (in.hit[slot[k]]) reach(k + 1);
+    if (in.wheel && !wheelOn && scope < .5f) next(in.wheel > 0 ? -1 : 1);
+    if (in.wheel && scope >= .5f) lens = clampf(lens * (in.wheel > 0 ? .8f : 1.25f), .09f, .34f);
+    steady = scope > .5f && in.down[K_MANUAL] && hero.stamina > .05f;
+    if (steady) hero.stamina = std::max(0.f, hero.stamina - dt * .32f);
+    const int w = hero.weapon;
+    const WeaponSpec &s = ARMS[w];
     fireT -= dt;
+    drawT += dt;
+    restT += dt;
+    cockT += dt;
+    hitT += dt;
     holdT = std::max(0.f, holdT - dt);
     flashT = std::max(0.f, flashT - dt);
     kick = damp(kick, 0, 14, dt);
-    const bool free = act == A_MOVE || act == A_AIR;
+    bloom = std::max(0.f, bloom - (s.most * 2.4f + bloom * 3) * dt);
+    const bool free = act == A_MOVE || act == A_AIR, down = (in.down[K_KICK] || in.down[K_FIRE]) && !wheelOn, pull = (in.hit[K_KICK] || in.hit[K_FIRE]) && !wheelOn;
+    pullT = pull ? .20f : pullT - dt;
     vec3 eye = hero.p + vec3{0, 1.45f, 0};
     if (in.hit[K_Q]) {
       int n0 = lockNpc;
       if (!pick(eye, norm(flat(hero.look)), 42, .55f, lockNpc, lockCar)) pick(eye, yawDir(hero.yaw), 42, .2f, lockNpc, lockCar);
       if (lockNpc >= 0 && lockNpc == n0) pick(eye, yawDir(hero.yaw), 42, .55f, lockNpc, lockCar);
     }
-    bool q = in.down[K_Q], mouse = in.down[K_AIM] || (in.down[K_FIRE] && gunOut());
+    bool q = in.down[K_Q], mouse = (in.down[K_AIM] || (in.down[K_FIRE] && deadly(w)) || charge >= 0) && !wheelOn;
     if (!q || (lockNpc >= 0 && (!life.npc[lockNpc].on || len(chestOf(lockNpc) - eye) > 55)) || (lockCar >= 0 && !cars.v[lockCar].on)) lockNpc = lockCar = -1;
     if (int a, b; lockNpc >= NPC_N && life.npc[lockNpc].rag >= 0 && pick(eye, aimDir, 42, .55f, a, b) && a >= NPC_N)
       lockNpc = a;  // one policeman down: on to the next
-    bool fire = gunOut() && ((hero.weapon == WP_SMG ? in.down[K_KICK] || in.down[K_FIRE] : in.hit[K_KICK] || in.hit[K_FIRE]));
+    const bool fire = gunOut() && (s.automatic ? down : pullT > 0);
+    if (in.down[K_MANUAL] && !mouse && !q && !fire) holdT = 0;  // whoever wants to run runs
     aiming = free && (q || mouse || (gunOut() && (holdT > 0 || fire)));
+    scope = damp(scope, w == WP_SNIPER && aiming && in.down[K_AIM] && loadT < 0 && !wheelOn && ground ? 1 : 0, 16, dt);
+    over = -1;
     if (aiming) {
       vec3 at;
       if (lockNpc >= 0)
@@ -57563,11 +58232,12 @@ struct Player {
       else if (lockCar >= 0)
         at = cars.v[lockCar].at({0, cars.v[lockCar].s().cy, 0});
       else if (mouse) {
-        float t = W.ray(camEye + hero.look * 2.2f, hero.look, 120);
-        int c = -1;
-        t = carsRay(camEye + hero.look * 2.2f, hero.look, t, &c);
-        at = camEye + hero.look * (t + 2.2f);
-        if (dot(at - eye, hero.look) < 2) at = eye + hero.look * 20;
+        const float s0 = std::max(.2f, dot(eye - camEye, camDir) + .35f);  // not the wall behind his back
+        const vec3 o = camEye + camDir * s0;
+        const Struck h = trace(o, camDir, std::max(120.f, s.range), 0, -1);
+        at = o + camDir * h.t;
+        over = h.fig >= 0 ? NPC_ALL : h.npc;
+        if (dot(at - eye, camDir) < 1.2f) at = eye + camDir * 20;
       } else {
         int n, c;
         vec3 f = q ? norm(flat(hero.look)) : yawDir(hero.yaw);
@@ -57578,19 +58248,37 @@ struct Player {
           at = aimAt;
       }
       aimAt = at;
-      aimDir = norm(damp(aimDir, norm(at - eye), aimW < .1f ? 60 : 22, dt));
+      aimDir = norm(damp(aimDir, norm(at - eye), aimW < .1f ? 60 : 24, dt));
     }
-    aimW = damp(aimW, aiming ? 1 : 0, aiming ? 16 : 9, dt);
+    aimW = damp(aimW, aiming ? 1 : 0, aiming ? 18 : 9, dt);
     hero.aim = aimW;
-    if (!gunOut() && aiming && lockNpc < 0 && !mouse && !q) aiming = false;
-    if (fire && free && fireT <= 0) {
-      if (hero.ammo[hero.weapon] <= 0) {
-        snd.play(SX_CLICK, .5f);
-        fireT = .35f;
-      } else
+    if (!deadly(w) && aiming && lockNpc < 0 && !mouse && !q) aiming = false;
+    gap = damp(gap, cone(), 26, dt);
+
+    if (s.kind == WK_THROW) {
+      throwing(down, pull, free, dt);
+      return;
+    }
+    if (act == A_ROLL || act == A_CLIMB) loadT = -1;
+    loading(dt);
+    if ((w == WP_SHOTGUN || w == WP_SNIPER) && cockT > 5 && restT > .18f && restT < 1 && hero.clip[w] > 0) work();
+    if (gunOut() && loadT < 0 && hero.clip[w] <= 0 && restT > .16f && drawT > .25f && free) load();
+    if (fire && free && fireT <= 0 && drawT > .18f) {
+      if (loadT >= 0 && hero.clip[w] > 0 && (w == WP_SHOTGUN || loadT > s.reload * .6f)) loadT = -1;  // the round is in: the rest of the movement can wait
+      if (hero.ammo[w] <= 0) {
+        pullT = 0;
+        if (pull) snd.play(SX_CLICK, .5f);
+        fireT = .30f;
+        if (pull && restT > .4f)  // nothing left for it: to whatever still has something
+          for (int k = WP_N - 1; k >= 0; k--)
+            if (const int o = order()[k]; ARMS[o].kind == WK_GUN && owns(o) && hero.ammo[o] > 0) {
+              choose(o);
+              break;
+            }
+      } else if (loadT < 0 && hero.clip[w] > 0)
         shoot();
     }
-    bool hitK = !gunOut() && (in.hit[K_KICK] || in.hit[K_FIRE]), hitL = in.hit[K_HEEL];
+    bool hitK = !gunOut() && pull, hitL = in.hit[K_HEEL];
     if (act == A_HIT) {
       if (hitK) queued = true;
       if (!struck && actT > clipHit) {
@@ -57609,101 +58297,285 @@ struct Player {
       swing(hitL);
     }
   }
+  // T held: everything he has in a circle, time nearly stands still, the mouse points and letting go takes it.
+  static const int WHEEL_N = 8;
+  static int onWheel(int s, int k) {  // the k-th weapon of a sector, -1 when there are no more
+    static const int o[WHEEL_N][5] = {{WP_FISTS, -1}, {WP_PISTOL, WP_REVOLVER, -1}, {WP_SMG, -1}, {WP_RIFLE, -1}, {WP_GRENADE, WP_MOLOTOV, WP_ROCKET, -1}, {WP_SNIPER, -1}, {WP_SHOTGUN, -1}, {WP_BAT, WP_KNIFE, WP_TIRE, WP_DECK, -1}};
+    return o[s][k];
+  }
+  int fromSector(int s) const {  // what letting go would take from there: the one in hand, else the one used last, else the first he has
+    int first = -1;
+    for (int k = 0; onWheel(s, k) >= 0; k++) {
+      const int w = onWheel(s, k);
+      if (!owns(w)) continue;
+      if (w == wheelPick[s]) return w;
+      if (first < 0) first = w;
+    }
+    return first;
+  }
+  int wheelPick[WHEEL_N] = {WP_FISTS, WP_PISTOL, WP_SMG, WP_RIFLE, WP_GRENADE, WP_SNIPER, WP_SHOTGUN, WP_BAT};
+  void wheel(Input &in, float dt) {  // once a picture, not once a tick: the world hardly ticks meanwhile
+    wheelT = in.down[K_T] && hero.mode == PM_FOOT && !hero.dead && !hero.busted ? wheelT + dt : 0;
+    if (!wheelOn && wheelT > .13f) {
+      wheelOn = true;
+      wheelV = {0, 0};
+      wheelAt = -1;
+      for (int s = 0; s < WHEEL_N; s++)
+        for (int k = 0; onWheel(s, k) >= 0; k++)
+          if (onWheel(s, k) == hero.weapon) wheelAt = s, wheelPick[s] = hero.weapon;
+      snd.play(SX_CLICK, .25f, 0, 1.5f);
+    }
+    if (!wheelOn) return;
+    wheelV = wheelV + vec2{in.mx, in.my} * .02f;
+    if (const float l = sqrtf(wheelV.x * wheelV.x + wheelV.y * wheelV.y); l > 1) {
+      wheelV = wheelV * (1 / l);
+      const int s = ((int)floorf((atan2f(wheelV.x, -wheelV.y) / TAU + 1) * WHEEL_N + .5f)) % WHEEL_N;
+      if (s != wheelAt) wheelAt = s, snd.play(SX_CLICK, .2f, 0, 1.8f);
+    }
+    if (in.wheel && wheelAt >= 0) {  // the mouse wheel goes through what lies in the same place
+      int n = 0, at = 0, own[5];
+      for (int k = 0; onWheel(wheelAt, k) >= 0; k++)
+        if (owns(onWheel(wheelAt, k))) {
+          if (onWheel(wheelAt, k) == fromSector(wheelAt)) at = n;
+          own[n++] = onWheel(wheelAt, k);
+        }
+      if (n > 1) wheelPick[wheelAt] = own[(at + (in.wheel > 0 ? n - 1 : 1)) % n], snd.play(SX_CLICK, .2f, 0, 1.4f);
+      in.wheel = 0;
+    }
+    if (wheelT <= 0) {
+      wheelOn = false;
+      if (wheelAt >= 0 && fromSector(wheelAt) >= 0) choose(fromSector(wheelAt));
+    }
+  }
+  float slow() const { return wheelOn ? .12f : 1; }  // how fast the world goes
+
+  // ---- throwing ----
+  void throwing(bool down, bool pull, bool free, float dt) {
+    if (throwT >= 0) {
+      const float t0 = throwT;
+      throwT += dt;
+      if (t0 < .11f && throwT >= .11f && !tossed) {
+        tossed = true;
+        const int w = hero.weapon;
+        arsenal.toss(w, handUp() + aimDir * .3f, pitchOf(), 0);
+        hero.ammo[w]--;
+        snd.play(SX_SWING, .5f, 0, .9f);
+        restT = 0;
+      }
+      if (throwT > .42f) {
+        throwT = -1;
+        if (!owns(hero.weapon)) choose(before == hero.weapon || !owns(before) ? WP_FISTS : before);
+      }
+      return;
+    }
+    if (charge < 0) {
+      if ((down || pull) && free && fireT <= 0 && drawT > .18f && hero.ammo[hero.weapon] > 0) {
+        charge = 0;
+        snd.play(hero.weapon == WP_GRENADE ? SX_PIN : SX_CLICK, .5f);
+      }
+      return;
+    }
+    charge += dt;
+    if (!free) {
+      charge = -1;
+      return;
+    }
+    if (!down && charge > .14f) {
+      charge = -1;
+      throwT = 0;
+      tossed = false;
+      fireT = ARMS[hero.weapon].every;
+      holdT = .5f;
+    }
+  }
+
+  // ---- blows ----
   float clipHit = 0;
   void swing(bool leg) {
     static const Clip *seq[] = {&CL_JAB, &CL_CROSS, &CL_HOOK};
     static const float at[] = {.08f, .125f, .19f};
     if (act != A_HIT) combo = 0;
+    const int w = hero.weapon;
+    const bool club = !leg && (w == WP_BAT || w == WP_TIRE || w == WP_DECK), knife = !leg && w == WP_KNIFE;
     int n, c;
     if (lockNpc >= 0)
       n = lockNpc;
     else
-      pick(hero.p + vec3{0, 1.3f, 0}, yawDir(hero.yaw), 2.6f, .1f, n, c);
+      pick(hero.p + vec3{0, 1.3f, 0}, yawDir(hero.yaw), 2.9f, .1f, n, c);
     lungeV = 1.0f;
     if (n >= 0) {
       vec3 d = flat(life.npc[n].p - hero.p);
       float l = len(d);
-      if (l < 3 && l > .05f) {
+      if (l < 3.2f && l > .05f) {
         hero.yaw = atan2f(d.z, d.x);
-        lungeV = clampf((l - (leg ? 1.0f : .75f)) * 7, 0, 5);
+        lungeV = clampf((l - (leg ? 1.0f : club ? 1.05f : .75f)) * 7, 0, 5.5f);
       }
     }
     if (leg) {
       clip = &CL_KICK;
       clipHit = .20f;
-    } else if (hero.weapon == WP_BAT) {
+    } else if (club) {
       clip = &CL_BAT;
       clipHit = .24f;
+      combo++;
     } else {
-      clip = seq[combo % 3];
-      clipHit = at[combo % 3];
+      const int k = knife ? 1 + combo % 2 : combo % 3;
+      clip = seq[k];
+      clipHit = at[k];
       combo++;
     }
-    go(A_HIT, clip->len(), .07f);
+    go(A_HIT, clip->len() * (w == WP_TIRE && club ? .86f : knife ? .8f : 1), .07f);
     struck = false;
-    snd.play(SX_SWING, .4f, 0, leg ? .8f : hero.weapon == WP_BAT ? .7f : 1.1f);
+    snd.play(SX_SWING, .4f, 0, leg ? .8f : club ? (w == WP_TIRE ? .95f : .7f) : knife ? 1.45f : 1.1f);
   }
-  void blow() {  // the moment a fist, boot or bat arrives
-    bool bat = clip == &CL_BAT, leg = clip == &CL_KICK;
+  void blow() {  // the moment a fist, boot, blade or club arrives
+    const bool leg = clip == &CL_KICK, club = clip == &CL_BAT;
+    const int w = leg ? WP_FISTS : hero.weapon;
+    const bool knife = w == WP_KNIFE;
+    const WeaponSpec &s = ARMS[w];
     vec3 f = yawDir(hero.yaw), o = hero.p + vec3{0, leg ? .95f : 1.3f, 0};
-    float reach = bat ? 1.55f : leg ? 1.25f : 1.05f;
-    int bi = -1;
+    const float reach = leg ? 1.25f : s.range;
+    int got[4], n = 0;
     float bd = reach + .2f;
     for (int i = 0; i < NPC_ALL; i++) {
-      auto &n = life.npc[i];
-      if (!n.on) continue;
-      vec3 d = n.p - hero.p;
+      auto &q = life.npc[i];
+      if (!q.on) continue;
+      vec3 d = q.p - hero.p;
       float l = len(flat(d));
-      if (l < bd && fabsf(d.y) < 1.2f && dot(norm(flat(d)), f) > .3f) {
+      if (l > reach + .2f || fabsf(d.y) > 1.2f || (l > .3f && dot(norm(flat(d)), f) < (club ? .5f : .3f))) continue;
+      if (club) {  // a wide swing takes everybody in front of him
+        if (n < 4) got[n++] = i;
+      } else if (l < bd) {
         bd = l;
-        bi = i;
+        got[0] = i;
+        n = 1;
       }
     }
-    if (bi >= 0) {
-      bool down = life.npc[bi].rag >= 0;
-      vec3 at = down ? chestOf(bi) : life.npc[bi].p + vec3{0, leg ? 1.0f : 1.4f, 0};
-      float k = bat ? 5.5f : leg ? 4.4f : clip == &CL_HOOK ? 4.2f : 1.6f;
-      life.hit(bi, at, f * k + vec3{0, k * .22f, 0}, bat ? .5f : leg ? .3f : .15f);
-      gEvents.push(EV_PUNCH, at, k, bi, 0);
-      gEvents.push(EV_PED_HIT, at, k, bi, 0);
-      snd.play(SX_PUNCH, .8f, 0, bat ? .8f : 1);
-      shake = std::max(shake, .10f);
+    for (int k = 0; k < n; k++) {
+      const int i = got[k];
+      const auto &q = life.npc[i];
+      const bool lies = q.rag >= 0, back = knife && !lies && dot(yawDir(q.yaw), f) > .5f;  // from behind there is no defence
+      const vec3 at = lies ? chestOf(i) : q.p + vec3{0, leg ? 1.0f : 1.4f, 0};
+      const float p = leg ? 4.4f : clip == &CL_HOOK && !knife ? 4.2f : s.push, dmg = leg ? .3f : back ? 2.f : clip == &CL_HOOK && !knife ? .2f : s.dmg;
+      const float hp = i >= NPC_N ? police.a[i - NPC_N].hp : q.hp;
+      life.hit(i, at, f * p + vec3{0, p * .22f, 0}, dmg);
+      if (hp > 0) mark(hp <= dmg, false);
+      gEvents.push(EV_PUNCH, at, p, i, 0);
+      gEvents.push(EV_PED_HIT, at, p, i, 0);
+      if (knife) blood(at, f, 5);
+    }
+    if (n) {
+      snd.play(knife ? SX_SLASH : SX_PUNCH, .8f, 0, club ? .8f : 1);
+      shake = std::max(shake, club ? .14f : .10f);
       return;
     }
     int c = -1;
     float t = carsRay(o, f, reach, &c);
     if (c >= 0) {
-      cars.hurt(c, o + f * t, f, bat ? .03f : .008f, 0);
-      snd.play(SX_THUD, .7f, 0, bat ? 1.2f : 1);
+      cars.hurt(c, o + f * t, f, club ? .03f : .008f, 0);
+      snd.play(club ? SX_CLANK : SX_THUD, .7f, 0, club ? .9f : 1);
       gEvents.push(EV_PUNCH, o + f * t, 1, -1, 0);
       shake = std::max(shake, .08f);
       return;
     }
-    if (W.ray(o, f, reach, true) < reach) {
+    int id = -1;
+    if (W.ray(o - vec3{0, .4f, 0}, f, reach, true, &id) < reach && id >= 0) {
+      const int pi = W.sol[id].prop;
+      if (club && pi >= 0 && PROPS[W.props[pi].kind].mass < 60) topple(pi, o + f * .8f, f * -1.f, 5, f * 4.f, 0);  // bins and boxes fly
       snd.play(SX_THUD, .4f, 0, 1.4f);
       gEvents.push(EV_PUNCH, o, .5f, -1, 0);
     }
   }
+  void mark(bool last, bool head) {  // he sees and hears that he has hit somebody
+    if (hitT > .06f || last) hitT = 0, hitLast = last, hitHead = head;
+    snd.play(SX_TICK, last ? .55f : .32f, 0, last ? .72f : head ? 1.3f : 1);
+  }
+  static void blood(vec3 at, vec3 d, int n) {
+    fx.burst(at, d * 1.2f + vec3{0, .3f, 0}, n, .9f, {.26f, .02f, .016f}, .5f, .04f, Fx::VAPOUR, 1.2f, .34f);
+    fx.burst(at, d * 1.6f + vec3{0, .8f, 0}, n, 1.3f, {.22f, .012f, .01f}, .95f, .010f, Fx::DROP, 9.8f, .5f);
+  }
+
+  // ---- shots ----
   void shoot() {
-    bool smg = hero.weapon == WP_SMG;
-    hero.ammo[hero.weapon]--;
-    fireT = smg ? .085f : .20f;
+    const int w = hero.weapon;
+    const WeaponSpec &s = ARMS[w];
+    hero.ammo[w]--;
+    hero.clip[w]--;
+    fireT = s.every;
     holdT = 1.1f;
     kick = 1;
     flashT = .045f;
+    cockT = 9;
+    pullT = 0;
+    const vec3 chest = hero.p + vec3{0, 1.42f, 0};
     vec3 m = muzzle(), d = norm(aimAt - m);
     if (dot(d, aimDir) < .5f) d = aimDir;
-    float sp = (smg ? .022f : .007f) * (len(hv) > 1 ? 1.8f : 1);
-    d = norm(d + r.dir() * sp);
-    snd.play(smg ? SX_SMG : SX_SHOT, .8f, 0, r.r(.96f, 1.04f));
-    fx.flash(m, d);
+    if (const vec3 e = m - chest; W.ray(chest, norm(e), len(e), true) < len(e) - .02f) m = chest;  // pressed against a wall the muzzle would be behind it
+    if (scope > .8f) m = camEye + camDir * .5f, d = camDir;
+    const float sp = cone();
+    snd.play(gunSfx(w), .8f, 0, r.r(.96f, 1.04f));
+    fx.flash(muzzle(), d, w == WP_SHOTGUN || w == WP_SNIPER ? 1.8f : w == WP_REVOLVER ? 1.6f : w == WP_ROCKET ? 2.4f : w == WP_RIFLE ? 1.25f : 1);
     gEvents.push(EV_SHOT, m, 1, -1, 0);
-    shake = std::max(shake, smg ? .05f : .09f);
-    bullet(m, d, 90, smg ? .22f : .35f, 0, -1);
+    shake = std::max(shake, clampf(s.climb * 5, .05f, .24f));
+    const float lift = s.climb * (sneaking ? .7f : 1) * r.r(.85f, 1.15f);
+    rise = rise + vec2{lift, lift * r.r(-.45f, .5f)};
+    bloom = std::min(s.most, bloom + s.bloom);
+    restT = 0;
+    if (s.kind == WK_TUBE) {
+      arsenal.launch(m + d * .3f, d, 0);
+      for (int i = 0; i < NPC_ALL; i++)  // nobody stands behind it twice
+        if (life.npc[i].on && life.npc[i].rag < 0 && len(life.npc[i].p - hero.p + flat(d) * 1.3f) < 1.4f) life.hit(i, chestOf(i), d * -6.f + vec3{0, 1, 0}, .3f);
+      fx.smoke(m - d * 1.3f, d * -5.f, 1.6f, .1f, 1.2f);
+      return;
+    }
+    struct Got {
+      int who;
+      float dmg;
+      vec3 at;
+      int n, zone;
+    } got[9];
+    int k = 0;
+    for (int p = 0; p < s.pellets; p++) {
+      const vec3 e = norm(d + r.dir() * sp);
+      vec3 o = m;
+      int past = -1;
+      for (int deep = 0; deep < (w == WP_SNIPER ? 3 : 1); deep++) {  // the heavy one goes through people
+        Struck h = trace(o, e, s.range, 0, past, hero.veh);
+        const vec3 at = o + e * h.t;
+        if (h.fig >= 0) h.npc = life.summon(h.fig);
+        if (!deep && (s.pellets == 1 || p % 3 == 0)) fx.tracer(muzzle(), norm(at - muzzle()), std::max(1.f, len(at - muzzle())));
+        const float dmg = s.dmg * falloff(s, h.t) * (h.zone == 1 ? s.head : h.zone == 2 ? .6f : 1);
+        if (h.npc < 0) {
+          strike(h, at, e, s.dmg * falloff(s, h.t), 0, p < 2);
+          break;
+        }
+        int i = 0;
+        while (i < k && got[i].who != h.npc) i++;
+        if (i == k) got[k++] = {h.npc, 0, at, 0, 0};
+        got[i].dmg += dmg;
+        got[i].n++;
+        got[i].zone = std::max(got[i].zone == 2 ? 0 : got[i].zone, h.zone == 2 ? 0 : h.zone);
+        past = h.npc;
+        o = at + e * .6f;
+      }
+    }
+    for (int i = 0; i < k; i++) wound(got[i].who, got[i].at, d, got[i].dmg, std::min(8.f, s.push * got[i].n), 0, got[i].zone);
+  }
+  // Somebody is hit. push: m/s it gives him; the last one floors him whatever it was.
+  void wound(int i, vec3 at, vec3 d, float dmg, float push, int by, int zone = 0) {
+    if (i >= NPC_N && zone == 0 && police.a[i - NPC_N].role == AR_SWAT) dmg *= .65f;  // the vest
+    const float hp = i >= NPC_N ? police.a[i - NPC_N].hp : life.npc[i].hp;
+    const bool last = hp > 0 && hp <= dmg;
+    const float k = last ? std::max(push, 2.5f + std::min(dmg, 1.3f) * 4) : push;
+    life.hit(i, at, d * k + vec3{0, last ? .6f : .1f, 0}, dmg);
+    gEvents.push(EV_PED_HIT, at, 6, i, by);
+    blood(at, d, zone == 1 ? 8 : 5);
+    noiseAt(SX_PUNCH, at, .5f, .8f);
+    if (by == 0 && hp > 0) mark(last, zone == 1);
   }
 
   // What a bullet of his finds on a car besides sheet metal: a tyre, or the tank behind the back wheels, which does not take many.
-  void softSpot(int i, vec3 at, vec3 d) {
+  void softSpot(int i, vec3 at, vec3 d, float dmg) {
     Vehicle &c = cars.v[i];
     const VehSpec &s = c.s();
     if (s.cls != VC_CAR || c.wrecked) return;
@@ -57716,68 +58588,45 @@ struct Player {
     }
     const vec3 l = c.local(at);
     if (l.x > s.axR - s.wheelR * .8f || l.y > s.cy + .12f) return;
-    c.health = std::max(0.f, c.health - .28f);
+    c.health = std::max(0.f, c.health - .8f * dmg);
     fx.sparks(at, d * -5.f, 14);
     fx.fire(at, d * -1.f + vec3{0, 1.2f, 0}, .5f, .5f);
     if (c.health <= 0) c.fireT = std::max(c.fireT, 4.6f);
   }
-
-  // One bullet from anybody's gun. by is a DriverKind (0 the player), self the pedestrian who fired it, or -1. Returns how far it went.
-  // Goes past people on the shooter's own side, who know to keep out of the line of fire.
-  float bullet(vec3 o, vec3 d, float range, float dmg, int by, int self) {
-    int sol = -1, car = -1, npc = -1;
-    float t = W.sight(o, d, range, true);
-    t = std::min(t, W.ray(o, d, t, true, &sol));
-    int c = -1;
-    float u = carsRay(o, d, t, &c);
-    if (c >= 0) {
-      t = u;
-      car = c;
-    }
-    auto person = [&](vec3 p, float h) {
-      float a = d.x * d.x + d.z * d.z, x = o.x - p.x, z = o.z - p.z, b = x * d.x + z * d.z, q = b * b - a * (x * x + z * z - .27f * .27f);
-      if (a < 1e-6f || q < 0) return 1e9f;
-      float s = (-b - sqrtf(q)) / a, y = o.y + d.y * s;
-      return s > 0 && y > p.y && y < p.y + h ? s : 1e9f;
-    };
-    for (int i = 0; i < NPC_ALL; i++)
-      if (life.npc[i].on && i != self && !(i >= NPC_N && (by == DR_COP || by == DR_GANG) && (police.a[i - NPC_N].role == AR_THUG) == (by == DR_GANG))) {
-        float s = person(life.npc[i].p, life.npc[i].rag >= 0 ? .45f : 1.8f);
-        if (s < t) {
-          t = s;
-          npc = i;
-          car = -1;
-        }
-      }
-    bool me = by != 0 && hero.mode != PM_CAR && person(hero.p, hero.mode == PM_RAGDOLL ? .5f : 1.8f) < t;
-    if (me) {
-      t = person(hero.p, 1.8f);
-      if (t > 1e8f) t = 1;
-      hero.hurt(dmg * .3f);
-      shake = std::max(shake, .25f);
-    }
-    vec3 at = o + d * t;
-    float L = std::max(1.f, t);
-    fx.add(o + d * .6f, d * 260, std::min(L / 260, .3f), .0045f, .003f, {8, 6, 3}, .9f, Fx::SPARK, 0);
-    if (me) return t;
-    if (npc >= 0) {
-      life.hit(npc, at, d * (2.5f + dmg * 8) + vec3{0, .6f, 0}, dmg);
-      gEvents.push(EV_PED_HIT, at, 6, npc, by);
-      noiseAt(SX_PUNCH, at, .5f, .8f);
-    } else if (car >= 0) {
-      cars.hurt(car, at, d, dmg * .09f, by);
-      if (by == 0) softSpot(car, at, d);
+  // Lead meets a wall, a car or the helicopter.
+  void strike(const Struck &h, vec3 at, vec3 d, float dmg, int by, bool loud) {
+    if (h.heli) {
+      police.heli.hp -= dmg * .2f;
+      fx.sparks(at, d * -2.f, 5);
+      if (loud) noiseAt(SX_RICO, at, .5f, r.r(.8f, 1));
+      if (by == 0) police.crime(.2f, 4, hero.p, true);
+    } else if (h.car >= 0) {
+      cars.hurt(h.car, at, d, dmg * .09f, by);
+      if (by == 0) softSpot(h.car, at, d, dmg);
       fx.sparks(at, d * -3, 7);
-      noiseAt(SX_RICO, at, .35f, r.r(.9f, 1.2f));
-    } else if (t < range - .1f) {
-      bool hard = sol >= 0 && W.sol[sol].surf == SF_METAL;
-      if (hard)
+      if (loud) noiseAt(SX_RICO, at, .35f, r.r(.9f, 1.2f));
+    } else if (h.t < 400) {
+      if (h.sol >= 0 && W.sol[h.sol].surf == SF_METAL)
         fx.sparks(at, d * -4, 9);
       else
         fx.burst(at - d * .05f, d * -.8f, 6, .8f, {.62f, .58f, .52f}, .35f, .06f, Fx::VAPOUR, .2f, .6f);
-      noiseAt(SX_RICO, at, .26f, r.r(.9f, 1.3f));
+      if (loud) noiseAt(SX_RICO, at, .26f, r.r(.9f, 1.3f));
     }
-    return t;
+  }
+  // One bullet from anybody's gun. by is a DriverKind (0 the player), self the pedestrian who fired it, or -1. Returns how far it went.
+  // Goes past people on the shooter's own side, who know to keep out of the line of fire.
+  float bullet(vec3 o, vec3 d, float range, float dmg, int by, int self) {
+    const Struck h = trace(o, d, range, by, self);
+    const vec3 at = o + d * h.t;
+    fx.tracer(o, d, std::max(1.f, h.t));
+    if (h.me) {
+      hero.hurt(dmg * .3f, &o);
+      shake = std::max(shake, .25f);
+    } else if (h.npc >= 0)
+      wound(h.npc, at, d, dmg * (h.zone == 1 ? 1.6f : h.zone == 2 ? .6f : 1), 2.2f, by, h.zone);
+    else if (h.t < range - .1f)
+      strike(h, at, d, dmg, by, true);
+    return h.t;
   }
 
   // ---- getting in and out ----
@@ -58449,11 +59298,15 @@ struct Player {
     hero.heat = 0;
     hero.stamina = 1;
     hero.cash -= std::min(hero.cash / 2, std::max(100L, std::min(500L, hero.cash / 10)));
-    for (int i = 1; i < WP_N; i++) {
-      hero.has[i] = false;
-      hero.ammo[i] = 0;
-    }
+    for (int i = 1; i < WP_N; i++)
+      if (law) {  // the police keep what they find on him, the hospital hands it back
+        hero.has[i] = false;
+        hero.ammo[i] = hero.clip[i] = 0;
+      }
     hero.weapon = WP_FISTS;
+    loadT = charge = throwT = -1;
+    scope = 0;
+    wheelOn = false;
     W.stream(q.p, {0, 0, 0}, true);
     vec3 p = freeNear(q.p, q.p.y + 1.2f);
     toFoot(p, q.yaw);
@@ -58481,17 +59334,16 @@ struct Player {
         float s = sgn(dot(e.p - c.p, c.right()));
         thrown(c.v + c.right() * (3.2f * s) + vec3{0, .9f, 0});
       } else if (e.type == EV_EXPLODE) {
-        vec3 d = hero.p + vec3{0, .8f, 0} - e.p;
-        float l = len(d);
-        bool in_ = hero.veh >= 0 && e.who == hero.veh;
-        if (in_) {
+        const vec3 d = hero.p + vec3{0, .8f, 0} - e.p;
+        const float k = blastAt(e, hero.p + vec3{0, .8f, 0});
+        shake = std::max(shake, sat(1.3f - len(d) / 34) * .8f);  // felt in the whole street
+        if (hero.veh >= 0 && e.who == hero.veh) {
           hero.hurt(3);
           thrown(vec3{r.r(-2, 2), 6, r.r(-2, 2)}, r.dir() * 4);
-        } else if (l < 9 && hero.mode != PM_CAR) {
-          float k = 1 - l / 9;
-          hero.hurt(k * 1.1f);
-          shake = std::max(shake, k);
-          if (k > .2f) thrown(norm(d) * (4 + 9 * k) + vec3{0, 3 * k, 0}, r.dir() * 5);
+        } else if (k > .02f) {
+          const bool in = hero.mode == PM_CAR;  // the car around him takes most of it
+          hero.hurt(k * (in ? .35f : 1.1f), &e.p);
+          if (!in && k > .2f) thrown(norm(d) * (4 + 9 * std::min(1.f, k)) + vec3{0, 3 * k, 0}, r.dir() * 5);
         }
       }
     }
@@ -58641,6 +59493,65 @@ struct Player {
   }
 
   // ---- the picture of him ----
+  float showW = 0, loadW = 0, back = 0;  // showW: how far the gun is up, aimed or being loaded. back: how far its moving part is
+  vec3 showDir{1, 0, 0}, gripAt;
+  bool busyL = false;  // the left hand is not where it holds the gun
+  static vec3 along(float u, std::initializer_list<std::pair<float, vec3>> k) {  // from place to place, softly
+    const std::pair<float, vec3> *a = k.begin();
+    for (const auto &b : k) {
+      if (u < b.first) return b.first > a->first ? lerp(a->second, b.second, smooth(0, 1, (u - a->first) / (b.first - a->first))) : b.second;
+      a = &b;
+    }
+    return a->second;
+  }
+  // A gun in both hands: raised, kicking, loaded, pumped.
+  void armed(BodyIn &o, float dt) {
+    const int w = hero.weapon;
+    const WeaponSpec &s = ARMS[w];
+    const bool load = loadT >= 0, shells = w == WP_SHOTGUN;
+    const vec3 F = yawDir(hero.yaw), U{0, 1, 0}, side = cross(F, U);
+    loadW = damp(loadW, (load || w == WP_ROCKET) && aimW < .6f ? 1.f : 0.f, 9, dt);
+    showW = std::max(aimW, loadW);
+    back = 0;
+    busyL = false;
+    gripAt = {0, 0, 0};
+    if (showW < .02f) return;
+    const float u = !load ? 0 : shells ? fmodf(loadT, s.reload) / s.reload : loadT / s.reload, low = !load ? 0 : shells ? smooth(0, .3f, loadT) : smooth(0, .12f, u) * smooth(1, .84f, u);
+    showDir = norm(lerp(F + U * (w == WP_ROCKET ? .05f : -.25f), aimDir, sat(aimW / showW)) - U * (.26f * low) - side * (.10f * low));
+    const vec3 d = showDir, up = norm(projPlane(U, d)), rt = cross(d, up);
+    const vec3 g = aimPose(o, d, s.lead, showW, kick * (longGun(w) ? 1 : 1.3f), w == WP_ROCKET ? .035f : 0);
+    gripAt = g + d * .055f + up * .004f - rt * .012f;
+    const vec3 rest = s.lead > 0 ? g + d * s.lead - rt * .03f + up * (s.lead > .2f ? .032f : .012f) : g - rt * .055f - up * .035f, belt = o.pelvis + F * .13f - side * .20f + U * .03f;
+    if (load && !shells) {
+      const float mx = w == WP_REVOLVER ? .06f : w == WP_PISTOL ? .05f : w == WP_ROCKET ? .52f : .15f, my = w == WP_REVOLVER ? .05f : w == WP_ROCKET ? .12f : w == WP_PISTOL ? -.06f : -.05f;
+      const vec3 mag = g + d * mx + up * my - rt * .02f, slide = g + up * .11f + d * (longGun(w) ? .02f : .06f) - rt * .03f;
+      const vec3 h = along(u, {{0, rest}, {.10f, mag}, {.17f, mag - up * .13f}, {.36f, belt}, {.50f, mag - up * .13f}, {.57f, mag}, {.66f, mag}, {.76f, slide}, {.85f, slide - d * .09f}, {.90f, slide - d * .02f}, {1, rest}});
+      reachTo(o, 0, h, -up * .8f - rt * .6f, showW, rt * .11f);
+      back = smooth(.76f, .85f, u) * smooth(.90f, .87f, u);
+      busyL = u > .04f && u < .97f;
+    } else if (load) {
+      const vec3 port = g + d * .10f - up * .02f - rt * .02f;
+      reachTo(o, 0, along(u, {{0, belt}, {.18f, belt}, {.55f, port - d * .03f - up * .03f}, {.72f, port + d * .05f}, {1, belt}}), -up * .8f - rt * .6f, showW * smooth(0, .15f, loadT), up * .11f);
+      busyL = true;
+    } else if (shells && cockT < .4f) {
+      back = smooth(.02f, .12f, cockT) * smooth(.28f, .17f, cockT);
+      reachTo(o, 0, rest - d * (.105f * back), -up * .8f - rt * .6f, showW, up * .1f + rt * .05f);
+    } else if (w == WP_SNIPER && cockT < .75f) {
+      const vec3 knob = g + up * .065f + rt * .055f - d * .02f, over_ = g + up * .115f + rt * .035f - d * .02f;
+      back = smooth(.20f, .32f, cockT) * smooth(.52f, .40f, cockT);
+      reachTo(o, 1, along(cockT, {{0, g}, {.10f, knob}, {.18f, over_}, {.32f, over_ - d * .075f}, {.40f, over_ - d * .075f}, {.52f, over_}, {.60f, knob}, {.74f, g}}), -up * .9f + rt * .6f, showW, -rt * .11f);
+    }
+  }
+  void throwPose(BodyIn &o) {
+    const vec3 F = yawDir(hero.yaw), U{0, 1, 0}, rt = cross(F, U), d = norm(flat(aimDir) + U * .1f);
+    const float c = charge >= 0 ? smooth(0, .16f, charge) : 1, f = throwT >= 0 ? smooth(0, .13f, throwT) : 0, after = throwT >= 0 ? smooth(.15f, .40f, throwT) : 0, w = c * (1 - smooth(.28f, .42f, std::max(0.f, throwT)));
+    o.shR = norm(lerp(o.shR, projPlane(rt - F * lerp(.75f, -.55f, f), o.spine), w));
+    o.spine = norm(o.spine + F * (.16f * f * w) - F * (.10f * (1 - f) * w));
+    o.look = norm(lerp(o.look, d, w));
+    const vec3 sh = shoulderAt(o, 1);
+    reachTo(o, 1, lerp(lerp(sh - d * .24f + U * .30f + rt * .14f, sh + d * .50f + U * .20f, f), sh + d * .30f - U * .36f - rt * .24f, after), -U * .5f + rt * .8f, w, U * -.112f);
+    reachTo(o, 0, shoulderAt(o, 0) + d * .44f + U * .05f, -U * .8f - rt * .5f, w * (1 - f) * .85f);
+  }
   BodyIn standing(float dt) {  // everything he does on his own two feet, in the world
     const vec3 b = base(), F = yawDir(hero.yaw), U{0, 1, 0};
     Move m;
@@ -58713,7 +59624,10 @@ struct Player {
         k.v[q ? KP_RX : KP_LX] += .14f * fl * sinf(a);
       }
       BodyIn o = poseBody(b, hero.yaw, k, look, grip);
-      if (aimW > .02f) aimPose(o, aimDir, hero.weapon == WP_SMG, aimW, kick);
+      if (gunOut())
+        armed(o, dt);
+      else if (charge >= 0 || throwT >= 0)
+        throwPose(o);
       return o;
     }
     if (idleClip >= 0 && act == A_MOVE) return poseBody(b, hero.yaw, keyAt(idler(), actT), look, grip);
@@ -58740,17 +59654,20 @@ struct Player {
     }
     if (grip > 0 && aimW < .5f)
       for (int q = 0; q < 2; q++)
-        if (q || hero.weapon == WP_SMG) {
-          if (hero.weapon == WP_SMG) {
-            vec3 rt = cross(F, U), g = o.pelvis + F * .24f + U * .16f + rt * .08f;
-            reachTo(o, q, q ? g : g + F * .16f - rt * .16f + U * .05f, -U + (q ? rt : -rt), 1, q ? rt * -.112f : U * .11f);
+        if (q || longGun(hero.weapon)) {
+          if (longGun(hero.weapon)) {
+            const float L = std::max(.23f, ARMS[hero.weapon].lead);
+            vec3 rt = cross(F, U), g = o.pelvis + F * .22f + U * .14f + rt * .12f;
+            reachTo(o, q, q ? g : g + norm(F * .16f - rt * .17f + U * .07f) * L, -U + (q ? rt : -rt), 1, q ? rt * -.112f : U * .11f);
           } else if (len(o.pmR) < .1f)
-            gripAlong(o, 1, norm(F + U * (hero.weapon == WP_BAT ? -.35f : -.9f)));
+            gripAlong(o, 1, norm(F + U * (hero.weapon == WP_BAT || hero.weapon == WP_TIRE || hero.weapon == WP_DECK ? -.35f : hero.weapon == WP_KNIFE ? .2f : -.9f)));
         }
-    if (aimW > .02f) {
-      if (gunOut())
-        aimPose(o, aimDir, hero.weapon == WP_SMG, aimW, kick);
-      else {
+    if (gunOut())
+      armed(o, dt);
+    else if (charge >= 0 || throwT >= 0)
+      throwPose(o);
+    else if (aimW > .02f) {
+      {
         PoseKey g = keyAt(CL_JAB, 0);
         BodyIn e = poseBody(b, hero.yaw, g, look, 1);
         o.haL = lerp(o.haL, e.haL, aimW);
@@ -58806,7 +59723,7 @@ struct Player {
   }
   void pose(float dt) {
     const bool busy =
-        hero.mode != PM_FOOT || act == A_CLIMB || act == A_FENCE || act == A_ROLL || act == A_HIT || hero.weapon == WP_SMG || hero.busted || aimW > .2f;
+        hero.mode != PM_FOOT || act == A_CLIMB || act == A_FENCE || act == A_ROLL || act == A_HIT || longGun(hero.weapon) || hero.weapon == WP_DECK || hero.busted || aimW > .2f || loadT >= 0;
     stowT = busy && !(hero.mode == PM_ENTER && stage == S_WALK) ? .8f : stowT - dt;
     stow = damp(stow, stowT > 0 ? 1 : 0, 11, dt);
     if (hero.mode == PM_RAGDOLL) {
@@ -58881,8 +59798,10 @@ struct Player {
     reachTo(b, 0, sh - vec3{0, .50f, 0} - rt * .055f + F * .03f, -F - rt * .3f, w, rt * .085f);
   }  // the board rides under the left arm
   // Where the carried skateboard is: under the arm, or across the back when both hands are busy.
+  bool inHand() const { return hero.mode == PM_FOOT && act != A_CLIMB && act != A_VAULT && act != A_FENCE && throwT <= .11f; }  // what he carries shows
   mutable bool put = false;  // the board is with the car or strapped to the bike, and stays there when he is thrown off
   bool carried(vec3 &p, quat &q) const {
+    if (hero.weapon == WP_DECK && inHand()) return false;  // drawItem has it
     if (hero.riding())
       put = true;
     else if (hero.mode != PM_RAGDOLL)
@@ -58903,9 +59822,22 @@ struct Player {
   }
 
   // ---- drawing, from the snapshot only ----
+  // Barrel along x, z up, the grip at the origin. gMoving: pump, bolt or what sits in the tube, drawn separately because it moves or may be missing.
   void makeGuns() {
     Mesh m;
     MB b(&m);
+    const Finish steel = S(0x23252a, M_METAL, .38f, 0, .5f), dark = S(0x17181b, M_PLAIN, .7f), grey = S(0x3a3d44, M_METAL, .30f, 0, .7f), nickel = S(0x747b84, M_METAL, .22f, 0, .85f),
+                wood = S(0x6a3d20, M_WOOD, .40f), green = S(0x3a4030, M_PLAIN, .75f), glass = S(0x20364a, M_METAL, .08f, 0, .4f), brass = S(0xb08a3c, M_METAL, .3f, 0, .9f);
+    auto fresh = [&] {
+      m.clear();
+      b.X = mat4();
+    };
+    auto tilt = [&](vec3 at, float a) { b.X = mTrans(at) * mQuat(qaxis({0, 1, 0}, a)); };  // a: nose down
+    auto guard = [&](float x) {  // trigger and the bow around it
+      b.box({x, 0, .025f}, {.022f, .003f, .003f});
+      b.box({x + .021f, 0, .036f}, {.003f, .003f, .013f});
+      b.box({x - .002f, 0, .038f}, {.0025f, .002f, .010f});
+    };
     b.st = S(0xb98a4e, M_WOOD, .45f);
     Ring w[] = {{{0, 0, -.13f}, {.017f, 0, 0}, {0, .017f, 0}, rgb(0x3a2a1c)}, {{0, 0, -.115f}, {.014f, 0, 0}, {0, .014f, 0}, rgb(0x2a2422)},
                 {{0, 0, .12f}, {.014f, 0, 0}, {0, .014f, 0}, rgb(0x2a2422)},  {{0, 0, .13f}, {.0145f, 0, 0}, {0, .0145f, 0}, rgb(0xc09a5e)},
@@ -58916,33 +59848,77 @@ struct Player {
       r_.rough = .45f;
     }
     b.loft(w, 8, 12);
-    gun[WP_BAT].upload(m);
-    m.clear();  // built along z, the thumb side of the fist
-    b.st = S(0x23252a, M_METAL, .38f, 0, .5f);
+    gArms[WP_BAT].upload(m);
+
+    fresh();  // built along z, the thumb side of the fist, like the bat
+    b.st = dark;
+    b.roundBox({0, 0, -.02f}, {.0135f, .0095f, .062f}, .005f);
+    b.st = steel;
+    b.roundBox({0, 0, .046f}, {.021f, .012f, .005f}, .002f);
+    b.st = nickel;
+    Ring blade[] = {{{0, 0, .050f}, {.0130f, 0, 0}, {0, .0018f, 0}, rgb(0xb4bac2)}, {{0, 0, .140f}, {.0135f, 0, 0}, {0, .0016f, 0}, rgb(0xc4cad2)},
+                    {{-.0035f, 0, .180f}, {.0092f, 0, 0}, {0, .0012f, 0}, rgb(0xc4cad2)}, {{-.0110f, 0, .208f}, {.0010f, 0, 0}, {0, .0006f, 0}, rgb(0xd0d6de)}};
+    for (auto &r_ : blade) r_.mat = M_METAL, r_.rough = .18f;
+    b.loft(blade, 4, 10);
+    gArms[WP_KNIFE].upload(m);
+
+    fresh();
+    b.st = S(0x4a3a30, M_METAL, .55f, 0, .6f);
+    b.cyl({0, 0, -.10f}, {0, 0, .30f}, .0095f, .0095f, 10);
+    b.cyl({0, 0, .295f}, {.052f, 0, .345f}, .0105f, .0105f, 10);
+    b.st = grey;
+    b.cyl({.045f, 0, .338f}, {.080f, 0, .370f}, .0165f, .0165f, 6);
+    b.box({0, 0, -.115f}, {.004f, .013f, .022f});
+    gArms[WP_TIRE].upload(m);
+
+    fresh();
+    b.st = steel;
     b.roundBox({.055f, 0, .062f}, {.095f, .012f, .017f}, .004f);
-    b.st = S(0x3a3d44, M_METAL, .30f, 0, .7f);
+    b.st = grey;
     b.roundBox({.052f, 0, .078f}, {.100f, .0115f, .011f}, .003f);
     b.cyl({.14f, 0, .070f}, {.158f, 0, .070f}, .006f, .006f, 8);
-    b.st = S(0x17181b, M_PLAIN, .7f);
-    b.X = mTrans({-.012f, 0, .0f}) * mQuat(qaxis({0, 1, 0}, .22f));
+    b.st = dark;
+    b.box({.085f, 0, .081f}, {.022f, .0118f, .0045f});
+    tilt({-.012f, 0, 0}, .22f);
     b.roundBox({0, 0, -.008f}, {.021f, .0135f, .058f}, .005f);
     b.X = mat4();
-    b.st = S(0x23252a, M_METAL, .4f, 0, .5f);
-    b.box({.045f, 0, .025f}, {.022f, .003f, .003f});
-    b.box({.066f, 0, .036f}, {.003f, .003f, .013f});
+    b.st = steel;
+    guard(.045f);
     b.box({.142f, 0, .092f}, {.004f, .002f, .004f});
-    gun[WP_PISTOL].upload(m);
-    m.clear();
+    b.box({-.042f, 0, .092f}, {.005f, .007f, .004f});
+    gArms[WP_PISTOL].upload(m);
+
+    fresh();
+    b.st = nickel;
+    b.roundBox({.030f, 0, .062f}, {.060f, .0125f, .026f}, .005f);
+    b.cyl({.085f, 0, .078f}, {.258f, 0, .078f}, .0112f, .0106f, 14);
+    b.box({.172f, 0, .0915f}, {.084f, .0032f, .0045f});
+    b.box({.158f, 0, .060f}, {.068f, .0052f, .0065f});
+    b.box({.248f, 0, .101f}, {.007f, .002f, .0065f});
+    b.box({-.026f, 0, .096f}, {.007f, .006f, .005f});
+    b.st = S(0x5a616a, M_METAL, .26f, 0, .8f);
+    b.cyl({.006f, 0, .064f}, {.070f, 0, .064f}, .0238f, .0238f, 6);  // six flats: the drum
+    b.cyl({.014f, 0, .064f}, {.060f, 0, .064f}, .0245f, .0245f, 16);
+    b.box({-.036f, 0, .092f}, {.006f, .004f, .013f});
+    guard(.046f);
+    b.st = wood;
+    tilt({-.030f, 0, .004f}, .42f);
+    b.roundBox({0, 0, -.018f}, {.021f, .0145f, .060f}, .009f);
+    b.X = mat4();
+    gArms[WP_REVOLVER].upload(m);
+
+    fresh();
     b.st = S(0x1f2125, M_METAL, .45f, 0, .5f);
     b.roundBox({.09f, 0, .075f}, {.155f, .018f, .030f}, .006f);
     b.st = S(0x2c2f35, M_METAL, .35f, 0, .6f);
     b.cyl({.24f, 0, .080f}, {.36f, 0, .080f}, .010f, .010f, 10);
     b.cyl({.31f, 0, .080f}, {.365f, 0, .080f}, .014f, .014f, 10);
+    b.box({.10f, .0182f, .082f}, {.045f, .001f, .010f});
     b.st = S(0x141518, M_PLAIN, .7f);
     b.roundBox({0, 0, -.005f}, {.021f, .014f, .058f}, .005f);
     b.roundBox({.165f, 0, .030f}, {.034f, .017f, .022f}, .006f);
     b.st = S(0x2a2c31, M_METAL, .4f, 0, .5f);
-    b.X = mTrans({.085f, 0, .0f}) * mQuat(qaxis({0, 1, 0}, -.14f));
+    tilt({.085f, 0, 0}, -.14f);
     b.roundBox({0, 0, -.045f}, {.017f, .011f, .095f}, .003f);
     b.X = mat4();
     b.st = S(0x1b1d21, M_METAL, .5f, 0, .4f);
@@ -58951,30 +59927,209 @@ struct Player {
     b.roundBox({-.205f, 0, .055f}, {.008f, .014f, .050f}, .004f);
     b.box({.20f, 0, .112f}, {.004f, .003f, .008f});
     b.box({-.02f, 0, .112f}, {.008f, .008f, .007f});
-    gun[WP_SMG].upload(m);
+    gArms[WP_SMG].upload(m);
+
+    fresh();  // pump shotgun
+    b.st = steel;
+    b.roundBox({.055f, 0, .072f}, {.118f, .0165f, .033f}, .007f);
+    b.cyl({.165f, 0, .089f}, {.68f, 0, .089f}, .0128f, .0124f, 14);
+    b.cyl({.165f, 0, .057f}, {.60f, 0, .057f}, .0132f, .0132f, 12);
+    b.st = grey;
+    b.cyl({.598f, 0, .057f}, {.618f, 0, .057f}, .0150f, .0140f, 12);
+    b.box({.612f, 0, .073f}, {.007f, .006f, .019f});
+    b.box({.10f, .0168f, .080f}, {.042f, .0012f, .010f});
+    b.st = brass;
+    b.ball({.672f, 0, .1035f}, {.0035f, .0035f, .0035f}, 8, 5);
+    b.st = steel;
+    guard(.052f);
+    b.st = wood;
+    tilt({-.034f, 0, .022f}, .62f);
+    b.roundBox({0, 0, -.012f}, {.021f, .0145f, .052f}, .009f);
+    tilt({-.205f, 0, .044f}, -.16f);
+    b.roundBox({0, 0, 0}, {.155f, .0155f, .030f}, .011f);
+    b.st = dark;
+    b.roundBox({-.158f, 0, -.002f}, {.008f, .0165f, .036f}, .004f);
+    b.X = mat4();
+    gArms[WP_SHOTGUN].upload(m);
+    fresh();
+    b.st = wood;
+    b.roundBox({.300f, 0, .056f}, {.088f, .0215f, .0215f}, .010f);
+    b.st = S(0x4a2a16, M_WOOD, .5f);
+    for (int i = 0; i < 7; i++) b.roundBox({.240f + i * .020f, 0, .056f}, {.0035f, .0228f, .0228f}, .010f);
+    gMoving[WP_SHOTGUN].upload(m);
+
+    fresh();  // rifle: a plain modern shape of nobody's make
+    b.st = steel;
+    b.roundBox({.055f, 0, .070f}, {.135f, .0165f, .030f}, .006f);
+    b.roundBox({.020f, 0, .104f}, {.085f, .010f, .008f}, .004f);
+    b.cyl({.36f, 0, .078f}, {.60f, 0, .078f}, .0088f, .0088f, 12);
+    b.st = grey;
+    b.cyl({.595f, 0, .078f}, {.665f, 0, .078f}, .0125f, .0115f, 10);
+    b.box({.455f, 0, .098f}, {.006f, .0045f, .020f});
+    b.box({.455f, 0, .121f}, {.0035f, .002f, .006f});
+    b.box({-.060f, 0, .118f}, {.010f, .008f, .008f});
+    b.st = dark;
+    b.roundBox({.275f, 0, .075f}, {.098f, .0205f, .0225f}, .009f);
+    for (int i = 0; i < 6; i++) b.box({.200f + i * .030f, 0, .075f}, {.0035f, .0212f, .0232f});
+    tilt({-.016f, 0, .012f}, .30f);
+    b.roundBox({0, 0, -.022f}, {.0195f, .0135f, .056f}, .008f);
+    tilt({.098f, 0, .010f}, -.10f);
+    b.st = steel;
+    b.roundBox({0, 0, -.018f}, {.0225f, .0115f, .062f}, .004f);
+    tilt({.112f, 0, -.062f}, -.34f);
+    b.roundBox({.006f, 0, -.030f}, {.0220f, .0113f, .050f}, .004f);
+    b.X = mat4();
+    guard(.040f);
+    b.st = dark;
+    b.cyl({-.080f, 0, .074f}, {-.215f, 0, .074f}, .0135f, .0135f, 10);
+    b.roundBox({-.248f, 0, .058f}, {.060f, .0150f, .038f}, .009f);
+    b.roundBox({-.310f, 0, .052f}, {.007f, .0160f, .050f}, .004f);
+    gArms[WP_RIFLE].upload(m);
+
+    fresh();  // long rifle with a telescope
+    b.st = steel;
+    b.roundBox({.060f, 0, .066f}, {.120f, .0150f, .022f}, .006f);
+    b.cyl({.17f, 0, .074f}, {.80f, 0, .074f}, .0118f, .0090f, 14);
+    b.st = grey;
+    b.cyl({.795f, 0, .074f}, {.865f, 0, .074f}, .0145f, .0145f, 12);
+    b.st = green;
+    b.roundBox({.250f, 0, .050f}, {.190f, .0195f, .021f}, .010f);
+    tilt({-.020f, 0, .022f}, .55f);
+    b.roundBox({0, 0, -.020f}, {.020f, .0145f, .052f}, .009f);
+    tilt({-.215f, 0, .044f}, -.10f);
+    b.roundBox({0, 0, 0}, {.165f, .0165f, .032f}, .012f);
+    b.roundBox({-.020f, 0, .034f}, {.070f, .0125f, .014f}, .007f);
+    b.st = dark;
+    b.roundBox({-.170f, 0, -.004f}, {.009f, .0175f, .042f}, .004f);
+    b.X = mat4();
+    b.roundBox({.075f, 0, .028f}, {.034f, .0110f, .024f}, .004f);
+    guard(.030f);
+    b.cyl({-.045f, 0, .128f}, {.190f, 0, .128f}, .0135f, .0135f, 14);
+    b.cyl({.185f, 0, .128f}, {.250f, 0, .128f}, .0165f, .0235f, 16);
+    b.cyl({-.085f, 0, .128f}, {-.040f, 0, .128f}, .0205f, .0165f, 16);
+    b.cyl({.070f, 0, .138f}, {.070f, 0, .158f}, .0085f, .0085f, 10);
+    b.cyl({.070f, .010f, .128f}, {.070f, .030f, .128f}, .0085f, .0085f, 10);
+    b.st = grey;
+    for (float x : {.010f, .130f}) b.box({x, 0, .104f}, {.009f, .0085f, .016f});
+    b.st = glass;
+    b.cyl({.2505f, 0, .128f}, {.2515f, 0, .128f}, .0205f, .0205f, 16);
+    b.cyl({-.0865f, 0, .128f}, {-.0855f, 0, .128f}, .0175f, .0175f, 16);
+    b.st = grey;
+    for (float q : {-1.f, 1.f}) b.cyl({.42f, q * .012f, .038f}, {.62f, q * .016f, .044f}, .0042f, .0042f, 6);
+    gArms[WP_SNIPER].upload(m);
+    fresh();
+    b.st = nickel;
+    b.cyl({-.030f, 0, .076f}, {.020f, 0, .076f}, .0075f, .0075f, 8);
+    b.cyl({-.020f, -.010f, .076f}, {-.030f, -.048f, .058f}, .0042f, .0042f, 6);
+    b.ball({-.031f, -.052f, .056f}, {.0088f, .0088f, .0088f}, 10, 6);
+    gMoving[WP_SNIPER].upload(m);
+
+    fresh();
+    b.st = S(0x3b4a2c, M_PLAIN, .62f);
+    b.ball({0, 0, .012f}, {.031f, .031f, .038f}, 16, 10);
+    b.st = S(0x2f3b24, M_PLAIN, .7f);
+    for (int i = 0; i < 3; i++) b.cyl({0, 0, -.012f + i * .022f}, {0, 0, -.009f + i * .022f}, i == 1 ? .0318f : .0275f, i == 1 ? .0318f : .0275f, 16);
+    b.st = grey;
+    b.cyl({0, 0, .046f}, {0, 0, .066f}, .0115f, .0100f, 10);
+    b.box({.020f, 0, .052f}, {.012f, .0060f, .0022f});
+    tilt({.034f, 0, .030f}, 1.3f);
+    b.box({0, 0, 0}, {.026f, .0062f, .0018f});
+    b.X = mat4();
+    b.st = brass;
+    b.cyl({-.012f, -.002f, .060f}, {-.012f, .002f, .060f}, .0110f, .0110f, 12);
+    gArms[WP_GRENADE].upload(m);
+
+    fresh();
+    b.st = S(0x5a7a34, M_METAL, .10f, 0, .15f);
+    b.cyl({0, 0, -.095f}, {0, 0, .045f}, .0345f, .0345f, 16);
+    b.cyl({0, 0, .045f}, {0, 0, .085f}, .0345f, .0150f, 16);
+    b.cyl({0, 0, .085f}, {0, 0, .140f}, .0145f, .0135f, 12);
+    b.st = S(0xd9cfa8, M_PLAIN, .8f);
+    b.cyl({0, 0, -.060f}, {0, 0, .015f}, .0352f, .0352f, 16, false);
+    b.st = S(0xcfc6b4, M_CLOTH, .95f);
+    b.cyl({0, 0, .136f}, {.006f, .004f, .175f}, .0130f, .0165f, 8);
+    b.cyl({.006f, .004f, .172f}, {.030f, .010f, .190f}, .0140f, .0050f, 8);
+    gArms[WP_MOLOTOV].upload(m);
+
+    fresh();  // the tube rests on the shoulder: its middle is well above the grip
+    b.st = S(0x4a5238, M_PLAIN, .6f);
+    b.cyl({-.42f, 0, .125f}, {.60f, 0, .125f}, .050f, .050f, 18, false);
+    b.cyl({-.42f, 0, .125f}, {.60f, 0, .125f}, .0455f, .0455f, 18, false);
+    b.cyl({-.56f, 0, .125f}, {-.42f, 0, .125f}, .074f, .051f, 18, false);
+    b.st = dark;
+    b.cyl({.585f, 0, .125f}, {.625f, 0, .125f}, .0575f, .0575f, 18, false);
+    b.cyl({-.10f, 0, .125f}, {.10f, 0, .125f}, .0530f, .0530f, 18, false);
+    b.cyl({-.40f, 0, .125f}, {-.40f, 0, .1255f}, .0450f, .0450f, 18);
+    tilt({0, 0, .020f}, .20f);
+    b.roundBox({0, 0, -.012f}, {.020f, .0145f, .058f}, .008f);
+    tilt({.20f, 0, .024f}, .05f);
+    b.roundBox({0, 0, -.006f}, {.018f, .0140f, .052f}, .008f);
+    b.X = mat4();
+    b.st = steel;
+    guard(.040f);
+    b.box({.12f, .056f, .165f}, {.030f, .006f, .024f});
+    b.box({.30f, .054f, .172f}, {.003f, .004f, .020f});
+    b.st = S(0xd8b23a, M_PLAIN, .7f);
+    for (float x : {-.26f, .42f}) b.cyl({x, 0, .125f}, {x + .022f, 0, .125f}, .0508f, .0508f, 18, false);
+    gMoving[WP_ROCKET].upload(m);  // the tube is what stays in his hands
+    fresh();
+    b.st = S(0x4d5a34, M_PLAIN, .55f);
+    b.cyl({-.30f, 0, 0}, {.02f, 0, 0}, .0300f, .0300f, 14);
+    b.cyl({.02f, 0, 0}, {.06f, 0, 0}, .0300f, .0440f, 16);
+    b.cyl({.06f, 0, 0}, {.15f, 0, 0}, .0440f, .0440f, 16);
+    b.cyl({.15f, 0, 0}, {.27f, 0, 0}, .0440f, .0060f, 16);
+    b.st = S(0xb8352a, M_PLAIN, .6f);
+    b.cyl({.11f, 0, 0}, {.125f, 0, 0}, .0446f, .0446f, 16, false);
+    b.st = grey;
+    b.box({-.27f, 0, 0}, {.035f, .062f, .0015f});
+    b.box({-.27f, 0, 0}, {.035f, .0015f, .062f});
+    gArms[WP_ROCKET].upload(m);  // what flies; its middle is the origin
   }
-  void drawItem(const Skel &k, int item, vec3 aim = {0, 0, 0}) {  // whatever anyone holds in the right fist: Weapon in the low bits, 16 for the muzzle flash.
-                                                                  // aim: where a gun points, else along the forearm. Police use it too
-    int w = item & 15;
+  // Whatever anyone holds: a Weapon and IT_ bits. aim: where a gun points, else along the forearm, or for a long gun towards the hand in front. Police use it too.
+  void drawItem(const Skel &k, int item, vec3 aim = {0, 0, 0}, vec3 grip = {0, 0, 0}) {
+    const int w = item & IT_KIND;
     if (w <= 0 || w >= WP_N) return;
-    if (!gun[w].n) makeGuns();
-    vec3 h = k.j[J_HAR], fd = norm(h - k.j[J_ELR]), pm = k.j[J_PMR] - h;
-    if (len(pm) < .05f) pm = restPalm(fd, cross(norm(k.j[J_CHEST] - k.j[J_PELVIS]), norm(k.j[J_SHR] - k.j[J_SHL])), {0, 1, 0}, 1);
+    if (!gArms[WP_BAT].n) makeGuns();
+    const bool left = item & IT_LEFT;
+    const vec3 h = k.j[left ? J_HAL : J_HAR], fd = norm(h - k.j[left ? J_ELL : J_ELR]);
+    vec3 pm = k.j[left ? J_PML : J_PMR] - h;
+    if (len(pm) < .05f) pm = restPalm(fd, cross(norm(k.j[J_CHEST] - k.j[J_PELVIS]), norm(k.j[J_SHR] - k.j[J_SHL])), {0, 1, 0}, left ? 0 : 1);
     pm = norm(pm);
     vec3 x = projPlane(fd, pm);
     if (len(x) < .1f) return;
     x = norm(x);
-    vec3 z = cross(-pm, x), o = h + x * .075f + pm * .028f;
-    if (w >= WP_PISTOL && len(aim) > .1f) {
-      x = norm(lerp(x, norm(aim), sat(len(aim))));
-      z = norm(projPlane({0, 1, 0}, x));
-      o = h + fd * .06f + pm * .028f;
+    vec3 z = cross(left ? pm : -pm, x), o = h + x * .075f + pm * .028f;
+    if (isGun(w)) {
+      const vec3 to = k.j[J_HAL] - h;
+      if (longGun(w) && !(item & IT_BUSY) && len(to) > .08f && len(to) < .55f && len(aim) < .9f) {
+        const vec3 l = norm(to + vec3{0, .05f, 0});
+        x = l;
+        z = norm(projPlane({0, 1, 0}, x) + vec3{0, .01f, 0});
+        o = h + pm * .028f;
+      }
+      if (len(aim) > .1f) {
+        x = norm(lerp(x, norm(aim), sat(len(aim))));
+        z = norm(projPlane({0, 1, 0}, x));
+        o = lerp(o, dot(grip, grip) > 0 ? grip : h + fd * .06f + pm * .028f, sat(len(aim)));
+      }
     }
-    mat4 X = frame(x, cross(z, x), z, o);
-    R.inst(&gun[w], X);
-    if (item & 16) {
-      vec3 m = xform(X, {w == WP_SMG ? .40f : .20f, 0, .075f});
-      R.light(m, vec3{1, .72f, .35f} * 4.f, 3.6f);
+    const mat4 X = frame(x, cross(z, x), z, o);
+    const float back = (item >> 8 & 255) / 255.f;
+    if (w == WP_DECK) {
+      R.inst(&life.boardMesh, frame(z, cross(x, z), x, o + z * .26f));  // by the tail
+      return;
+    }
+    if (w == WP_ROCKET) {
+      R.inst(&gMoving[w], X);
+      if (!(item & IT_BUSY)) R.inst(&gArms[w], X * mTrans({.42f, 0, .125f}));
+    } else {
+      R.inst(&gArms[w], X);
+      if (gMoving[w].n) R.inst(&gMoving[w], X * mTrans({w == WP_SNIPER ? -.075f * back : -.105f * back, 0, 0}));
+    }
+    if (w == WP_MOLOTOV && len(aim) > .1f) R.light(xform(X, {.03f, 0, .22f}), vec3{1, .55f, .2f} * 1.4f, 3);
+    if (item & IT_FLASH) {
+      vec3 m = xform(X, {ARMS[w].tip, 0, .075f});
+      R.light(m, vec3{1, .72f, .35f} * (longGun(w) ? 6.f : 4.f), longGun(w) ? 5.f : 3.6f);
     }
   }
   void draw(MB &b, const Snap &s, const View &v) {
@@ -58982,20 +60137,38 @@ struct Player {
     bool hide = false;
     if (hide || len(v.eye - s.sk.j[J_HEAD]) < .42f) return;
     drawPerson(b, s.sk, look, 0);
-    drawItem(s.sk, s.item, s.aim);
+    drawItem(s.sk, s.item, s.aim, s.grip);
     if (s.mode != PM_CAR && s.mode != PM_BIKE && s.mode != PM_SWIM) fx.feet(s.sk, len(s.pos - v.eye));
+  }
+  // The way a thrown thing will take, a point every twentieth of a second, as far as where it first comes down. Returns whether it comes down at all.
+  bool flight(std::vector<vec3> &o) const {
+    vec3 p = handUp() + aimDir * .3f, q = pitchOf(), n;
+    for (int i = 0; i < 180; i++) {
+      const bool met = Arsenal::fly(p, q, 1 / 60.f, -1, n);
+      if (met || i % 3 == 0) o.push_back(p);
+      if (met) return true;
+    }
+    return false;
   }
   // Cross hairs, or brackets round whoever is locked on. Drawn over the finished picture.
   void sight(const View &v, float a = 1) const {
-    if (aimW < .3f || hero.mode != PM_FOOT) return;
+    if (aimW < .3f || hero.mode != PM_FOOT || scope > .5f || wheelOn) return;
     vec3 f = norm(v.at - v.eye), rt = norm(cross(f, vec3{0, 1, 0})), up = cross(rt, f), d = aimAt - v.eye;
     float z = dot(d, f), k = ui.H * .5f / tanf(v.fov * .5f);
     if (z < .3f) return;
-    float x = ui.W * .5f + dot(d, rt) / z * k, y = ui.H * .5f - dot(d, up) / z * k;
     a *= smooth(.3f, .9f, aimW);
     bool lock = lockNpc >= 0 || lockCar >= 0;
-    vec4 c = lock ? vec4{1, .30f, .22f, .95f * a} : vec4{1, 1, 1, .9f * a}, sh{0, 0, 0, .45f * a};
-    float g = lock ? clampf(k * (lockCar >= 0 ? 1.1f : .42f) / z, 11, 70) : 6 + 9 * kick, L = lock ? 9 : 8;
+    if (charge >= 0) return;  // then the arc shows where it goes
+    // aiming freely it stays in the middle, whatever the picture does; locked on it follows the target
+    const bool fixed = !lock && dot(norm(d), f) > .985f;
+    float x = ui.W * .5f + (fixed ? 0 : dot(d, rt) / z * k), y = ui.H * .5f - (fixed ? 0 : dot(d, up) / z * k);
+    const bool foe = over >= 0 && dot(d, d) < ARMS[hero.weapon].range * ARMS[hero.weapon].range;
+    vec4 c = lock || foe ? vec4{1, .30f, .22f, .95f * a} : vec4{1, 1, 1, .9f * a}, sh{0, 0, 0, .45f * a};
+    float g = lock ? clampf(k * (lockCar >= 0 ? 1.1f : .42f) / z, 11, 70) : !deadly(hero.weapon) ? 6 : 3 + gap * k, L = lock ? 9 : 8;  // the gap is the real spread
+    if (!lock) {
+      ui.rect(x - 2, y - 2, 4, 4, sh);
+      ui.rect(x - 1, y - 1, 2, 2, c);
+    }
     for (int i = 0; i < 4; i++) {
       float sx = i & 1 ? 1.f : -1.f, sy = i & 2 ? 1.f : -1.f;
       for (int p = 0; p < 2; p++) {
@@ -59026,8 +60199,10 @@ struct Player {
     s.heading = hero.yaw;
     s.flags = hero.mode == PM_FOOT && ground ? SNF_GROUND : 0;
     if (hero.mode == PM_RAGDOLL && rag.upT < 0) s.flags |= SNF_BAIL;
-    s.item = hero.mode == PM_FOOT && act != A_CLIMB && act != A_VAULT && act != A_FENCE ? hero.weapon | (flashT > 0 ? 16 : 0) : 0;
-    s.aim = hero.mode == PM_FOOT && gunOut() ? aimDir * aimW : vec3{0, 0, 0};
+    const int w = hero.weapon;
+    s.item = inHand() ? w | (flashT > 0 ? IT_FLASH : 0) | ((w == WP_ROCKET ? hero.clip[w] <= 0 : busyL) ? IT_BUSY : 0) | (int)(255 * sat(back)) << 8 : 0;
+    s.aim = !inHand() ? vec3{0, 0, 0} : gunOut() ? showDir * showW : vec3{0, w == WP_MOLOTOV && charge >= 0 ? .5f : 0, 0};
+    s.grip = gripAt;
     s.boardP = hero.p;
     if (carried(s.boardP, s.boardQ)) s.flags |= SNF_BOARD;
     if (hero.mode == PM_CAR && hero.veh >= 0) s.sk = seated(cars.v[hero.veh], look);
@@ -59039,6 +60214,143 @@ struct Player {
   }
 };
 static Player player;
+// A charge goes off: people hear of it through the event, cars and street furniture are thrown about here.
+void Arsenal::blast(vec3 at, float power, float R, int by) {
+  at.y = std::max(at.y, W.ground(at.x, at.z, at.y + .5f).y + .15f);
+  gEvents.push(EV_EXPLODE, at, power, -1, by, R);
+  fx.explode(at + vec3{0, .3f, 0}, .62f * power);
+  noiseAt(SX_BOOM, at, 1.2f, r.r(.98f, 1.12f));
+  cars.shock(at, R, power, by, -1);
+  std::vector<int> l;
+  for (auto &t : W.tile)
+    if (t->state == Tile::LIVE && t->dist(at) < R)
+      for (int i = t->prop0; i < t->prop0 + t->nprop && l.size() < 8; i++)
+        if (const Prop &q = W.props[i]; !q.broken && len(q.p - at) < R * .6f && PROPS[q.kind].mass < 300) l.push_back(i);
+  for (int i : l) {
+    const vec3 p = W.props[i].p, d = norm(flat(p - at) + vec3{1e-3f, 0, 0});
+    topple(i, p + vec3{0, .5f, 0}, d * -1.f, 9, d * (9 * power * (1 - len(p - at) / R)), by);
+  }
+}
+void Arsenal::ignite(vec3 p, float rad, float life, int by, int young) {
+  const Ground g = W.ground(p.x, p.z, p.y + .6f);
+  if (p.y - g.y > 2.5f || waterY(p.x, p.z) > g.y) return;
+  p.y = g.y;
+  if (fires.size() > 36) fires.erase(fires.begin());
+  life *= gEnv.rain > .2f ? .55f : 1;
+  fires.push_back({p, rad, 0, life, r.r(0, .25f), by, young});
+  fx.blaze(p, rad, life);
+}
+// The bottle breaks: a pool of fire that spreads out for a moment.
+void Arsenal::smash(vec3 at, int by) {
+  noiseAt(SX_GLASS, at, .8f, 1.3f);
+  noiseAt(SX_WHUMP, at, 1);
+  fx.shards(at, {0, 1.5f, 0}, 16);
+  for (int i = 0; i < 9; i++) fx.fire(at + r.dir() * .5f + vec3{0, .3f, 0}, r.dir() * 2.4f + vec3{0, 2.4f, 0}, r.r(.8f, 1.5f), r.r(.35f, .7f));
+  ignite(at, 1.25f, r.r(9, 11), by, 1);
+  const float a = r.r(0, TAU);
+  for (int i = 0; i < 5; i++) {
+    const float b = a + i * TAU / 5 + r.r(-.3f, .3f), o = r.r(1.3f, 2);
+    const vec3 d{cosf(b), 0, sinf(b)};
+    if (W.ray(at + vec3{0, .3f, 0}, d, o, true) >= o) ignite(at + d * o, r.r(.8f, 1.15f), r.r(7, 10), by, 1);
+  }
+  life.alarm(at, 26, L_BOOM, 10);
+  if (by == 0) police.crime(.5f, 2, at);
+}
+void Arsenal::step(float dt) {
+  for (Lob &o : lob) {
+    if (!o.on) continue;
+    o.t += dt;
+    const vec3 p0 = o.p;
+    const float wy = waterY(o.p.x, o.p.z);
+    if (o.p.y < wy) {
+      fx.splash({o.p.x, wy, o.p.z}, 1.2f);
+      noiseAt(SX_SPLASH, o.p, .5f, 1.3f);
+      o.on = false;
+      if (o.kind != WP_MOLOTOV) blast(o.p, .9f, 6, o.by);
+      continue;
+    }
+    if (o.kind == WP_ROCKET) {
+      const vec3 d = norm(o.v);
+      const float v = std::min(56.f, 22 + 95 * o.t);
+      const Player::Struck h = Player::trace(p0, d, v * dt + .1f, o.by, -1, o.t < .25f ? hero.veh : -1);
+      o.v = d * v;
+      if (h.t < v * dt + .1f || o.t > 6) {
+        o.on = false;
+        blast(p0 + d * std::max(0.f, h.t - .15f), 1.6f, 9.5f, o.by);
+        continue;
+      }
+      o.p += o.v * dt;
+      fx.smoke(p0 - d * .5f, d * -2.5f + r.dir() * .3f, r.r(.7f, 1.1f), .10f, r.r(.9f, 1.5f));
+      fx.fire(p0 - d * .45f, d * -4.f, .34f, .09f);
+      continue;
+    }
+    vec3 n;
+    const vec3 v0 = o.v;
+    const bool met = Arsenal::fly(o.p, o.v, dt, o.t < .25f ? hero.veh : -1, n);
+    if (const float l = len(o.w); l > .01f) o.q = qnorm(qmul(qaxis(o.w / l, l * dt), o.q));
+    if (o.kind == WP_MOLOTOV) {
+      int who = -1, zone = 0;
+      const vec3 e = o.p - p0;
+      if (const float L = len(e); L > 1e-4f) Player::bodies(p0, e / L, L, o.by, -1, who, zone);
+      if (o.t < .1f && who >= 0 && o.by > 0) who = -1;
+      if (r.chance(40 * dt)) fx.fire(o.p + vec3{0, .1f, 0}, o.v * .3f, .14f, .12f);
+      if (met || who >= 0) {
+        o.on = false;
+        smash(o.p, o.by);
+        if (who >= 0) life.hit(who, player.chestOf(who), norm(v0) * 2.f, .15f);
+      }
+      continue;
+    }
+    if (met) {
+      o.w = o.w * .6f + cross(n, o.v) * 6.f;
+      if (dot(v0, n) < -1.2f && o.t - o.knock > .08f) {
+        o.knock = o.t;
+        noiseAt(SX_BOUNCE, o.p, sat(-dot(v0, n) / 9) * .6f, r.r(.92f, 1.1f));
+      }
+    }
+    if (o.t > .9f && o.t - dt <= .9f) life.alarm(o.p, 8, L_GUN, 7);
+    if (o.t > FUSE) {
+      o.on = false;
+      blast(o.p, 1.15f, 7.5f, o.by);
+    }
+  }
+  std::vector<Blaze> more;
+  for (size_t i = 0; i < fires.size();) {
+    Blaze &f = fires[i];
+    f.t += dt;
+    if ((f.next -= dt) <= 0) {
+      f.next += .25f;
+      const float k = smooth(0, .3f, f.t) * smooth(f.life, f.life - 2, f.t), R = f.r + .2f;
+      auto in = [&](vec3 p, float pad) { return fabsf(p.y - f.p.y) < 1.7f && len(flat(p - f.p)) < R + pad; };
+      for (int q = 0; q < NPC_ALL; q++) {
+        const auto &o = life.npc[q];
+        if (!o.on || !in(o.p, 0)) continue;
+        const float hp = q >= NPC_N ? police.a[q - NPC_N].hp : o.hp;
+        life.burn(q, f.p, .10f * k);
+        if (f.by == 0 && hp > 0 && hp <= .10f * k) player.mark(true, false);
+      }
+      if (hero.veh < 0 && !hero.dead && in(hero.p, 0)) hero.hurt(.045f * k, &f.p);
+      for (auto &c : cars.v)
+        if (c.on && !c.wrecked && fabsf(c.p.y - f.p.y) < 2 && len(flat(c.p - f.p)) < R + c.s().half.z + .3f) {
+          c.health = std::max(0.f, c.health - .022f * k);
+          c.blame = f.by;
+          if (c.health <= 0 && c.fireT <= 0) c.fireT = r.r(3, 5);
+        }
+      const int s = W.ground(f.p.x, f.p.z, f.p.y + .3f).surf;
+      if (f.young > 0 && (s == SF_GRASS || s == SF_WOOD) && gEnv.rain < .2f && r.chance(.05f)) {
+        const float b = r.r(0, TAU);
+        more.push_back({f.p + vec3{cosf(b), 0, sinf(b)} * 1.2f, f.r * .9f, 0, f.life * .7f, 0, f.by, f.young - 1});
+      }
+    }
+    if (f.t >= f.life) {
+      fires[i] = fires.back();
+      fires.pop_back();
+    } else
+      i++;
+  }
+  for (const Blaze &b : more) ignite(b.p, b.r, b.life, b.by, b.young);
+}
+
 // ---- police and gangsters: how they act (what they are is in 53_police.inc) ----
 static float pilotRisk(int slot, vec3 &p, vec3 &v) {
   if (slot > NPC_ALL) return -1;
@@ -59155,6 +60467,7 @@ void Police::hit(int k, vec3 at, vec3 dv, float dmg) {
   }
   if (n.hp <= 0 && !n.out) {
     n.out = true;
+    if (const WeaponSpec &w = ARMS[n.weapon]; w.kind != WK_MELEE || n.weapon != WP_FISTS) gFallen.push_back({n.p + yawDir(n.yaw) * .4f, n.weapon, w.mag ? std::max(3, r.i(w.mag) + 1) : 1});
     if (n.unit >= 0) u[n.unit].t = 0;
     n.unit = -1;
   }
@@ -59276,7 +60589,8 @@ bool Police::lineFree(vec3 o, vec3 to, int self) {
 }
 void Police::shoot(int k) {
   Actor &n = a[k];
-  const bool smg = n.weapon == WP_SMG, tyre = hero.stars() >= 4 && n.role != AR_THUG && r.chance(.35f);
+  const WeaponSpec &gun = ARMS[n.weapon];
+  const bool smg = gun.automatic, tyre = hero.stars() >= 4 && n.role != AR_THUG && r.chance(.35f);
   vec3 to = mark(tyre), f = yawDir(n.yaw), o = eye(n) + f * .62f + vec3{-f.z, 0, f.x} * .14f - vec3{0, .14f, 0};
   float d = len(to - o), hv = len(hero.riding() ? hero.v * .5f : hero.v),
         ok = lerp(.42f, .10f, sat((d - 4) / 26)) *
@@ -59291,10 +60605,10 @@ void Police::shoot(int k) {
   vec3 e = norm(to - o), sd{-e.z, 0, e.x};
   if (!r.chance(ok)) to += sd * (r.r(.5f, 1.3f) * (r.chance(.5f) ? 1 : -1)) + vec3{0, r.r(-.1f, .7f), 0};
   e = norm(to - o);
-  noiseAt(smg ? SX_SMG : SX_SHOT, o, .75f, r.r(.9f, 1.02f));
+  noiseAt(gunSfx(n.weapon), o, .75f, r.r(.9f, 1.02f));
   fx.flash(o + e * .2f, e);
   gEvents.push(EV_SHOT, o, 1, NPC_N + k, n.role == AR_THUG ? DR_GANG : DR_COP);
-  float t = player.bullet(o, e, 70, (smg ? .13f : .22f) * (hero.mode == PM_CAR ? .5f : 1.f), n.role == AR_THUG ? DR_GANG : DR_COP, NPC_N + k);
+  float t = player.bullet(o, e, 70, (n.weapon == WP_SHOTGUN ? .45f * falloff(gun, d) : n.weapon == WP_RIFLE ? .16f : smg ? .13f : .22f) * (hero.mode == PM_CAR ? .5f : 1.f), n.role == AR_THUG ? DR_GANG : DR_COP, NPC_N + k);
   if (tyre && hero.veh >= 0)
     for (int w = 0; w < 4; w++)
       if (len(o + e * t - cars.v[hero.veh].at(wheelHub(cars.v[hero.veh].kind, w, .4f, nullptr))) < .5f && r.chance(.3f)) puncture(hero.veh, w);
@@ -59302,7 +60616,7 @@ void Police::shoot(int k) {
 // Fists, a bat or a nightstick: two at a time come close, the others wait around him.
 void Police::brawl(int k, vec3 h, float d, float dt) {
   Actor &n = a[k];
-  const bool bat = n.weapon != WP_FISTS;
+  const bool bat = n.weapon == WP_BAT || n.weapon == WP_TIRE;
   const float reach = bat ? 1.35f : 1.0f;
   n.aim = damp(n.aim, 0, 10, dt);
   vec3 e = norm(flat(h - n.p) + vec3{1e-3f, 0, 0});
@@ -59312,12 +60626,13 @@ void Police::brawl(int k, vec3 h, float d, float dt) {
     go(n, n.p + e * std::max(0.f, d - .8f), 2.4f, dt, false);
     if (t0 < at && n.swing >= at && d < reach + .45f && fabsf(hero.p.y - n.p.y) < 1.1f && !hero.dead && hero.mode != PM_CAR) {
       float hurt = bat ? .085f : n.blow == 2 ? .06f : .035f;
-      hero.hurt(hurt * (n.role == AR_THUG ? 1.f : .8f));
+      const bool ward = player.guarding(n.p);  // his fists were up
+      hero.hurt(hurt * (n.role == AR_THUG ? 1.f : .8f) * (ward ? .25f : 1), &n.p);
       hurtT = 0;
       player.shake = std::max(player.shake, .16f);
       snd.play(SX_PUNCH, .8f, 0, bat ? .8f : r.r(.95f, 1.1f));
       gEvents.push(EV_PUNCH, h + vec3{0, 1.3f, 0}, 1, PED_HERO, n.role == AR_THUG ? DR_GANG : DR_COP);
-      if (bat && r.chance(.22f) && hero.mode == PM_FOOT) player.thrown(e * 3.4f + vec3{0, .8f, 0});
+      if (bat && !ward && r.chance(.22f) && hero.mode == PM_FOOT) player.thrown(e * 3.4f + vec3{0, .8f, 0});
     }
     if (n.swing > (bat ? .62f : n.blow == 2 ? .48f : .34f)) {
       n.swing = -1;
@@ -59341,7 +60656,7 @@ void Police::brawl(int k, vec3 h, float d, float dt) {
 void Police::shootout(int k, vec3 h, float d, float dt) {
   Actor &n = a[k];
   const int most[] = {1, 1, 2, 3, 3, 4};
-  const float R = n.weapon == WP_SMG ? 20.f : 16.f;
+  const float R = n.weapon == WP_RIFLE ? 30.f : n.weapon == WP_SHOTGUN ? 9.f : longGun(n.weapon) ? 20.f : 16.f;
   vec3 e = norm(flat(h - n.p) + vec3{1e-3f, 0, 0});
   const bool ready = n.sees && d < R * 1.7f && n.stun <= 0;
   n.aim = damp(n.aim, ready && n.duck <= 0 ? 1.f : 0.f, 9, dt);
@@ -59398,7 +60713,7 @@ void Police::shootout(int k, vec3 h, float d, float dt) {
       return;
     }
     shoot(k);
-    if (n.weapon == WP_SMG && ++n.blow % 4)
+    if (ARMS[n.weapon].automatic && ++n.blow % 4)
       n.fire = .11f;
     else {
       n.fire = r.r(.95f, 1.7f);
@@ -59722,16 +61037,8 @@ void Police::hear() {
     } else if (e.type == EV_SHOT && me) {
       armed = 10;
       if (once(1, 1.5f)) crime(.3f, 2, e.p);
-      if (heli.on && !heli.down) {
-        vec3 d = heli.p - e.p;
-        float t = dot(d, player.aimDir);
-        if (t > 0 && len(d - player.aimDir * t) < 2.6f) {
-          heli.hp -= hero.weapon == WP_SMG ? .035f : .07f;
-          fx.sparks(heli.p, player.aimDir * -2.f, 4);
-          snd.play(SX_RICO, .3f);
-          crime(.2f, 4, e.p, true);
-        }
-      }
+    } else if (e.type == EV_EXPLODE && me && e.who < 0) {
+      crime(.8f, 3, e.p);
     } else if (e.type == EV_JACK && me) {
       crime(.9f, 1, e.p);
       if (c && c->kind == VK_POLICE) crime(.5f, 2, e.p, true);
@@ -59751,15 +61058,15 @@ void Police::hear() {
     if (e.type == EV_EXPLODE)
       for (int k = 0; k < LAW_N; k++)
         if (a[k].on) {
-          vec3 d = a[k].p + vec3{0, .9f, 0} - e.p;
-          float l = len(d);
-          if (l < 8) hit(k, a[k].p + vec3{0, .8f, 0}, norm(d) * (12 - l) + vec3{0, 4, 0}, 1.3f - l * .13f);
+          const vec3 d = a[k].p + vec3{0, .9f, 0} - e.p;
+          const float q = blastAt(e, a[k].p + vec3{0, .9f, 0});
+          if (q > .02f) hit(k, a[k].p + vec3{0, .8f, 0}, norm(d) * (3.5f + 9 * q) + vec3{0, 2 + 3 * q, 0}, q * 1.5f);
         }
   }
 }
 void Police::watch(float dt) {
   for (float &t : crimeT) t = std::max(0.f, t - dt);
-  armed = hero.weapon >= WP_PISTOL && player.aiming ? std::max(armed, 4.f) : std::max(0.f, armed - dt);
+  armed = deadly(hero.weapon) && player.aiming ? std::max(armed, 4.f) : std::max(0.f, armed - dt);
   fought = std::max(0.f, fought - dt);
   talkT -= dt;
   for (size_t i = 0; i < calls.size();)
@@ -60227,7 +61534,7 @@ void Police::drive(int i, float dt) {
                                           : Pilot::BEHIND;
     m.still = 0;
     // whoever sits beside the driver shoots from the window
-    if (m.crew > 1 && m.weapon >= WP_PISTOL && st >= 3 && d < 24 && (m.fire -= dt) <= 0 && shooters < st - 1 && !hero.dead && hero.mode != PM_RAGDOLL) {
+    if (m.crew > 1 && isGun(m.weapon) && st >= 3 && d < 24 && (m.fire -= dt) <= 0 && shooters < st - 1 && !hero.dead && hero.mode != PM_RAGDOLL) {
       shooters++;
       const bool tyre = st >= 4 && m.law;
       float s = c.local(hero.p).z > 0 ? 1.f : -1.f;
@@ -60237,7 +61544,7 @@ void Police::drive(int i, float dt) {
       if (lineFree(o, to, -1)) {
         vec3 e = norm(to - o + r.dir() * .85f);
         fx.flash(o + e * .3f, e);
-        noiseAt(m.weapon == WP_SMG ? SX_SMG : SX_SHOT, o, .7f, r.r(.9f, 1));
+        noiseAt(gunSfx(m.weapon), o, .7f, r.r(.9f, 1));
         gEvents.push(EV_SHOT, o, 1, m.car, m.law ? DR_COP : DR_GANG);
         float t = player.bullet(o, e, 60, m.weapon == WP_SMG ? .055f : .10f, m.law ? DR_COP : DR_GANG, -1);
         if (tyre && car)
@@ -60744,7 +62051,7 @@ void Police::write(Snap &s) const {
       o.react = n.react;
       o.gaze = 0;
       const bool drawn = n.role == AR_THUG ? n.hostile || !n.gun() : n.aim > .05f || (n.role == AR_SWAT) || (hero.stars() >= 3 && n.job != Actor::BEAT);
-      o.item = drawn || n.swing >= 0 ? (int16_t)((n.swing >= 0 && n.blow == 4 ? WP_BAT : n.weapon) | (n.flash > 0 ? 16 : 0)) : (int16_t)0;
+      o.item = drawn || n.swing >= 0 ? (int16_t)((n.swing >= 0 && n.blow == 4 ? WP_BAT : n.weapon) | (n.flash > 0 ? IT_FLASH : 0)) : (int16_t)0;
       if (n.rag >= 0) {
         o.pose = PK_RAGDOLL;
         o.a = (float)(RAG_N + n.rag);
@@ -62995,7 +64302,8 @@ struct ModeCam {
                            // dodge: a step sideways when something slim hides him. over: seconds since it all ended
   void look(float mx, float my) {
     if (mx == 0 && my == 0) return;
-    float k = player.aimW > .5f ? .6f : 1;
+    const float k = player.scope > .5f ? .17f : player.aimW > .5f ? .6f : 1;
+    if (my > 0) player.owed.x = std::max(0.f, player.owed.x - my * .0028f * k);  // what he has pulled down himself does not sink again
     yaw = wrapPi(yaw + mx * .0032f * k);
     pitch = clampf(pitch + my * .0028f * k, player.aimW > .5f ? -1.15f : std::min(-.75f, pitch), 1.25f);
     freeT = 1.6f;
@@ -63031,6 +64339,11 @@ struct ModeCam {
     const bool ended = hero.dead || hero.busted;
     clock += dt;
     freeT -= dt;
+    if (dt > 0) {
+      const vec2 k = player.recoil(dt);
+      pitch = clampf(pitch - k.x, -1.15f, 1.25f);
+      yaw = wrapPi(yaw + k.y);
+    }
     over = ended ? over + dt : 0;
     const float sp = len(flat(s.vel)), big = vs ? VEH[vs->kind].half.x : 0, tall = vs ? VEH[vs->kind].half.y : 0;
     const bool bike = vs && VEH[vs->kind].cls != VC_CAR;
@@ -63129,9 +64442,10 @@ struct ModeCam {
         wantSide = 0;
       }
       if (aim) {
-        D = player.gunOut() ? 1.9f : 2.9f;
+        const int w = hero.weapon;
+        D = !deadly(w) ? 2.9f : w == WP_ROCKET ? 2.3f : 1.9f;
         wantSide = .52f;
-        wantFov = player.gunOut() ? .88f : 1.0f;
+        wantFov = !deadly(w) ? 1.0f : w == WP_RIFLE || w == WP_REVOLVER || w == WP_SNIPER ? .78f : w == WP_PISTOL ? .84f : .88f;
         yaw = wrapPi(yaw + player.turn * 2.0f * dt);
         if (player.lockNpc >= 0 || player.lockCar >= 0) {
           vec3 d = player.aimAt - piv;
@@ -63281,6 +64595,17 @@ struct ModeCam {
       oldEye = v.eye;
       oldAt = v.at;
     }
+    player.camEye = oldEye;
+    player.camDir = norm(oldAt - oldEye);
+    if (const float q = vs || ended || s.mode != PM_FOOT ? 0 : smooth(.35f, .85f, player.scope); q > 0) {  // through the telescope, from where his eye is
+      const float hold = player.steady ? .12f : 1, a = clock * 1.1f;
+      const vec3 f = norm(vec3{cosf(yaw) * cosf(pitch), -sinf(pitch), sinf(yaw) * cosf(pitch)} + vec3{sinf(a * 1.3f) + .5f * sinf(a * 2.9f), 1.1f * sinf(a + 1) + .4f * sinf(a * 3.3f), cosf(a * 1.1f)} * (.0022f * hold)),
+                 e = s.pos + vec3{0, hero.low ? 1.36f : 1.62f, 0} + f * .12f;
+      v.eye = lerp(v.eye, e, q);
+      v.at = lerp(v.at, e + f * 10.f, q);
+      v.fov = lerp(v.fov, player.lens, q);
+      if (q > .5f) player.camEye = e, player.camDir = f;
+    }
     float k = s.shake * s.shake * .5f + s.shake * .12f + (vs ? .004f * smooth(26, 55, sp) : 0);
     if (k > .0005f) {
       vec3 j{sinf(clock * 61) + sinf(clock * 37.f), sinf(clock * 53 + 1) + sinf(clock * 31.f), sinf(clock * 47 + 2)};
@@ -63289,7 +64614,6 @@ struct ModeCam {
       v.roll += sinf(clock * 43) * k * .06f;
     }
     if (ended) v.dof = .4f, v.focus = len(piv - v.eye);
-    player.camEye = v.eye;
     v.keep = piv;
     v.low = vs && !bike ? .3f + tall * .7f : .5f;
     v.live = !hood;
@@ -66238,33 +67562,34 @@ static void paintPlaces() {
 }
 
 // ---- what lies about ----
-enum PickKind { PU_TAPE, PU_FOOD, PU_ARMOR, PU_BAT, PU_PISTOL, PU_SMG, PU_BRIBE, PU_CASH, PU_N };
-static const unsigned PICK_COL[PU_N] = {0xff5fa2, 0x5fe07a, 0x4aa8ff, 0xffa24a, 0xffa24a, 0xff6a3a, 0xffd84a, 0x7af08a};
+enum PickKind { PU_TAPE, PU_FOOD, PU_ARMOR, PU_BRIBE, PU_CASH, PU_N, PU_ARM = 100 };  // PU_ARM + weapon: a weapon or rounds for it
+static const unsigned PICK_COL[PU_N] = {0xff5fa2, 0x5fe07a, 0x4aa8ff, 0xffd84a, 0x7af08a}, ARM_COL = 0xffa24a;
+static unsigned pickCol(int kind) { return kind >= PU_ARM ? ARM_COL : PICK_COL[kind]; }
 struct Pick {
   int kind;
   vec3 p;
   long price;
-};  // price 0: free, comes back after a while. p.y: highest ground
+};  // price 0: free, comes back after a while; 1: lies on a counter to be looked at. p.y: highest ground
 // ---- where everything is ----
 // y is always the highest ground a thing may stand on: it is put down on whatever lies below that. `placescheck` walks to every one of these.
 static const Pick PICKS[] = {
     {PU_FOOD, {30, 1, 40}, 0},
     {PU_ARMOR, {-291, 1, -62}, 0},
     {PU_BRIBE, {-43.4f, 1, 272.4f}, 0},
-    {PU_BAT, {-62, 1, 7.6f}, 0},
+    {PU_ARM + WP_BAT, {-62, 1, 7.6f}, 0},
     {PU_BRIBE, {-172, 1, 126}, 0},
-    {PU_PISTOL, {-600, 10, -262}, 0},
+    {PU_ARM + WP_PISTOL, {-600, 10, -262}, 0},
     {PU_BRIBE, {-650, 10, -284}, 0},
     {PU_ARMOR, {-1212, 3, 580}, 0},
-    {PU_SMG, {-1262, 3, 690}, 0},
+    {PU_ARM + WP_SMG, {-1262, 3, 690}, 0},
     {PU_FOOD, {-1392, 41, -556}, 0},
     {PU_BRIBE, {-1700, 41, -800}, 0},
     {PU_BRIBE, {-1690, 41, 82}, 0},
-    {PU_BAT, {-1588, 41, -330}, 0},
+    {PU_ARM + WP_TIRE, {-1588, 41, -330}, 0},
     {PU_ARMOR, {-1222, 3, -878}, 0},
     {PU_BRIBE, {-1293, 3, -1006}, 0},
     {PU_FOOD, {532, 1, -1040}, 0},
-    {PU_PISTOL, {500, 2, -985}, 0},
+    {PU_ARM + WP_REVOLVER, {500, 2, -985}, 0},
     {PU_BRIBE, {556, 3, -1180}, 0},
     {PU_ARMOR, {319, 1, 655}, 0},
     {PU_BRIBE, {6, 1, 116}, 0},
@@ -66272,14 +67597,15 @@ static const Pick PICKS[] = {
     {PU_BRIBE, {978, 1, 392}, 0},
     {PU_BRIBE, {1861, 1, 30}, 0},
     {PU_FOOD, {1868, 1, 380}, 0},
-    {PU_SMG, {1900, 1, -1000}, 0},
+    {PU_ARM + WP_SHOTGUN, {1900, 1, -1000}, 0},
     {PU_BRIBE, {-870, 43, -748.6f}, 0},
     {PU_BRIBE, {440, 1, 200}, 0},
-    // on the tables of the surplus stalls
-    {PU_SMG, {-78.6f, 1, 40.4f}, 1500},
-    {PU_BAT, {-78.6f, 1, 41.2f}, 40},
-    {PU_PISTOL, {-78.6f, 1, 42}, 220},
-    {PU_ARMOR, {-78.6f, 1, 42.8f}, 250},
+    // on the counters of the surplus stalls
+    {PU_ARM + WP_SHOTGUN, {-78.45f, 1, 40.7f}, 1},
+    {PU_ARM + WP_SMG, {-78.6f, 1, 41.35f}, 1},
+    {PU_ARM + WP_PISTOL, {-78.6f, 1, 41.85f}, 1},
+    {PU_ARM + WP_KNIFE, {-78.6f, 1, 42.2f}, 1},
+    {PU_ARMOR, {-78.6f, 1, 42.8f}, 1},
 };
 static const int PICK_N = sizeof PICKS / sizeof *PICKS;
 
@@ -66702,7 +68028,7 @@ struct Places {
     }
   }
   float dark() const { return dipT < 0 ? 0 : dipT < .5f ? smooth(0, .4f, dipT) : 1 - smooth(.55f, 1.05f, dipT); }
-  bool busy() const { return spray >= 0 || (dipT >= 0 && dipT < .6f); }  // nobody drives just now
+  bool busy() const { return spray >= 0 || shop >= 0 || (dipT >= 0 && dipT < .6f); }  // nobody drives just now
 
   static void mend(Vehicle &c) {
     c.health = 1;
@@ -66817,19 +68143,85 @@ struct Places {
       default:
         break;
     }
-    int w = kind == PU_BAT ? WP_BAT : kind == PU_PISTOL ? WP_PISTOL : kind == PU_SMG ? WP_SMG : 0;
-    if (w) {
-      if (!hero.has[w]) hero.weapon = w;
-      hero.has[w] = true;
-      hero.ammo[w] = std::min(400, hero.ammo[w] + (w == WP_BAT ? 1 : w == WP_PISTOL ? 34 : 90));
+    if (kind >= PU_ARM) {
+      player.give(kind - PU_ARM, ARMS[kind - PU_ARM].box);
       snd.play(SX_RELOAD, .7f);
     }
   }
-  static const char *label(int kind) {
-    static const char *n[] = {"Tape", "Hot dog", "Vest", "Bat", "Pistol", "Submachine gun", "Bribe", "Cash"};
-    return n[kind];
+  static bool laden(int w) { return ARMS[w].cap ? hero.ammo[w] >= ARMS[w].cap : player.owns(w); }  // no room for more of these
+
+  // ---- the counter: everything Sal has, and what it is good for ----
+  static const int WARE_N = 13;
+  static int ware(int i) {  // a Weapon, -1 is the vest
+    static const int w[WARE_N] = {-1, WP_KNIFE, WP_TIRE, WP_BAT, WP_PISTOL, WP_REVOLVER, WP_SMG, WP_SHOTGUN, WP_RIFLE, WP_SNIPER, WP_GRENADE, WP_MOLOTOV, WP_ROCKET};
+    return w[i];
   }
-  bool full(int kind) const { return kind == PU_FOOD ? hero.hp > .99f : kind == PU_ARMOR ? hero.armor > .99f : kind == PU_BRIBE ? hero.heat <= 0 : false; }
+  static bool rounds(int w) { return w >= 0 && ARMS[w].boxPrice && (ARMS[w].slot == 5 || player.owns(w)); }  // he has the thing already: what is sold are rounds for it
+  static long cost(int w) { return w < 0 ? 250 : rounds(w) && ARMS[w].boxPrice && (player.owns(w) || ARMS[w].kind == WK_THROW) ? ARMS[w].boxPrice : ARMS[w].price; }
+  static bool enough(int w) { return w < 0 ? hero.armor > .99f : laden(w); }
+  int shop = -1, sel = 0;
+  float shopA = 0, shopT = 9;  // shop: the stall he is dealing with. shopT: since the last deal
+  bool deal = false;
+  bool browse(const Input &in) {  // takes the keys while the counter is open
+    if (shop < 0) return false;
+    const int s0 = sel;
+    if (in.hit[K_UP]) sel = (sel + WARE_N - 1) % WARE_N;
+    if (in.hit[K_DOWN]) sel = (sel + 1) % WARE_N;
+    if (in.wheel) sel = (sel + WARE_N + (in.wheel > 0 ? -1 : 1)) % WARE_N;
+    if (sel != s0) snd.play(SX_CLICK, .3f, 0, 1.6f);
+    if (in.hit[K_ACT] || in.hit[K_OK] || in.hit[K_OLLIE] || in.hit[K_FIRE]) {
+      const int w = ware(sel);
+      deal = !enough(w) && hero.cash >= cost(w) && spend(cost(w));
+      shopT = 0;
+      if (!deal)
+        snd.play(SX_CLICK, .5f, 0, .6f);
+      else if (w < 0)
+        take(PU_ARMOR);
+      else {
+        player.give(w, ARMS[w].box);
+        snd.play(SX_RELOAD, .7f);
+      }
+    }
+    if (in.hit[K_ENTER] || in.hit[K_LEFT] || in.hit[K_AIM] || hero.dead || hero.busted || hero.mode != PM_FOOT || !near2(STALL[shop].p, hero.p, 3.2f, 3)) shop = -1;
+    return true;
+  }
+
+  // ---- what people have dropped ----
+  struct Drop {
+    vec3 p;
+    int w, n;
+    float t, yaw;
+  };
+  std::vector<Drop> drops;
+  void dropped(float dt, bool up, float reach) {
+    for (const Fallen &f : gFallen) {
+      if (drops.size() > 23) drops.erase(drops.begin());
+      drops.push_back({onLand(f.p), f.w, f.n, 0, r.r(0, TAU)});
+    }
+    gFallen.clear();
+    for (size_t i = 0; i < drops.size();) {
+      Drop &d = drops[i];
+      d.t += dt;
+      const bool got = up && hero.mode == PM_FOOT && d.t > .4f && !laden(d.w) && near2(d.p, hero.p, reach * .8f, 1.6f);
+      if (got) {
+        const int w = hero.weapon;
+        const bool armed = isGun(w);
+        player.give(d.w, d.n);
+        if (armed) player.choose(w, false);  // nobody takes his gun out of his hand in the middle of a fight
+        snd.play(SX_MAGIN, .6f);
+      }
+      if (got || d.t > 60) {
+        d = drops.back();
+        drops.pop_back();
+      } else
+        i++;
+    }
+  }
+  static const char *label(int kind) {
+    static const char *n[PU_N] = {"Tape", "Hot dog", "Vest", "Bribe", "Cash"};
+    return kind >= PU_ARM ? ARMS[kind - PU_ARM].name : n[kind];
+  }
+  bool full(int kind) const { return kind >= PU_ARM ? laden(kind - PU_ARM) : kind == PU_FOOD ? hero.hp > .99f : kind == PU_ARMOR ? hero.armor > .99f : kind == PU_BRIBE ? hero.heat <= 0 : false; }
   void step(float dt) {
     clock += dt;
     if (dipT >= 0) {
@@ -66845,27 +68237,25 @@ struct Places {
     sprayStep(dt);
     const bool up = !hero.dead && !hero.busted && hero.mode != PM_RAGDOLL;
     const float reach = hero.riding() ? 2.6f : 1.5f;
-    int buy = -1;
-    for (int i = 0; i < PICK_N; i++)
-      if (PICKS[i].price && near2(onLand(PICKS[i].p), hero.p, reach, 2.4f) && (buy < 0 || len2(PICKS[i].p - hero.p) < len2(PICKS[buy].p - hero.p)))
-        buy = i;  // of the goods on a table only the nearest is offered
+    shopT += dt;
+    shopA = damp(shopA, shop >= 0 ? 1.f : 0.f, 12, dt);
+    for (int i = 0; i < (int)(sizeof STALL / sizeof *STALL); i++)
+      if (up && shop < 0 && hero.mode == PM_FOOT && near2(STALL[i].p, hero.p, 2.4f, 2.4f)) {
+        gDash.hint("E: see what Sal has", .2f);
+        if (gKeys.act) {
+          gKeys.act = false;
+          shop = i;
+          snd.play(SX_CASH, .3f, 0, 1.4f);
+        }
+      }
+    dropped(dt, up, reach);
     for (int i = 0; i < PICK_N; i++) {
       back[i] = std::max(0.f, back[i] - dt);
       const Pick &q = PICKS[i];
-      if (back[i] > 0 || len2(flat(q.p - hero.p)) > 60 * 60) continue;
-      if (q.kind != PU_BRIBE || hero.heat > 0) gDash.blip(q.p, PICK_COL[q.kind], q.kind >= PU_BAT && q.kind <= PU_SMG ? BI_GUN : BI_DOT);
+      if (q.price || back[i] > 0 || len2(flat(q.p - hero.p)) > 60 * 60) continue;
+      if (q.kind != PU_BRIBE || hero.heat > 0) gDash.blip(q.p, pickCol(q.kind), q.kind >= PU_ARM ? BI_GUN : BI_DOT);
       if (!up || !near2(onLand(q.p), hero.p, reach, 2.4f)) continue;
-      if (q.price) {
-        if (i == buy && (gDash.tipT <= 0 || gDash.tip.compare(0, 7, "That is")))
-          gDash.hint(full(q.kind) ? std::string(label(q.kind)) + (q.kind == PU_FOOD ? ": you are not hungry" : ": you are wearing one")
-                                  : fmt("E: %s, $%ld", label(q.kind), q.price),
-                     .2f);
-        if (i == buy && gKeys.act && !full(q.kind) && spend(q.price)) {
-          gKeys.act = false;
-          take(q.kind);
-          back[i] = 4;
-        }
-      } else if (!full(q.kind)) {
+      if (!full(q.kind)) {
         take(q.kind);
         back[i] = q.kind == PU_BRIBE ? 180 : 120;
       }
@@ -67112,16 +68502,26 @@ struct Places {
     for (auto &q : RAMPS)
       if (near_(q.p, 420)) R.inst(&ramp, mAt(q.p, q.yaw));
     beacons.clear();
+    // One weapon, lying on its side, or upright.
+    auto arm = [&](int w, const mat4 &X, bool upright = false) {
+      const mat4 G = upright && ARMS[w].kind != WK_MELEE ? X * mQuat(qaxis({1, 0, 0}, -PI / 2)) : X;
+      if (gArms[w].n) R.inst(&gArms[w], w == WP_ROCKET ? G * mTrans({.42f, 0, .125f}) : G);
+      if (gMoving[w].n) R.inst(&gMoving[w], G);
+    };
     if (replay.on) return;
-    if (!player.gun[WP_BAT].n) player.makeGuns();
+    if (!gArms[WP_BAT].n) player.makeGuns();
     auto item = [&](int kind, vec3 p, float t, bool lying) {
       float h = lying ? 1.02f : .85f + .07f * sinf(t * 2.2f);
       mat4 X = mTrans(p + vec3{0, h, 0}) * mYaw(lying ? 0 : t * 1.9f);
-      vec3 c = rgb(PICK_COL[kind]);
-      if (kind >= PU_BAT && kind <= PU_SMG) {
-        int w = kind - PU_BAT + WP_BAT;
-        mat4 G = w == WP_BAT ? mTrans({-.28f, 0, 0}) * mQuat(qaxis({0, 1, 0}, PI / 2)) : mTrans({-.09f, -.08f, 0}) * mQuat(qaxis({1, 0, 0}, -PI / 2));
-        R.inst(&player.gun[w], X * mScale(1.5f) * G);
+      vec3 c = rgb(pickCol(kind));
+      if (kind >= PU_ARM) {
+        const int w = kind - PU_ARM;
+        if (lying)
+          arm(w, mTrans(p + vec3{0, .945f, 0}) * mYaw(longGun(w) ? 1.45f : 1.2f + .3f * w));
+        else {
+          const mat4 G = X * mScale(longGun(w) ? 1.15f : 1.5f);
+          arm(w, ARMS[w].kind == WK_MELEE ? G * mTrans({-.28f, 0, 0}) * mQuat(qaxis({0, 1, 0}, PI / 2)) : G * mTrans({longGun(w) ? -.15f : -.09f, -.08f, 0}), true);
+        }
       } else
         R.inst(&mesh[kind], X * mScale(kind == PU_TAPE ? 1.25f : 1.35f));
       if (lying) return;
@@ -67141,6 +68541,11 @@ struct Places {
     for (int i = 0; i < PICK_N; i++)
       if (back[i] <= 0 && near_(PICKS[i].p, 110) && (PICKS[i].kind != PU_BRIBE || hero.heat > 0 || near_(PICKS[i].p, 40)))
         item(PICKS[i].kind, onLand(PICKS[i].p), s.t + i, PICKS[i].price > 0);
+    for (const Drop &d : drops)
+      if (near_(d.p, 60) && (d.t < 54 || fmodf(d.t, .4f) < .25f)) {
+        arm(d.w, mTrans(d.p + vec3{0, .03f, 0}) * mYaw(d.yaw));
+        if (near_(d.p, 25)) fx.ps.push_back({d.p + vec3{0, .15f, 0}, {0, .1f, 0}, 1, 1, .32f, .32f, rgb(ARM_COL) * 1.4f, .20f + .06f * sinf(s.t * 4 + d.yaw), Fx::SPARK, 0, 0, Beacons::TAG});
+      }
     for (int i = 0; i < TAPE_N; i++)
       if (!tape[i] && near_(TAPES[i], 110)) item(PU_TAPE, onLand(TAPES[i]), s.t + i, false);
     for (auto &c : coins)
@@ -67845,6 +69250,7 @@ struct Missions {
     if (in.hit[K_ACT]) gKeys.act = true;
     if (in.hit[K_T]) gKeys.retry = true;
     if (in.hit[K_OK] || in.hit[K_OLLIE] || in.hit[K_ENTER]) gKeys.ok = true;
+    if (places.browse(in)) gKeys = Keys();
     if (talking() || places.busy() || own) return true;
     // F takes the car the job needs, also when something else is parked closer
     if (in.hit[K_ENTER] && player.sinceMode > .2f && reach(pull)) {
@@ -70210,8 +71616,22 @@ enum Icon {
   IC_SWIM,
   IC_MAP,
   IC_KEY,
+  IC_KNIFE,
+  IC_TIRE,
+  IC_REVOLVER,
+  IC_SHOTGUN,
+  IC_RIFLE,
+  IC_SNIPER,
+  IC_GRENADE,
+  IC_MOLOTOV,
+  IC_ROCKET,
   IC_N
 };
+
+static int gunIcon(int w) {
+  static const int i[WP_N] = {IC_FIST, IC_BAT, IC_PISTOL, IC_SMG, IC_KNIFE, IC_TIRE, IC_BOARD, IC_REVOLVER, IC_SHOTGUN, IC_RIFLE, IC_SNIPER, IC_GRENADE, IC_MOLOTOV, IC_ROCKET};
+  return i[w];
+}
 
 static const char *VS_INK = R"GLSL(
 layout(location=0) in vec2 aP; layout(location=1) in vec2 aU; layout(location=2) in vec4 aK; layout(location=3) in vec2 aM; layout(location=4) in vec4 aC; layout(location=5) in vec4 aD; uniform vec2 uScr;
@@ -70482,6 +71902,10 @@ struct Ink {
       p.poly(c, q);
     };
     auto bar = [&](float x0, float y0, float x1, float y1, float w, unsigned c = 0xffffff) { p.line(c, x0, y0, x1, y1, w); };
+    auto gun = [&](unsigned c, std::vector<vec2> q, float a = .56f) {  // drawn lying, shown pointing up to the right, where there is most room
+      for (vec2 &v : q) v = {48 + ((v.x - 48) * cosf(a) - (v.y - 48) * sinf(a)) * .94f, 46 + ((v.x - 48) * sinf(a) + (v.y - 48) * cosf(a)) * .94f};
+      p.poly(c, q);
+    };
     auto shield = [&](unsigned c, float s) {
       std::vector<vec2> q = {{0, 44}, {16, 36}, {36, 34}};
       for (int k = 0; k <= 8; k++) {
@@ -70659,6 +72083,72 @@ struct Ink {
         p.fill(W_, 2, 60, 14, 6);
         p.fill(W_, 2, 40, 6, 26);
         p.fill(K, 22, 63, 40, 3);
+        break;
+      case IC_KNIFE:
+        gun(W_, {{8, 40}, {34, 40}, {34, 56}, {8, 56}}, .7f);
+        gun(W_, {{37, 34}, {42, 34}, {42, 62}, {37, 62}}, .7f);
+        gun(W_, {{44, 40}, {96, 40}, {104, 44}, {88, 56}, {44, 56}}, .7f);
+        break;
+      case IC_TIRE:
+        bar(14, 14, 66, 66, 9);
+        bar(64, 68, 84, 62, 10);
+        p.disc(W_, 84, 61, 10);
+        p.disc(K, 85, 60, 4.5f);
+        break;
+      case IC_REVOLVER:
+        p.poly(W_, {{28, 72}, {92, 72}, {92, 62}, {62, 62}, {56, 46}, {42, 42}, {26, 6}, {6, 14}, {18, 48}, {16, 64}, {22, 76}});
+        p.disc(W_, 46, 60, 16);
+        p.poly(K, {{44, 40}, {54, 42}, {53, 36}, {42, 32}});
+        for (int k = 0; k < 3; k++) p.fill(K, 36, 52 + k * 6.f, 20, 2);
+        break;
+      case IC_SHOTGUN:
+        gun(W_, {{-6, 30}, {22, 42}, {40, 42}, {40, 56}, {22, 56}, {-6, 46}});
+        gun(W_, {{38, 50}, {104, 50}, {104, 57}, {38, 57}});
+        gun(W_, {{56, 40}, {86, 40}, {86, 49}, {56, 49}});
+        gun(W_, {{30, 44}, {38, 44}, {32, 26}, {24, 28}});
+        for (int k = 0; k < 4; k++) gun(K, {{60 + k * 6.f, 41}, {62 + k * 6.f, 41}, {62 + k * 6.f, 48}, {60 + k * 6.f, 48}});
+        break;
+      case IC_RIFLE:
+        gun(W_, {{-8, 34}, {14, 38}, {14, 56}, {-8, 58}});
+        gun(W_, {{12, 46}, {28, 46}, {28, 52}, {12, 52}});
+        gun(W_, {{26, 42}, {58, 42}, {84, 45}, {84, 54}, {58, 56}, {26, 56}});
+        gun(W_, {{84, 47}, {106, 47}, {106, 52}, {84, 52}});
+        gun(W_, {{44, 44}, {55, 44}, {63, 20}, {52, 17}});
+        gun(W_, {{29, 44}, {38, 44}, {31, 25}, {23, 28}});
+        gun(W_, {{32, 57}, {50, 57}, {50, 62}, {32, 62}});
+        gun(W_, {{88, 52}, {92, 52}, {92, 63}, {88, 63}});
+        break;
+      case IC_SNIPER:
+        gun(W_, {{-10, 32}, {14, 40}, {40, 42}, {62, 44}, {62, 53}, {14, 53}, {-10, 49}});
+        gun(W_, {{60, 47}, {110, 47}, {110, 52}, {60, 52}});
+        gun(W_, {{18, 58}, {56, 58}, {62, 55}, {62, 69}, {56, 66}, {18, 66}, {14, 68}, {14, 56}});
+        gun(W_, {{25, 44}, {34, 44}, {28, 28}, {20, 30}});
+        gun(K, {{20, 54}, {54, 54}, {54, 56}, {20, 56}});
+        gun(W_, {{72, 47}, {76, 47}, {68, 26}, {64, 27}});
+        break;
+      case IC_GRENADE:
+        p.disc(W_, 46, 36, 30);
+        p.fill(W_, 36, 62, 20, 14);
+        bar(56, 74, 82, 50, 7);
+        for (int k = 0; k < 3; k++) p.fill(K, 14, 22 + k * 14.f, 64, 2.6f);
+        for (int k = 0; k < 3; k++) p.fill(K, 30 + k * 15.f, 6, 2.6f, 60);
+        for (int k = 0; k < 14; k++) p.disc(W_, 24 + 11 * cosf(k * TAU / 14), 80 + 11 * sinf(k * TAU / 14), 2.6f);
+        break;
+      case IC_MOLOTOV:
+        gun(W_, {{-2, 32}, {42, 32}, {42, 62}, {-2, 62}}, .95f);
+        gun(W_, {{40, 32}, {58, 41}, {58, 53}, {40, 62}}, .95f);
+        gun(W_, {{57, 41}, {70, 41}, {70, 53}, {57, 53}}, .95f);
+        gun(K, {{10, 32}, {28, 32}, {28, 62}, {10, 62}}, .95f);
+        gun(W_, {{14, 38}, {24, 38}, {24, 56}, {14, 56}}, .95f);
+        p.poly(W_, {{54, 72}, {62, 68}, {74, 70}, {80, 80}, {74, 96}, {68, 86}, {62, 94}, {58, 82}, {50, 84}});
+        break;
+      case IC_ROCKET:
+        gun(W_, {{-4, 44}, {78, 44}, {78, 62}, {-4, 62}});
+        gun(W_, {{-14, 38}, {-4, 44}, {-4, 62}, {-14, 68}});
+        gun(W_, {{80, 40}, {94, 44}, {110, 53}, {94, 62}, {80, 66}});
+        gun(W_, {{26, 44}, {36, 44}, {32, 22}, {22, 24}});
+        gun(W_, {{52, 44}, {61, 44}, {58, 26}, {49, 27}});
+        gun(K, {{4, 48}, {70, 48}, {70, 50}, {4, 50}});
         break;
       case IC_HEART:
         p.disc(W_, 29, 62, 23);
@@ -71096,11 +72586,13 @@ static const KeySheet &keySheet(int g) {
          {{"W A S D", "Walk"}, {"SHIFT", "Sprint"}, {"SPACE", "Jump, climb, vault"}, {"X", "Crouch, sneak"}, {"MOUSE", "Look around"}, {"V", "Look back"}}},
         {"RIDES, SHOPS", {{"F", "Get in, steal it"}, {"G", "Drop the skateboard"}, {"E", "Buy, answer, go in"}}},
         {"FIGHT",
-         {{"J", "Punch, swing, fire"},
-          {"K", "Kick"},
-          {"Q", "Aim, tap: next target"},
-          {"1 2 3 4", "Fists, bat, pistol, SMG"},
-          {"CLICK", "Left fires, right aims"}}},
+         {{"CLICK", "Fire, right: aim"},
+          {"T", "Hold: all weapons"},
+          {"WHEEL", "Next weapon"},
+          {"R", "Reload"},
+          {"Q", "Lock on, next one"},
+          {"SPACE", "Aiming: roll aside"},
+          {"K", "Kick"}}},
         GAME}},
       {"SKATEBOARD",
        IC_BOARD,
@@ -71216,7 +72708,7 @@ struct Hud {
     y = (.5f - c.y / w * .5f) * ink.H;
     return true;
   }
-  static bool gun() { return hero.weapon >= WP_PISTOL; }
+  static bool gun() { return deadly(hero.weapon); }
   static int guide(int mode, int veh) {
     return mode == PM_BOARD  ? GU_BOARD
            : mode == PM_CAR  ? GU_CAR
@@ -71439,6 +72931,172 @@ struct Hud {
     take(x, top, w, h);
   }
 
+  // ---- everything he carries, in a circle ----
+  float wheelA = 0;
+  void carried(float dt) {
+    wheelA = damp(wheelA, player.wheelOn ? 1.f : 0.f, 18, dt);
+    if (wheelA < .02f) return;
+    Ink::Dim d(ink, wheelA);
+    const float x = ink.W * .5f, y = ink.H * .5f, r = 176 + 14 * (1 - wheelA), th = 92;
+    ink.box(0, 0, ink.W, ink.H, 0, C(Ink::NIGHT, .46f));
+    const int N = Player::WHEEL_N;
+    for (int s = 0; s < N; s++) {
+      const float a = TAU * s / N - PI / 2, h = PI / N - .022f;
+      const int w = player.fromSector(s);
+      const bool on = s == player.wheelAt, has = w >= 0;
+      ink.arc(x, y, r, th, a - h, a + h, on && has ? C(Ink::CAB, .95f) : C(Ink::NIGHT, has ? .78f : .45f));
+      const float cx = x + cosf(a) * r, cy = y + sinf(a) * r;
+      if (!has) {
+        ink.disc(cx, cy, 3, C(Ink::PAPER, .22f));
+        continue;
+      }
+      const vec4 c = on ? C(Ink::NIGHT) : C(Ink::PAPER);
+      ink.icon(gunIcon(w), cx, cy - 7, on ? 60 : 52, c);
+      if (ARMS[w].cap) ink.text(FN_STEN, 17, cx, cy + 32, c, ARMS[w].mag ? fmt("%d/%d", hero.clip[w], hero.ammo[w] - hero.clip[w]) : fmt("%d", hero.ammo[w]), 0);
+      int n = 0, at = 0;
+      for (int k = 0; Player::onWheel(s, k) >= 0; k++)
+        if (player.owns(Player::onWheel(s, k))) {
+          if (Player::onWheel(s, k) == w) at = n;
+          n++;
+        }
+      for (int k = 0; k < n && n > 1; k++) {  // more of them lie behind it: the mouse wheel leafs through
+        const float b = a + (k - (n - 1) * .5f) * .075f;
+        ink.disc(x + cosf(b) * (r + th * .5f - 9), y + sinf(b) * (r + th * .5f - 9), k == at ? 4.f : 2.6f, k == at ? c : vec4{c.x, c.y, c.z, .45f});
+      }
+    }
+    ink.disc(x, y, r - th * .5f - 8, C(Ink::NIGHT, .88f));
+    if (const int w = player.wheelAt >= 0 ? player.fromSector(player.wheelAt) : -1; w >= 0) {
+      const WeaponSpec &q = ARMS[w];
+      ink.fit(FN_STEN, 28, x, y - 24, C(Ink::CAB), q.name, 2 * (r - th * .5f) - 44, 0);
+      auto line = [&](const char *n, float v, float yy) {
+        ink.text(FN_BODY, 13, x - 62, yy, C(Ink::PAPER, .7f), n);
+        segments(x + 2, yy - 4, 62, 8, v, 6, C(Ink::PAPER), C(Ink::PAPER, .18f));
+      };
+      line("Damage", sat(powf(q.dmg * q.pellets / 2.2f, .6f)), y + 4);
+      line("Speed", q.kind == WK_MELEE ? .5f : sat(1.1f - .75f * powf(q.every, .5f)), y + 21);
+      line("Reach", q.kind == WK_MELEE ? .08f : sat(powf(q.range / 420, .5f)), y + 38);
+    }
+  }
+  // ---- Sal's counter ----
+  void counter() {
+    if (places.shopA < .02f) return;
+    Ink::Dim d(ink, places.shopA);
+    const int N = Places::WARE_N, sel = places.sel, at = Places::ware(sel);
+    const float w = 640, h = 74 + N * 27.f + 46, x = (ink.W - w) * .5f, y = (ink.H - h) * .5f + 30 * (1 - places.shopA), lx = x + 24, rx = x + 366;
+    ink.plate(x, y, w, h, .93f, 12);
+    ink.text(FN_STEN, 32, lx, y + 32, C(Ink::CAB), "SAL'S SURPLUS");
+    const std::string cash_ = "$" + commas(hero.cash);
+    ink.text(FN_STEN, 26, x + w - 24, y + 32, C(places.shopT < .5f && !places.deal ? Ink::STOP : Ink::GO), cash_, 1);
+    ink.checkRow(x + 14, y + 56, w - 28, 3.6f, .85f);
+    for (int i = 0; i < N; i++) {
+      const int a = Places::ware(i);
+      const float yy = y + 84 + i * 27.f;
+      const bool on = i == sel, full = Places::enough(a), can = hero.cash >= Places::cost(a);
+      if (on) ink.box(lx - 8, yy - 13, 326, 26, 6, C(Ink::CAB));
+      const vec4 c = on ? C(Ink::NIGHT) : C(Ink::PAPER, full ? .42f : 1);
+      ink.icon(a < 0 ? IC_SHIELD : gunIcon(a), lx + 9, yy, 22, c);
+      ink.text(FN_BODY, 18, lx + 32, yy, c, a < 0 ? "Bulletproof vest" : Places::rounds(a) && player.owns(a) && ARMS[a].mag ? std::string(ARMS[a].name) + fmt(", %d rounds", ARMS[a].box) : ARMS[a].slot == 5 && ARMS[a].kind == WK_THROW ? std::string(ARMS[a].name) + "s, 2" : ARMS[a].name);
+      ink.text(FN_BODY, 18, lx + 310, yy, full ? c : on ? c : C(can ? Ink::GO : Ink::STOP), full ? "FULL" : "$" + commas(Places::cost(a)), 1);
+    }
+    const float bump = places.shopT < .3f ? sinf(places.shopT * 60) * (places.deal ? 0 : 5) * (1 - places.shopT / .3f) : 0;
+    ink.box(rx, y + 74, w - 390, 128, 10, C(Ink::PAPER, .08f));
+    ink.icon(at < 0 ? IC_SHIELD : gunIcon(at), rx + (w - 390) * .5f + bump, y + 138, 104, C(Ink::PAPER));
+    auto line = [&](const char *n, float v, float yy) {
+      ink.text(FN_BODY, 16, rx, yy, C(Ink::PAPER, .75f), n);
+      segments(rx + 92, yy - 5, w - 390 - 92, 10, v, 10, C(Ink::CAB), C(Ink::PAPER, .14f));
+    };
+    float yy = y + 226;
+    if (at < 0)
+      ink.text(FN_BODY, 16, rx, yy, C(Ink::PAPER), "Takes most of what is meant for you.");
+    else {
+      const WeaponSpec &q = ARMS[at];
+      line("Damage", sat(powf(q.dmg * q.pellets / 2.2f, .6f)), yy);
+      line("Rate of fire", q.kind == WK_MELEE ? .5f : sat(1.1f - .75f * powf(q.every, .5f)), yy + 24);
+      line("Range", q.kind == WK_MELEE ? .05f : sat(powf(q.range / 420, .5f)), yy + 48);
+      if (q.mag) line("Magazine", sat(q.mag / 30.f), yy + 72);
+      static const char *say[WP_N] = {"", "Takes everybody in front of you.", "Quick, and true at a distance.", "Hold the trigger. Lean into it.", "From behind, once is enough.", "Fast for something this heavy.", "",
+                                      "Six shots. Two will do.", "Up close there is no argument.", "Steady at a long way off.", "Right button looks through the glass. SHIFT holds your breath.",
+                                      "Hold to aim the throw, let go.", "Breaks, and the street burns.", "Mind who stands behind you."};
+      ink.fit(FN_BODY, 16, rx, yy + 104, C(Ink::PAPER, .9f), say[at], w - 390);
+    }
+    keys(lx, y + h - 24, {{"W S", "Choose"}, {"E", "Buy"}, {"F", "Leave"}});
+  }
+  void keys(float x, float y, const std::vector<KeyRow> &q) {
+    for (auto &r : q) {
+      x += ink.keys(x, y, r.k, 12) + 7;
+      ink.text(FN_BODY, 15, x, y, C(Ink::PAPER), r.d);
+      x += ink.width(FN_BODY, 15, r.d) + 20;
+    }
+  }
+  // ---- what happens around the middle: hits given, hits taken, the telescope ----
+  void middle(const View &v) {
+    const float x = ink.W * .5f, y = ink.H * .5f;
+    if (player.scope > .5f && hero.mode == PM_FOOT) {
+      const float R = ink.H * .46f, a = smooth(.6f, .85f, player.scope), big = ink.W;
+      Ink::Dim d(ink, a);
+      ink.ring(x, y, R + big * .5f, big, C(0x050506));
+      ink.ring(x, y, R - 3, 14, C(0, .55f));
+      ink.ring(x, y, R + 1, 5, C(0x2a2c30));
+      const vec4 c = C(player.over >= 0 ? 0xd8281c : 0x0a0a0a, .92f);
+      for (float s : {-1.f, 1.f}) {
+        ink.box(x + s * (R * .56f) - R * .40f, y - 1.6f, R * .80f, 3.2f, 0, c);
+        ink.box(x - 1.6f, y + s * (R * .56f) - R * .40f, 3.2f, R * .80f, 0, c);
+        ink.box(x + s * R * .09f - R * .07f, y - .6f, R * .14f, 1.2f, 0, c);
+        ink.box(x - .6f, y + s * R * .09f - R * .07f, 1.2f, R * .14f, 0, c);
+        for (int k = 1; k < 5; k++) ink.box(x - 4, y + s * k * R * .035f - .6f, 8, 1.2f, 0, c), ink.box(x + s * k * R * .035f - .6f, y - 4, 1.2f, 8, 0, c);
+      }
+      ink.disc(x, y, 1.7f, C(0xe03020));
+      ink.text(FN_DIN, 19, x + R * .16f, y + R * .20f, c, fmt("%.0f FT", len(player.aimAt - v.eye) * 3.28f));
+      ink.text(FN_DIN, 19, x + R * .16f, y + R * .26f, c, fmt("%.0fX", .85f / v.fov));
+    }
+    if (player.charge >= 0 && player.aimW > .3f) {  // where the throw will go
+      static std::vector<vec3> way;
+      way.clear();
+      const bool down = player.flight(way);
+      for (size_t i = 1; i < way.size(); i++) {
+        float px, py;
+        if (!project(way[i], px, py)) continue;
+        const float d = len(way[i] - v.eye), k = sat(i / 3.f) * sat(player.charge * 8);
+        if (down && i + 1 == way.size()) {
+          const float r = clampf(700 / d, 9, 60);
+          ink.ring(px, py, r, 3.4f, C(0, .4f * k));
+          ink.ring(px, py, r, 2, C(Ink::CAB, .95f * k));
+          ink.disc(px, py, 3.4f, C(Ink::CAB, k));
+        } else {
+          const float r = clampf(17 / d, 1.5f, 3.6f);
+          ink.disc(px, py, r + 1, C(0, .35f * k));
+          ink.disc(px, py, r, C(Ink::PAPER, .92f * k));
+        }
+      }
+    }
+    const float ht = player.hitT, life_ = player.hitLast ? .42f : .20f;
+    if (ht < life_ && hero.mode != PM_RAGDOLL) {  // four short strokes: that one sat. Red: the last one
+      const float k = ht / life_, o = (player.hitLast ? 9 : 7) + 5 * k, L = player.hitLast ? 11 : 8;
+      const vec4 c = C(player.hitLast ? 0xff3a2a : player.hitHead ? 0xffc531 : 0xffffff, 1 - k * k);
+      for (int q = 0; q < 4; q++) {
+        const float sx = q & 1 ? 1.f : -1.f, sy = q & 2 ? 1.f : -1.f;
+        ink.line({x + sx * (o - .6f), y + sy * (o - .6f)}, {x + sx * (o + L + .6f), y + sy * (o + L + .6f)}, 4.4f, C(0, .4f * (1 - k)));
+        ink.line({x + sx * o, y + sy * o}, {x + sx * (o + L), y + sy * (o + L)}, 2.4f, c);
+      }
+    }
+    for (const Hero::Sting &q : hero.sting) {  // where it came from
+      const float age = gTime - q.t;
+      if (age < 0 || age > 1.1f || hero.dead) continue;
+      const vec3 e = flat(q.from - hero.p), f = norm(flat(v.at - v.eye));
+      const float a = atan2f(cross(f, e).y * -1.f, dot(f, e)) - PI / 2, k = sat(1.1f - age) * sat(age * 20);
+      ink.arc(x, y, 128, 13, a - .32f, a + .32f, C(0xff3020, .20f * k));
+      ink.arc(x, y, 128, 5, a - .26f, a + .26f, C(0xff4030, .85f * k));
+    }
+    if (hero.hp < .28f && !hero.dead) {  // the edges close in when he is nearly gone
+      const float k = (1 - hero.hp / .28f) * (.75f + .25f * sinf(t * 5));
+      const vec4 c = C(0x8a0a06, .42f * k), n = C(0x8a0a06, 0);
+      ink.grad(0, 0, ink.W, ink.H * .22f, c, n);
+      ink.grad(0, ink.H * .78f, ink.W, ink.H * .22f, n, c);
+      ink.side(0, 0, ink.W * .14f, ink.H, c, n);
+      ink.side(ink.W * .86f, 0, ink.W * .14f, ink.H, n, c);
+    }
+  }
+
   // ---- the corner that says how you are doing ----
   double cash = 40, cashFrom = 40;
   float cashT = 9, hpA = 1, heatA = 0, starK = 0, coolT = 0, hurtT = 9, heatWas = 0, wantT = 9, clearT = 9, weapT = 9;
@@ -71468,12 +73126,20 @@ struct Hud {
       ink.shade(xr - 65, y, 66, 68, 13, 6, C(0, .45f));
       ink.box(xr - 64, y, 64, 64, 13, C(0xffffff));
       ink.box(xr - 60.5f, y + 3.5f, 57, 57, 10, C(Ink::CAB), C(0xf09a12), 2.2f, C(Ink::NIGHT));
-      static const int ic[] = {IC_FIST, IC_BAT, IC_PISTOL, IC_SMG};
-      ink.icon(ic[hero.weapon], xr - 32, y + 32, 43, C(Ink::NIGHT));
+      ink.icon(gunIcon(hero.weapon), xr - 32, y + 32, 47, C(Ink::NIGHT));
     }
-    if (hero.weapon >= WP_PISTOL) {
-      int n = hero.ammo[hero.weapon];
-      ink.text(FN_STEN, 23, xr - 3, y + 62, C(n > 0 ? 0xffffff : Ink::STOP), fmt("%d", n), 1, ol(2.6f, Ink::NIGHT, 1));
+    if (const int w = hero.weapon, mag = ARMS[w].mag; ARMS[w].cap) {  // what is in it, large; what he has besides, small
+      const int n = hero.ammo[w], in = mag ? hero.clip[w] : n;
+      const std::string rest = mag ? fmt("/%d", n - in) : "";
+      const bool low = mag > 1 && in <= mag / 4, blink = low && fmodf(t, .5f) < .22f;
+      const float rw = ink.width(FN_STEN, 15, rest);
+      ink.text(FN_STEN, 15, xr - 1, y + 64, C(Ink::PAPER), rest, 1, ol(2.4f, Ink::NIGHT, 1));
+      ink.text(FN_STEN, 25, xr - 2 - rw, y + 61, C(in <= 0 || blink ? Ink::STOP : 0xffffff), fmt("%d", in), 1, ol(2.6f, Ink::NIGHT, 1));
+      if (player.loadT >= 0) {  // how long until it can fire
+        const float k = w == WP_SHOTGUN ? (float)in / mag : sat(player.loadT / (ARMS[w].reload * .6f));
+        ink.box(xr - 62, y + 74, 62, 4, 2, C(Ink::NIGHT, .75f));
+        ink.box(xr - 62, y + 74, 62 * k, 4, 2, C(Ink::CAB));
+      }
     }
     // time and money, on a soft shade that keeps them readable over bright signs
     ink.shade(xr - 196, y - 2, 132, 62, 30, 44, C(Ink::NIGHT, .15f));
@@ -72212,7 +73878,7 @@ struct Hud {
   Lesson book[L_N] = {{"Swim to a bank or a wall, press SPACE to climb out", false, 0, -999},
                       {"Hurt? Eat a hot dog from a cart", false, 0, -999},
                       {"A spray shop takes the stars off. Look for the blue can on the map", false, 0, -999},
-                      {"Hold Q to aim, press J to fire. [1] to [4] change weapons", false, 0, -999},
+                      {"The right mouse button aims, the left one fires. Hold [T] for all you carry", false, 0, -999},
                       {"Press SPACE at a wall or a fence to climb it", false, 0, -999},
                       {"Press F next to any car to take it", false, 0, -999},
                       {"Press B for the next radio station", false, 0, -999},
@@ -72358,7 +74024,10 @@ struct Hud {
         return;
       }
     }
-    bubbles(s, v);
+    middle(v);
+    if (player.scope < .5f) bubbles(s, v);
+    counter();
+    carried(dt);
     bool over = hero.dead || hero.busted;
     Ink::Dim all(ink, over ? sat(1 - hero.deadT * 2.5f) : 1);
     corner(dt);
@@ -72423,7 +74092,7 @@ struct Hud {
         for (size_t i = 0; i < row.size(); i++)
           if (!strcmp(row[i].d, "Punch")) {
             row[i].d = gun() ? "Fire" : "Swing";
-            if (gun()) row.insert(row.begin() + (long)i + 1, {"Q", "Aim"});
+            if (gun()) row.insert(row.begin() + (long)i + 1, {{"R", "Reload"}, {"T", "Weapons"}});
             break;
           }
       if (g == GU_CAR && s.veh >= 0 && cars.v[s.veh].kind == VK_POLICE)
@@ -73483,7 +75152,7 @@ static Chart chart;
 struct SaveData {
   uint64_t jobs = 0, guns = 1, tapes = 0, jumps = 0, races = 0, spots = 0, list = 0, known = 0;
   long cash = 40, earned = 0, score = 0, combo = 0;  // sets of small numbers, a bit for each. list: what Lorraine still wants; known: lessons he needs no more
-  int weapon = 0, ammo[WP_N] = {}, pick = 0, bought = 0, stolen = 0, crashes = 0, wrecks = 0, busts = 0, wipes = 0, told[Hud::L_N] = {}, coach[3] = {};
+  int weapon = 0, ammo[WP_N] = {}, clip[WP_N] = {}, pick = 0, bought = 0, stolen = 0, crashes = 0, wrecks = 0, busts = 0, wipes = 0, told[Hud::L_N] = {}, coach[3] = {};
   std::vector<std::pair<int, unsigned>> rides;
   std::vector<std::string>
       skated;  // rides: kind and colour of what is his; skated: rails and ledges that have counted as new; coach: how far the first steps on the board are
@@ -73506,6 +75175,7 @@ struct SaveData {
     v.num("murray_rang", asked, 0, 1);
     v.set("guns", guns, WP_N);
     v.row("ammo", ammo, WP_N, 0, 999);
+    v.row("clip", clip, WP_N, 0, 99);
     v.num("weapon", weapon, 0, WP_N - 1);
     v.num("armor", armor, 0, 1);
     v.set("tapes", tapes, TAPE_N);
@@ -73545,8 +75215,10 @@ struct SaveData {
   // What fits by itself but not together.
   void mend() {
     guns |= 1;
-    for (int i = 0; i < WP_N; i++)
+    for (int i = 0; i < WP_N; i++) {
       if (!(guns >> i & 1)) ammo[i] = 0;
+      clip[i] = std::min(clip[i], std::min(ARMS[i].mag, ammo[i]));
+    }
     if (!(guns >> weapon & 1)) weapon = WP_FISTS;
     if (pick >= (int)rides.size()) pick = 0;
   }
@@ -74637,6 +76309,7 @@ SaveData Saves::take() const {
   for (int i = 0; i < WP_N; i++) {
     d.guns |= (uint64_t)hero.has[i] << i;
     d.ammo[i] = hero.ammo[i];
+    d.clip[i] = hero.clip[i];
   }
   d.rides = M.owns;
   d.pick = (int)M.pick;
@@ -74734,6 +76407,7 @@ void Saves::apply(const SaveData &d) {
   for (int i = 0; i < WP_N; i++) {
     hero.has[i] = d.guns >> i & 1;
     hero.ammo[i] = d.ammo[i];
+    hero.clip[i] = d.clip[i];
   }
   sk8.cb = Combo();
   sk8.score = d.score;
@@ -74975,6 +76649,7 @@ struct Game {
     lots.step(hero.p);
     police.step(DT);
     cars.step(DT);
+    arsenal.step(DT);
     int h = life.step(DT, hero.p, hero.v, hero.mode == PM_BOARD && sk8.st == SK_BAIL);
     if (h >= 0 && hero.mode == PM_BOARD) {
       sk8.bump(flat(life.npc[h].p - sk8.pos));
@@ -74993,6 +76668,7 @@ struct Game {
     if (hero.mode == PM_BOARD) sk8.write(cur);
     player.write(cur);
     cars.write(cur);
+    arsenal.write(cur);
     life.write(cur);
     police.write(cur);
     recd.push(cur);
@@ -75133,15 +76809,17 @@ struct Game {
     if (mode != REPLAY) {
       if (mode == PLAY) {
         float g = Front::gainOf(front.gain);
-        mcam.look(in.mx * g, in.my * (front.invert ? -g : g));
+        player.wheel(in, dt);
+        if (!player.wheelOn) mcam.look(in.mx * g, in.my * (front.invert ? -g : g));
       }
-      if (mode != PAUSE && !was) acc += dt;
+      if (mode != PAUSE && !was) acc += dt * (mode == PLAY ? player.slow() : 1);
       int n = 0;
       while (acc >= DT * .999 && n < 8) {
         tick(mode == PLAY);
         acc -= DT;
         n++;
         memset(in.hit, 0, sizeof in.hit);
+        in.wheel = 0;
       }
       if (n == 8 || fixed) acc = 0;
       mixSnap(shown, prev, cur, fixed ? 1.f : (float)(acc / DT));
@@ -75615,6 +77293,11 @@ struct Window {
     if (msg<id>(ev, "window") != win || !msg<signed char>(app, "isActive")) return false;
     const CGPoint q = msg<CGPoint>(ev, "locationInWindow");
     const CGSize b = msgRect(view, "bounds").size;  // a click that only brings the window back does nothing else
+    if (ty == 22 && game.mode == Game::PLAY) {
+      const double y = msg<double>(ev, "deltaY");
+      if (fabs(y) > .3) in.wheel += y > 0 ? 1 : -1;
+      return true;
+    }
     if (game.mode == Game::TITLE || game.mode == Game::PAUSE) {
       if (ty == 22)
         front.wheel += (float)msg<double>(ev, "deltaY");

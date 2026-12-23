@@ -54,13 +54,16 @@ static void unblock(int i) {
 }
 static bool alone = true;  // nobody but the cars of the test: parking lots and the traffic would put theirs on the track
 static uint32_t mine[VEH_MAX] = {};
+static int dummy = -1;  // the one passer-by who may stay (his id); -2: the police may
 static void own(int i) { mine[i] = cars.v[i].gen; }
 static void clean() {
   if (alone) {
     for (auto &c : cars.v)
       if (c.on && mine[c.id] != c.gen) c.on = false;
-    for (auto &n : life.npc) n.on = false;
-    for (auto &n : police.a) n.on = false;
+    for (int i = 0; i < NPC_N; i++)
+      if (life.npc[i].on && life.npc[i].id != dummy) life.npc[i].on = false;
+    if (dummy != -2)
+      for (auto &n : police.a) n.on = false;
   }
   memset(game.in.hit, 0, sizeof game.in.hit);
 }
@@ -398,5 +401,139 @@ static void why(float kmh) {
     printf("%2d s: %5.1f km/h gear %d rpm %4.0f thr %.2f, contacts %d (drag %.2f m/s2), lowest node %.3f, pitch %.3f roll %.3f, toe %.3f %.3f %.3f %.3f susp %.2f %.2f %.2f %.2f health %.2f loose %x broken %x\n", k + 1,
            len(c.v) * KMH, c.gear, c.rpm, c.thr, hits, push, low, c.fwd().y, c.right().y, c.toe[0], c.toe[1], c.toe[2], c.toe[3], c.susp[0], c.susp[1], c.susp[2], c.susp[3], c.health, c.loose, c.broken);
   }
+}
+
+// ---- what a gun does -------------------------------------------------------------------
+static void look(vec3 p) {  // the view turns to p at once
+  const vec3 d = norm(p - player.camEye);
+  player.camDir = d;
+  mcam.yaw = atan2f(d.z, d.x);
+  mcam.pitch = -asinf(clampf(d.y, -1, 1));
+  hero.look = d;
+}
+static int stand(vec3 p, float yaw) {
+  p.y = W.ground(p.x, p.z, 5).y;
+  const int k = life.eject(p, yaw, player.look);
+  dummy = life.npc[k].id;
+  for (int q = 0; q < 900 && life.npc[k].rag >= 0; q++) tick();  // he starts on the ground
+  life.npc[k].p = p;
+  life.npc[k].yaw = yaw;
+  life.npc[k].puppet = true;
+  life.npc[k].mode = Life::M_PUPPET;
+  return k;
+}
+// Every gun against somebody who stands still: shots and time until he is down, and how much of what is fired meets him.
+static void arms() {
+  plane();
+  printf("%-16s | mag, reload s | then for each distance: shots to put him down, seconds, share of shots that hit; aimed at the chest, standing | at the head from 15 m | walking, 15 m\n", "");
+  const float D[] = {4, 12, 25, 50, 90};
+  for (int w = WP_PISTOL; w < WP_N; w++) {
+    const WeaponSpec &s = ARMS[w];
+    if (s.kind != WK_GUN) continue;
+    printf("%-16s | %2d %4.1f |", s.name, s.mag, w == WP_SHOTGUN ? s.reload * s.mag : s.reload);
+    for (int e = 0; e < 7; e++) {
+      const float d = e < 5 ? D[e] : 15;
+      float shots = 0, secs = 0, hits = 0;
+      const int N = 12;
+      int down = 0;
+      for (int n = 0; n < N; n++) {
+        quiet();
+        player.toFoot({900, 0, -300}, 0);
+        tick();
+        hero.has[w] = true;
+        hero.ammo[w] = s.cap;
+        hero.clip[w] = s.mag;
+        player.choose(w);
+        const int k = stand({900 + d, 0, -300}, PI);
+        const int id = life.npc[k].id;
+        auto aimed = [&] {
+          player.camEye = hero.p + vec3{-1.6f, 1.75f, .5f};
+          look(e == 5 && life.npc[k].rag < 0 ? life.npc[k].p + vec3{0, 1.68f, 0} : player.chestOf(k));
+          game.in.down[K_AIM] = true;
+        };
+        for (int q = 0; q < 70; q++) aimed(), tick();
+        float t = 0;
+        const int a0 = hero.ammo[w];
+        float hp = life.npc[k].hp;
+        while (life.npc[k].on && life.npc[k].id == id && life.npc[k].hp > 0 && t < 9) {
+          aimed();
+          if (e == 6) key(K_UP, fmodf(t, 1.2f) < .6f), key(K_DOWN, fmodf(t, 1.2f) >= .6f);
+          const bool ready = player.fireT <= 0 && player.loadT < 0;
+          game.in.down[K_FIRE] = s.automatic || ready;
+          game.in.hit[K_FIRE] = ready;
+          const int a1 = hero.ammo[w];
+          game.tick(true);
+          clean();
+          t += DT;
+          if (hero.ammo[w] < a1 && getenv("LAB_SAY") && !n) printf("\n  %.2f s hp %.2f -> %.2f npc %.2f %.2f %.2f v %.2f mode %d rag %d over %d aimAt %.2f %.2f %.2f gap %.4f cone %.4f", t, hp, life.npc[k].hp, life.npc[k].p.x, life.npc[k].p.y, life.npc[k].p.z, len(life.npc[k].v), (int)life.npc[k].mode, life.npc[k].rag, player.over, player.aimAt.x, player.aimAt.y, player.aimAt.z, player.gap, player.cone());
+          if (hero.ammo[w] < a1 && life.npc[k].hp < hp) hits++;
+          hp = life.npc[k].hp;
+        }
+        down += !(life.npc[k].hp > 0);
+        shots += a0 - hero.ammo[w];
+        secs += t;
+        key(K_FIRE, false), key(K_UP, false), key(K_DOWN, false), key(K_AIM, false);
+      }
+      if (down == N)
+        printf(" %s%.0f m: %.1f %.2fs %.0f%%", e == 5 ? "| " : e == 6 ? "| " : "", d, shots / N, secs / N, 100 * hits / std::max(1.f, shots));
+      else
+        printf(" %s%.0f m: %d of %d down, %.0f%%", e == 5 ? "| " : e == 6 ? "| " : "", d, down, N, 100 * hits / std::max(1.f, shots));
+      fflush(stdout);
+    }
+    printf("\n");
+  }
+  dummy = -1;
+}
+}  // namespace lab
+namespace lab {
+// The long rifle in a real street: do those far down the road fall when they are hit, and stay?
+static void far() {
+  quiet();
+  alone = false;
+  player.toFoot({500, W.ground(500, 250, 5).y, 250}, -PI / 2);
+  for (int q = 0; q < 240; q++) tick();
+  hero.has[WP_SNIPER] = true, hero.ammo[WP_SNIPER] = 40, hero.clip[WP_SNIPER] = 5;
+  player.choose(WP_SNIPER);
+  int shots = 0, fell = 0, stay = 0;
+  float mean = 0;
+  for (int n = 0; n < 12; n++) {
+    int f = -1;
+    float best = 0;
+    player.camEye = hero.p + vec3{0, 1.62f, 0};
+    for (int i = 0; i < FAR_N; i++)
+      if (life.fig[i].link >= 0) {
+        const vec3 p = life.figAt(i) + vec3{0, 1.1f, 0}, e = p - player.camEye;
+        const float L = len(e);
+        if (L > best && Player::trace(player.camEye, e / L, 400, 0, -1).fig == i) best = L, f = i;
+      }
+    if (f < 0) break;
+    const int id = life.fig[f].id;
+    player.scope = 1;
+    game.in.down[K_AIM] = true;
+    for (int q = 0; q < 40; q++) {
+      player.camEye = hero.p + vec3{0, 1.62f, 0};
+      if (life.fig[f].link >= 0 && life.fig[f].id == id) look(life.figAt(f) + vec3{0, 1.1f, 0});
+      tick();
+    }
+    player.fireT = 0, player.loadT = -1, hero.clip[WP_SNIPER] = 5;
+    player.camEye = hero.p + vec3{0, 1.62f, 0};
+    if (life.fig[f].link >= 0) look(life.figAt(f) + vec3{0, 1.1f, 0});
+    game.in.hit[K_FIRE] = true;
+    game.tick(true);
+    memset(game.in.hit, 0, sizeof game.in.hit);
+    shots++;
+    int who = -1;
+    for (int q = 0; q < NPC_N; q++)
+      if (life.npc[q].on && life.npc[q].id == id) who = q;
+    const bool hit = who >= 0 && life.npc[who].hp <= 0;
+    fell += hit;
+    mean += best;
+    for (int q = 0; q < 360; q++) tick();
+    const bool there = hit && life.npc[who].on && life.npc[who].id == id;
+    stay += there;
+    printf("  %.0f m%s: %s%s\n", best, who < 0 ? " (nobody there)" : "", hit ? "down" : "missed", hit ? there ? ", still lies there after 3 s" : ", but has vanished" : "");
+  }
+  printf("%d shots at figures, %.0f m away on average: %d fell, %d still there after 3 s\n", shots, mean / std::max(1, shots), fell, stay);
+  alone = true;
 }
 }  // namespace lab

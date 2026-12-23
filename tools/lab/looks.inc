@@ -55,3 +55,163 @@ static void menus() {
   game.mode = Game::PLAY;
 }
 }  // namespace lab
+
+// ---- weapons ------------------------------------------------------------------------
+namespace lab {
+static void aimAtPoint(vec3 p) {  // turns the view until its middle rests on p, as a hand on the mouse would
+  const vec3 d = norm(p - player.camEye);
+  mcam.yaw = atan2f(d.z, d.x);
+  mcam.pitch = -asinf(clampf(d.y, -1, 1)) + (mcam.pitch + asinf(clampf(player.camDir.y, -1, 1)));
+  mcam.freeT = 1;
+}
+static void arm(int w, int n = 999) {
+  hero.has[w] = true;
+  hero.ammo[w] = std::min(std::max(1, ARMS[w].cap), n);
+  hero.clip[w] = std::min(ARMS[w].mag, hero.ammo[w]);
+  player.choose(w);
+}
+static void stage(vec3 at, float yaw) {
+  quiet();
+  alone = true;
+  player.toFoot({at.x, W.ground(at.x, at.z, 5).y, at.z}, yaw);
+  player.board = false;
+  mcam.init = false;
+  play(.6f);
+}
+// Every weapon in his hands: carried, aimed, and halfway through loading, all from the side.
+static void guns(int from, int to) {
+  const vec3 at{796, 0, 640};
+  for (int w = from; w < to; w++) {
+    stage(at, -PI / 2);
+    if (w == WP_DECK) player.board = true;
+    arm(w);
+    play(.7f);
+    auto side = [&](const char *what, float back = .25f) {
+      const vec3 f = yawDir(hero.yaw), r = cross(f, vec3{0, 1, 0});
+      const View keep = seen;
+      seen = lab::from(hero.p + f * 1.25f + r * 1.5f + vec3{0, 1.5f, 0}, hero.p + f * back + vec3{0, 1.18f, 0}, .82f);
+      shot(fmt("gun%02d_%s", w, what), 2);
+      seen = keep;
+    };
+    side("carry", 0);
+    if (deadly(w)) {
+      key(K_AIM, true);
+      if (ARMS[w].kind == WK_THROW) key(K_FIRE, true);
+      play(.6f);
+      aimAtPoint(hero.p + vec3{0, 1.4f, -20});
+      play(.5f);
+      side("aim");
+      if (ARMS[w].mag) {
+        hero.clip[w] = 0;
+        player.fireT = 0;
+        player.load();
+        play(ARMS[w].reload * (w == WP_SHOTGUN ? 1.6f : .5f));
+        side("load");
+      } else {
+        key(K_FIRE, false);
+        play(.09f);
+        side("throw");
+      }
+    } else {
+      key(K_FIRE, true);
+      play(player.clipHit > 0 ? .20f : .18f);
+      side("swing");
+    }
+    key(K_FIRE, false), key(K_AIM, false);
+  }
+}
+}  // namespace lab
+namespace lab {
+// The interface of weapons: the circle, the counter, cross hairs, telescope, the arc of a throw, hits given and taken.
+static void hudParts() {
+  const vec3 at{796, 0, 640};
+  stage(at, -PI / 2);
+  for (int w = 1; w < WP_N; w++) arm(w, 60);
+  player.board = true;
+  hero.cash = 5210;
+  player.choose(WP_RIFLE);
+  play(.5f);
+  key(K_T, true);
+  play(.5f);
+  game.in.mx = 80, game.in.my = 60;
+  play(.3f);
+  shot("hud_wheel");
+  key(K_T, false);
+  play(.2f);
+  places.shop = 0, places.sel = 7;
+  player.toFoot({-76.6f, W.ground(-76.6f, 41.6f, 3).y, 41.6f}, PI);
+  play(.8f);
+  shot("hud_counter");
+  places.shop = -1;
+  stage(at, -PI / 2);
+  arm(WP_SMG);
+  key(K_AIM, true);
+  play(.7f);
+  const vec3 f = yawDir(hero.yaw);
+  const int k = life.eject(hero.p + f * 9.f + cross(f, vec3{0, 1, 0}) * .4f, PI / 2, player.look);
+  play(.1f);
+  aimAtPoint(hero.p + f * 9.f + cross(f, vec3{0, 1, 0}) * .4f + vec3{0, 1.3f, 0});
+  play(.2f);
+  aimAtPoint(hero.p + f * 9.f + cross(f, vec3{0, 1, 0}) * .4f + vec3{0, 1.3f, 0});
+  key(K_FIRE, true);
+  play(.12f);
+  const vec3 e = hero.p + vec3{8, 1, 3};
+  hero.hurt(.1f, &e);
+  play(.05f);
+  shot("hud_smg");
+  (void)k;
+  key(K_FIRE, false);
+  arm(WP_GRENADE);
+  play(.5f);
+  key(K_FIRE, true);
+  play(.6f);
+  mcam.pitch = .02f;
+  play(.1f);
+  shot("hud_arc");
+  key(K_FIRE, false);
+  play(.9f);
+  arm(WP_SNIPER);
+  play(.8f);
+  aimAtPoint({hero.p.x + 3, 4, hero.p.z - 160});
+  play(.3f);
+  shot("hud_scope");
+  key(K_AIM, false);
+}
+// What explodes and burns, moment by moment.
+static void blasts() {
+  const vec3 at{796, 0, 640};
+  stage(at, -PI / 2);
+  const int c = cars.spawn(VK_SEDAN, {at.x + 1, .1f, at.z - 15}, .4f, VM_PARKED);
+  own(c);
+  arsenal.toss(WP_GRENADE, {at.x, 1.5f, at.z - 8}, {0, 1, -3}, 0);
+  auto wait = [&](float s, const char *n) {
+    play(s);
+    const View keep = seen;
+    seen = from({at.x - 4, 2.2f, at.z + 2}, {at.x + .5f, 1.2f, at.z - 12}, .95f);
+    shot(n, 2);
+    seen = keep;
+  };
+  wait(Arsenal::FUSE + .05f, "blast_1");
+  wait(.25f, "blast_2");
+  wait(1.2f, "blast_3");
+  arsenal.toss(WP_MOLOTOV, {at.x, 1.8f, at.z - 2}, {0, 3, -9}, 0);
+  wait(.9f, "fire_1");
+  wait(1.5f, "fire_2");
+  gEnv.hour = 22;
+  wait(1, "fire_3");
+  arsenal.launch({at.x + 5, 1.5f, at.z + 6}, norm(vec3{-.35f, 0, -1}), 0);
+  wait(.28f, "rocket_1");
+}
+}  // namespace lab
+namespace lab {
+static void probe() {
+  stage({796, 0, 640}, -PI / 2);
+  arm(WP_SMG);
+  key(K_AIM, true);
+  play(.7f);
+  ui.begin(scr.w, scr.h);
+  player.sight(seen);
+  printf("aimW %.2f mode %d scope %.2f wheel %d charge %.2f vertices %zu aimAt %.1f %.1f %.1f eye %.1f %.1f %.1f gap %.4f\n", player.aimW, (int)hero.mode, player.scope, player.wheelOn, player.charge, ui.vb.size(), player.aimAt.x, player.aimAt.y, player.aimAt.z, seen.eye.x, seen.eye.y, seen.eye.z, player.gap);
+  printf("ui program %u W %.0f H %.0f\n", R.ui.id, ui.W, ui.H);
+}
+}  // namespace lab

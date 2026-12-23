@@ -69,6 +69,7 @@ struct Window {
       }
     gwIcon(px.data(), N);
   }
+  float notch = 0;
   void event(const GwEvent &e) {
     if (e.type == GwEvent::PLACE) {
       fresh = true;
@@ -120,6 +121,12 @@ struct Window {
         if (!e.down) front.click = front.press;
         front.press = e.down;
       }
+      return;
+    }
+    if (e.type == GwEvent::WHEEL) {  // a notch is a weapon; a touchpad sends crumbs of one
+      notch += e.y;
+      in.wheel += (int)notch;
+      notch -= (int)notch;
       return;
     }
     if (e.type == GwEvent::LEFT && e.down) {
