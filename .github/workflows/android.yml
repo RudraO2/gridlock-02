@@ -1,0 +1,51 @@
+# Builds the Android app on every change that concerns it and starts it once in an emulator. The finished app hangs on the run as the artifact "gridlock02";
+# what the app said and whether it lived is shown in the notes of the run.
+name: android
+on:
+  push:
+    paths: ['gridlock.cpp', 'android/**', 'shared/**', 'windows/gl*', 'voices/voices.pak', 'sounds/sounds.pak', 'tools/phone/emulator.sh', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4  # the same debug key every time, so that a new app installs over the old one
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-key
+      - name: build
+        run: |
+          set -o pipefail
+          if ! ABIS="arm64-v8a x86_64" bash android/build.sh 2>&1 | tee build.log; then
+            grep -E "error|undefined|not found|rror:" build.log | head -9 | cut -c1-900 | sed 's/^/::error::/'
+            exit 1
+          fi
+          tail -4 build.log | sed 's/^/::notice::/'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gridlock02
+          path: build/gridlock02.apk
+  start:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: gridlock02
+          path: build
+      - name: start it in an emulator
+        run: bash tools/phone/emulator.sh build/gridlock02.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator
+          path: build/emulator
