@@ -1353,8 +1353,13 @@ void main(){
 static const char *FS_HALO = R"GLSL(
 in vec2 q; flat in vec4 vC; out vec4 o; void main(){ float r=dot(q,q); if(r>1.) discard; o=vec4(vC.rgb*((1.-r)*(1.-r)/(1.+vC.w*r)),1.); }
 )GLSL";
-static const char *FS_COPY = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex; void main(){ o=vec4(texture(uTex,q).rgb,0.); }
+// The four samples of a pixel become one. Each counts less the more it dazzles, so that a single bright sample does not win over the others: wires, roofs and
+// lit letters keep smooth edges. Occlusion comes on here, mostly on what the sun does not reach, and after it the light that the air adds. Alpha is the
+// strength of the mirror on wet ground and stays a plain mean.
+static const char *FS_RESOLVE = R"GLSL(
+in vec2 q; out vec4 o; uniform sampler2DMS uMs; uniform sampler2D uAO,uAir; uniform float uMist;
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec4 s=vec4(0.); float w=0.; for(int i=0;i<4;i++){ vec4 t=texelFetch(uMs,p,i); float k=1./(1.+max(t.r,max(t.g,t.b))*uExp); s+=vec4(t.rgb*k,t.a); w+=k; }
+  vec3 c=s.rgb/w; c*=mix(1.,texture(uAO,q).r,.90-.55*smoothstep(.35,1.4,lum(c)*uExp)); if(uMist>0.) c+=texture(uAir,q).rgb; o=vec4(c,s.a*.25); }
 )GLSL";
 // The eye's own exposure: brightness of the picture, weighted to its middle and the ground, smoothed over time in a single pixel. uRate 1 takes the new value
 // at once.
@@ -1384,7 +1389,7 @@ in vec2 q; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ ve
 static const char *FS_POST = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter; uniform sampler2DMS uDepth; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar;
 float lin(vec2 u){ ivec2 sz=textureSize(uDepth); float z=texelFetch(uDepth,clamp(ivec2(u*vec2(sz)),ivec2(0),sz-1),0).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
-vec3 scene(vec2 u){ vec3 c=textureLod(uTex,u,0.).rgb; return c*mix(1.,texture(uAO,u).r,.90-.55*smoothstep(.35,1.4,lum(c)*uExp)); }        // occlusion mostly dims ambient light
+vec3 scene(vec2 u){ return textureLod(uTex,u,0.).rgb; }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 void main(){ vec2 u=q; float t=uTime;
   if(uVhs>.01){ vec2 c=u-.5; float r2=dot(c*vec2(uRes.x/uRes.y,1.),c*vec2(uRes.x/uRes.y,1.)); u=.5+c*(1.-.15*uVhs+.13*uVhs*r2); float ln=floor(u.y*240.); u.x+=(h21(vec2(ln,floor(t*30.)))-.5)*.0012*uVhs; float tr=smoothstep(.03,.0,abs(fract(u.y*.4+t*.09)-.5)); u.x+=tr*(h21(vec2(ln,floor(t*24.)))-.35)*.0035*uVhs; }
@@ -1465,7 +1470,8 @@ static Prog makeProg(const char *name, const char *vs, const char *fs, const std
   static const std::pair<const char *, int> un[] = {{"uNoise", TU_NOISE}, {"uAtlas", TU_ATLAS}, {"uRefl", TU_REFL}, {"uShadow", TU_SHADOW}, {"uWear", TU_WEAR},
                                                     {"uLDat", TU_LDAT},   {"uLIdx", TU_LIDX},   {"uWave", TU_WAVE}, {"uWords", TU_WORDS},   {"uDef", TU_DEF},
                                                     {"uLeaf", TU_LEAF},   {"uMeter", TU_METER}, {"uTex", TU_A},     {"uZ", TU_B},           {"uDepth", TU_C},
-                                                    {"uBloom", TU_D},     {"uSsr", TU_D},       {"uAO", TU_E},      {"uRoof", TU_E},        {"uFont", TU_A}};
+                                                    {"uBloom", TU_D},     {"uSsr", TU_D},       {"uAO", TU_E},      {"uRoof", TU_E},        {"uFont", TU_A},
+                                                    {"uMs", TU_C},        {"uAir", TU_D}};
   for (auto &q : un) {
     GLint l = glGetUniformLocation(p.id, q.first);
     if (l >= 0) glUniform1i(l, q.second);
@@ -2204,7 +2210,7 @@ struct Renderer {
   static const int SM = 2048, CASC = 4, GRID = 96, LMAX = 480, DMAX = 80;
   static constexpr float CELL = 7;  // shadow map size and cascades, light grid cells and their size in metres, lights and bent vehicles per frame
   int tier = 1;                     // quality: 0 low, 1 medium, 2 high
-  Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, linz, ssr, ssrMix, air, haloP, copy, meter, ao, blur, down, up, post, ui;
+  Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, linz, ssr, ssrMix, air, haloP, resolve, meter, ao, blur, down, up, post, ui;
   GpuMesh dyn;
   std::vector<const GpuMesh *> statics, glassy;
   struct Fade {
@@ -2298,7 +2304,7 @@ struct Renderer {
     ssrMix = makeProg("reflection mix", VS_FULL, FS_SSRMIX);
     air = makeProg("air light", VS_FULL, FS_AIR);
     haloP = makeProg("halos", VS_HALO, FS_HALO, "", true);
-    copy = makeProg("copy", VS_FULL, FS_COPY);
+    resolve = makeProg("resolve", VS_FULL, FS_RESOLVE);
     meter = makeProg("exposure meter", VS_FULL, FS_METER);
     ao = makeProg("ao", VS_FULL, FS_AO);
     blur = makeProg("blur", VS_FULL, FS_BLUR);
@@ -2725,20 +2731,20 @@ struct Renderer {
     H = h;
     if (msFb) {
       glDeleteFramebuffers(1, &msFb);
-      glDeleteRenderbuffers(1, &msCol);
+      glDeleteTextures(1, &msCol);
       glDeleteTextures(1, &msDep);
     }
     glGenFramebuffers(1, &msFb);
     glBindFramebuffer(GL_FRAMEBUFFER, msFb);
-    glGenRenderbuffers(1, &msCol);
-    glBindRenderbuffer(GL_RENDERBUFFER, msCol);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA16F, w, h);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msCol);
+    glGenTextures(1, &msCol);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msCol);
+    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_RGBA16F, w, h, GL_TRUE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, msCol, 0);
     glGenTextures(1, &msDep);
     glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msDep);
     glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_DEPTH_COMPONENT32F, w, h, GL_TRUE);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDep,
-                           0);  // a texture, so the post passes can read depth without a resolve
+                           0);  // textures, so the passes that follow can read single samples
     for (Target *t : {&hdr, &refl, &zT, &ssrT, &aoT, &aoB, &airT}) freeTarget(*t);
     for (auto &b : bloom) freeTarget(b);
     int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
@@ -3446,9 +3452,6 @@ struct Renderer {
     }
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, msFb);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, hdr.fb);
-    glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     // post
     vec3 sp = v.eye + sun * 100.f;
     const float *m = VP.m;
@@ -3459,7 +3462,6 @@ struct Renderer {
     glDisable(GL_DEPTH_TEST);
     auto tri = [] { glDrawArrays(GL_TRIANGLES, 0, 3); };
     glBindVertexArray(emptyVao);
-    tex(TU_A, GL_TEXTURE_2D, hdr.tex);
     const bool river = v.eye.x < -150 || v.eye.x > 1500 || v.eye.y > 25;
     const float th = tanf(v.fov * .5f);
     const vec3 rt = norm(cross(fwd, upv)), rgt = rt * (th * W / H), top = cross(rt, fwd) * th;
@@ -3468,26 +3470,19 @@ struct Renderer {
       p.v3("uRight", rgt);
       p.v3("uUp", top);
     };
-    if (raining || ((river || fr.envA.x > .05f) && !lite)) {  // wet streets, open water and, after dark, polished asphalt mirror what is on the screen
-      tex(TU_A, GL_TEXTURE_2D, hdr.tex);
-      glGenerateMipmap(GL_TEXTURE_2D);
-      full(ssrT);
-      common(ssr, v.eye, (float)ssrT.w, (float)ssrT.h);
-      ssr.m("uVP", VP);
-      rays(ssr);
-      tri();
-      glBindFramebuffer(GL_FRAMEBUFFER, hdr.fb);
-      glViewport(0, 0, W, H);
-      tex(TU_D, GL_TEXTURE_2D, ssrT.tex);
-      ssrMix.use();
-      glEnable(GL_BLEND);
-      glBlendFuncSeparate(GL_DST_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
-      tri();
-      glDisable(GL_BLEND);
-    }
-    if ((!air_.empty() && !lite) || !halos.empty()) {
+    full(aoT);
+    common(ao, v.eye, (float)aoT.w, (float)aoT.h);
+    ao.m("uP", P);
+    tri();
+    full(aoB);
+    common(blur, v.eye, (float)aoT.w, (float)aoT.h);
+    tex(TU_A, GL_TEXTURE_2D, aoT.tex);
+    blur.v3("uSunS", ss);
+    tri();
+    const bool beams = !air_.empty() && !lite, mist = beams || !halos.empty();
+    if (mist) {  // light in the air
       full(airT);
-      if (!air_.empty() && !lite) {
+      if (beams) {
         common(air, v.eye, (float)airT.w, (float)airT.h);
         rays(air);
         glUniform4fv(air.u("uL"), (GLsizei)air_.size(), &air_[0].x);
@@ -3509,15 +3504,32 @@ struct Renderer {
         glDisable(GL_BLEND);
         glBindVertexArray(emptyVao);
       }
+    }
+    full(hdr);
+    common(resolve, v.eye, fw, fh);
+    tex(TU_C, GL_TEXTURE_2D_MULTISAMPLE, msCol);
+    tex(TU_D, GL_TEXTURE_2D, airT.tex);
+    tex(TU_E, GL_TEXTURE_2D, aoB.tex);
+    resolve.f("uMist", mist ? 1.f : 0.f);
+    tri();
+    tex(TU_C, GL_TEXTURE_2D_MULTISAMPLE, msDep);
+    tex(TU_A, GL_TEXTURE_2D, hdr.tex);
+    if (raining || ((river || fr.envA.x > .05f) && !lite)) {  // wet streets, open water and, after dark, polished asphalt mirror what is on the screen
+      tex(TU_A, GL_TEXTURE_2D, hdr.tex);
+      glGenerateMipmap(GL_TEXTURE_2D);
+      full(ssrT);
+      common(ssr, v.eye, (float)ssrT.w, (float)ssrT.h);
+      ssr.m("uVP", VP);
+      rays(ssr);
+      tri();
       glBindFramebuffer(GL_FRAMEBUFFER, hdr.fb);
       glViewport(0, 0, W, H);
-      tex(TU_A, GL_TEXTURE_2D, airT.tex);
-      copy.use();
+      tex(TU_D, GL_TEXTURE_2D, ssrT.tex);
+      ssrMix.use();
       glEnable(GL_BLEND);
-      glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+      glBlendFuncSeparate(GL_DST_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
       tri();
       glDisable(GL_BLEND);
-      tex(TU_A, GL_TEXTURE_2D, hdr.tex);
     }
     {
       const bool cut = len(v.eye - lastEye) > 12 || fabsf(gEnv.hour - lastHour) > .2f;
@@ -3537,15 +3549,6 @@ struct Renderer {
       glDisable(GL_BLEND);
       tex(TU_METER, GL_TEXTURE_2D, eyeT.tex);
     }
-    full(aoT);
-    common(ao, v.eye, (float)aoT.w, (float)aoT.h);
-    ao.m("uP", P);
-    tri();
-    full(aoB);
-    common(blur, v.eye, (float)aoT.w, (float)aoT.h);
-    tex(TU_A, GL_TEXTURE_2D, aoT.tex);
-    blur.v3("uSunS", ss);
-    tri();
     down.use();
     for (int i = 0; i < BL; i++) {
       full(bloom[i]);
