@@ -954,8 +954,8 @@ vec3 windowCol(vec2 q,vec2 lo,vec2 up,float r,vec3 d,vec3 day,float fw,float lit
   if(near>0.&&hi&&m<.99&&L+uPal[16].w>.003) in_=mix(in_,roomAt(vec3(q.x+1.6,q.y,0.),d,vec3(3.2,3.35,office>.5?7.:4.),r,lit*w+hall,office),near);
   in_=mix(in_*(1.-.86*man),bc*lb*(1.-.55*man),m); return far>0.?mix(in_,mix(vec3(.030,.034,.044)*(uPal[16].w*(1.-lit))+b*(L*.35),vec3(.5,.48,.42)*lb,.33),far):in_;
 }
-// What far windows mirror: the sky over a row of fronts, without telling one front from the next.
-vec3 envFar(vec3 d){ vec3 b=vec3(.28,.225,.185)*(uPal[8].rgb*.42+uPal[9].rgb*.30+uSunCol*.10)+vec3(.55,.36,.20)*(uGain*uHomes*.10); return mix(skyCol(vec3(d.x,abs(d.y),d.z)),b,1.-smoothstep(-.02,.62,d.y)); }
+// What far windows mirror: the sky over a row of fronts, without telling one front from the next. r: some of them, 0..1, find a gap and more sky.
+vec3 envFar(vec3 d,float r){ vec3 b=vec3(.28,.225,.185)*(uPal[8].rgb*.42+uPal[9].rgb*.30+uSunCol*.10)+vec3(.55,.36,.20)*(uGain*uHomes*.10); return mix(skyCol(vec3(d.x,abs(d.y),d.z)),b,1.-smoothstep(-.02,.62,d.y+.62*max(r-.35,0.))); }
 // An opening in a wall like inside(), with an arch over its top rise metres high.
 float opening(vec2 q,vec2 lo,vec2 up,float rise,vec2 f){ float k=inside(q,lo,up,f),y=q.y-up.y+rise; if(rise>0.&&y>0.) k*=clamp(.5+(1.-length(vec2(q.x/up.x,y/rise)))*min(rise,up.x)/max(f.x,f.y),0.,1.); return k; }
 // Shade below a ledge that sticks out of a wall: x0..x1 its ends, y its lower edge, O how far the shade reaches and how far it slants.
@@ -1091,18 +1091,20 @@ void main(){
       if(pane>.004){
         // Close by a window has depth, sashes and glass that is not quite flat; from two hundred metres on all of that is smaller than a pixel and only its mean is left
         float shg=sh,occ=.80,fr=.16,vis=.84,sash=0.; vec2 lean=vec2(0.); vec3 fc=st==4||st==5?vec3(.20):st==6?vec3(.075,.095,.09):st==2?vec3(.45,.46,.46):st==7?vec3(.07,.10,.08):mix(vec3(.10,.09,.08),vec3(.50,.47,.40),step(.45,h11(bh*17.))),am=ambient(N,vP.y);
+        float nr=1.-smoothstep(.11,.38,fw);      // the bars stay longer than the depth: without them a slanting row of windows is a row of grey patches
         if(near>0.){
           if(sh>0.&&sl.z<0.){ vec2 s3=g+sl.xy/max(-sl.z,.04)*w.w; shg*=mix(1.,inside(s3,lo,up,vec2(.03)),near); }
-          occ=mix(.80,(.40+.60*smoothstep(0.,1.,(up.y-g.y)/(w.w*2.2+.06)))*(.70+.30*smoothstep(0.,w.w+.03,min(g.x-lo.x,up.x-g.x))),near); lean=(nsl(g*vec2(.055,.04)+r,3.)-.5)*near*vec2(.03,.018);
+          occ=mix(.80,(.40+.60*smoothstep(0.,1.,(up.y-g.y)/(w.w*2.2+.06)))*(.70+.30*smoothstep(0.,w.w+.03,min(g.x-lo.x,up.x-g.x))),near); lean=(nsl(g*vec2(.055,.04)+r,3.)-.5)*near*vec2(.03,.018); }
+        if(nr>0.){
           float f=1.-opening(g,lo+.05,up-.05,rise,f2);
           if(st<=1||st==3||st==7){ float mid=(lo.y+up.y)*.5; sash=step(mid,g.y); vis=bar(g.y,mid-.06,.035,f2.y); f=max(f,bar(g.y,mid,.025,f2.y)); if(st==1) f=max(f,w.x>1.?bar(abs(g.x),w.x*.36,.055,f2.x):bar(g.x,0.,.018,f2.x)); }      // two sashes, the upper one in front throws its shade on the lower
           else if(st==2) f=max(f,max(bar(abs(g.x),w.x*.37,.03,f2.x),bar(g.y,1.45,.025,f2.y)*step(w.x*.37,abs(g.x))));
           else if(st==6){ vec2 mt=(g-lo)/vec2(w.x/3.,.46); f=max(f,max(pline(mt.x,.035,f2.x/.433),pline(mt.y,.035,f2.y/.46))); }
           else f=max(f,max(max(bar(g.x,0.,.03,f2.x),bar(abs(q.x),P.x*.5,.04,f2.x)),st==4?bar(g.y,2.35,.03,f2.y):0.));
-          fr=mix(fr,f,near); }
+          fr=mix(fr,f,nr); }
         vec3 sunl=uSunCol*(max(dot(N,uSun),0.)*shg); glass=windowCol(g,lo,up,r,d,am*(.36*occ)+sunl*.42,fw,lit,off?1.:0.,far); if(sash==0.&&near>0.&&(st<=1||st==3||st==7)) glass*=1.-.5*vis*near;
         vec2 tl=(fract(r*vec2(71.3,137.9)+sash*.37)-.5)*(.022+.016*step(3.,float(st)))*(1.-far)+lean; vec3 n2=normalize(N+R3*tl.x+vec3(0,1,0)*tl.y),R=reflect(-V,n2); float F=.05+.95*pow(1.-clamp(dot(N,V),0.,1.),5.); F=mix(F,1.,off?.20:.11);
-        vis=near>0.?mix(.84,inside(g+vec2(dot(R,R3),R.y)*(w.w/max(dot(R,N),.06)),lo,up,f2+.05),near):.84; float ne=1.-smoothstep(.05,.10,fw); vec3 ev=ne<1.?envFar(R):vec3(0.); if(ne>0.) ev=mix(ev,ENV(R,mix(.14,.40,smoothstep(.03,.25,fw))),ne);      // a reflection that ends on the reveal shows the wall and not the street
+        vis=near>0.?mix(.84,inside(g+vec2(dot(R,R3),R.y)*(w.w/max(dot(R,N),.06)),lo,up,f2+.05),near):.84; float ne=1.-smoothstep(.05,.10,fw); vec3 ev=ne<1.?envFar(R,mix(fract(r*61.7),.5,far)):vec3(0.); if(ne>0.) ev=mix(ev,ENV(R,mix(.14,.40,smoothstep(.03,.25,fw))),ne);      // a reflection that ends on the reveal shows the wall and not the street
         glass=mix(glass*mix(1.,.80,float(off)),mix(alb*.40*am,ev,vis),F); if(shg>0.) glass+=uSunCol*(pow(max(dot(R,uSun),0.),mix(900.,120.,far))*shg*mix(7.,1.2,far));
         glass=mix(glass,fc*(am*(.8*occ)+sunl),fr);
         if((st==0||st==2||st==7)&&fract(r*13.7)<.17&&near>0.&&w.x>.45&&kd!=2.){ float ac=inside(q,vec2(-.33,lo.y-.02),vec2(.33,lo.y+.40),f2)*near; vec3 k=vec3(.42,.41,.37)*(.75+.25*smoothstep(.2,.5,abs(fract(q.y/.05)-.5)))*(am+uSunCol*max(dot(N,uSun),0.)*sh); glass=mix(glass,k,ac); }      // a window air conditioner
