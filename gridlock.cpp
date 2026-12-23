@@ -1313,21 +1313,30 @@ out vec4 o; uniform sampler2DMS uDepth; uniform mat4 uP; void main(){ o=vec4(uP[
 // Reflections on wet streets and water: follows the mirrored ray through the picture itself, half size. What it cannot find there comes from the sky and the
 // stand-in canyon.
 static const char *FS_SSR = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex,uZ; uniform mat4 uVP; uniform vec3 uRight,uUp,uFwd;
+in vec2 q; out vec4 o; uniform sampler2D uTex,uZ; uniform mat4 uVP; uniform vec3 uRight,uUp,uFwd; uniform int uSteps; uniform float uGrow;
 vec3 at(vec2 u,float z){ return uCam+(uFwd+uRight*(u.x*2.-1.)+uUp*(u.y*2.-1.))*z; }
-void main(){ float m=textureLod(uTex,q,0.).a; if(m<.004){ o=vec4(0.); return; } float z=texelFetch(uZ,ivec2(gl_FragCoord.xy),0).r; vec3 p=at(q,z),V=normalize(uCam-p); float d=length(uCam-p); ivec2 t4=ivec2(gl_FragCoord.xy)&3; int b4=(t4.x^t4.y)&1,c4=t4.y&1,d4=((t4.x^t4.y)>>1)&1,e4=t4.y>>1; vec2 r=(vec2(b4*8+c4*4+d4*2+e4,e4*8+d4*4+c4*2+b4)+h21(gl_FragCoord.xy+7.))/16.;      // sixteen directions in every 4 x 4 pixels, which the pass that adds the reflections averages
+void main(){ float m=texelFetch(uTex,ivec2(gl_FragCoord.xy),0).a; if(m<.004){ o=vec4(0.); return; } float z=texelFetch(uZ,ivec2(gl_FragCoord.xy),0).r; vec3 p=at(q,z),V=normalize(uCam-p); float d=length(uCam-p); ivec2 t4=ivec2(gl_FragCoord.xy)&3; int b4=(t4.x^t4.y)&1,c4=t4.y&1,d4=((t4.x^t4.y)>>1)&1,e4=t4.y>>1; vec2 r=(vec2(b4*8+c4*4+d4*2+e4,e4*8+d4*4+c4*2+b4)+h21(gl_FragCoord.xy+7.))/16.;      // sixteen directions in every 4 x 4 pixels, which the pass that adds the reflections averages
   vec3 n; float rg;
   if(p.y<-1.2){ vec4 w=river(p.xz,.55+.25*uRain); n=normalize(vec3(-w.x,1.,-w.y)); rg=sqrt(w.z)*.8; }      // open water
   else { vec3 k=pools(p.xz); float g=nsl(p.xz*1.7,0.); vec2 b=(vec2(texture(uNoise,p.xz*2.3).b,texture(uNoise,p.zx*2.3+.4).b)-.5)*.16*(1.-k.y)/(1.+d*.05); if(uRain>.02) b+=dropRings(p.xz,.42,1.7)*.07*uRain*k.y/(1.+d*.12); n=normalize(vec3(b.x,1.,b.y)); rg=mix(mix(.20,.10+.05*g,min(k.x*1.6,1.)),.006,k.y); }
   vec3 f=normalize(vec3(-V.x,0.,-V.z)+1e-5); n=normalize(n+f*(r.x-.5)*rg*1.2+cross(f,vec3(0,1,0))*(r.y-.5)*rg*.22);                   // roughness smears along the line of sight, which is what draws lamps out into long streaks
-  vec3 R=reflect(-V,n); if(R.y<.01) R=normalize(vec3(R.x,.01,R.z)); vec3 c=p.y<-1.2?envOpen(R,.12):envAt(R,.12,p+vec3(0.,1.,0.)); float t=.12+z*.012,s0=0.,L=0.; bool hit=false,hid=false; float grow=1.24+.06*r.x;
-  for(int i=0;i<26;i++){ vec3 w=p+R*t; vec4 h=uVP*vec4(w,1.); if(h.w<.1) break; vec2 u=h.xy/h.w*.5+.5; if(min(u.x,u.y)<0.||max(u.x,u.y)>1.) break; float zz=textureLod(uZ,u,0.).r,dz=h.w-zz; if(dz>0.&&dz<.6+(t-s0)*1.5){ hit=true; L=t; break; } hid=hid||dz>0.; s0=t; t=t*grow+.10; if(t>900.) break; }
-  if(hit){ float a=s0,b=L; for(int i=0;i<5;i++){ float mt=(a+b)*.5; vec4 h=uVP*vec4(p+R*mt,1.); vec2 u=h.xy/h.w*.5+.5; if(h.w>textureLod(uZ,u,0.).r) b=mt; else a=mt; } vec4 h=uVP*vec4(p+R*b,1.); vec2 u=h.xy/h.w*.5+.5; vec2 e=smoothstep(vec2(0.),vec2(.06,.10),min(u,1.-u)); float sp=rg*b/(z+b*.6)*uRes.y*1.5; float ml=clamp(log2(max(sp,1.)),0.,5.); vec3 k=textureLod(uTex,u+(r.yx-.5)*exp2(ml)*.6/uRes,ml).rgb; float l=lum(k)*uExp; k*=min(1.+uNight*4.5*smoothstep(.06,.5,l),mix(6.,1.5,smoothstep(.01,.10,rg))/max(l,1e-3)); c=mix(c,k,e.x*e.y); }        // signs are far brighter than a picture can show: their reflections say so
+  vec3 R=reflect(-V,n); if(R.y<.01) R=normalize(vec3(R.x,.01,R.z)); vec3 c=p.y<-1.2?envOpen(R,.12):envAt(R,.12,p+vec3(0.,1.,0.)); float t=.12+z*.012,s0=0.,L=0.; bool hit=false,hid=false; float grow=uGrow+.06*r.x;
+  for(int i=0;i<uSteps;i++){ vec3 w=p+R*t; vec4 h=uVP*vec4(w,1.); if(h.w<.1) break; vec2 u=h.xy/h.w*.5+.5; if(min(u.x,u.y)<0.||max(u.x,u.y)>1.) break; float zz=textureLod(uZ,u,0.).r,dz=h.w-zz; if(dz>0.&&dz<.6+(t-s0)*1.5){ hit=true; L=t; break; } hid=hid||dz>0.; s0=t; t=t*grow+.10; if(t>900.) break; }
+  if(hit){ float a=s0,b=L; for(int i=0;i<5;i++){ float mt=(a+b)*.5; vec4 h=uVP*vec4(p+R*mt,1.); vec2 u=h.xy/h.w*.5+.5; if(h.w>textureLod(uZ,u,0.).r) b=mt; else a=mt; } vec4 h=uVP*vec4(p+R*b,1.); vec2 u=h.xy/h.w*.5+.5; vec2 e=smoothstep(vec2(0.),vec2(.06,.10),min(u,1.-u)); float sp=rg*b/(z+b*.6)*uRes.y*1.5; float ml=clamp(log2(max(sp,1.)),0.,5.); vec3 k=textureLod(uTex,u+(r.yx-.5)*exp2(ml)*.6/uRes,ml-1.).rgb; float l=lum(k)*uExp; k*=min(1.+uNight*4.5*smoothstep(.06,.5,l),mix(6.,1.5,smoothstep(.01,.10,rg))/max(l,1e-3)); c=mix(c,k,e.x*e.y); }        // signs are far brighter than a picture can show: their reflections say so
   else if(hid) c*=mix(.85,.40,uNight);           // lost behind something close: most likely a dark wall, not open sky
   o=vec4(c*m,m); }
 )GLSL";
+// The picture at half size, with smaller ones made from it: what reflections are read from. Alpha: strength of the mirror.
+static const char *FS_HALF = R"GLSL(
+in vec2 q; out vec4 o; uniform sampler2D uTex; void main(){ o=textureLod(uTex,q,0.); }
+)GLSL";
+// The sixteen directions of 4 x 4 pixels become one. Every pixel meets each direction exactly once, so no pattern is left; points beside the wet ground are
+// filled from it, so that the next pass may read between them.
+static const char *FS_SSRAVG = R"GLSL(
+in vec2 q; out vec4 o; uniform sampler2D uTex,uSsr,uZ; void main(){ o=vec4(0.); if(textureLod(uTex,q,2.).a<5e-4) return; ivec2 p=ivec2(gl_FragCoord.xy),M=textureSize(uSsr,0)-1; float z=texelFetch(uZ,p,0).r; vec4 s=vec4(0.); for(int y=-1;y<3;y++)for(int x=-1;x<3;x++){ ivec2 i=clamp(p+ivec2(x,y),ivec2(0),M); vec4 t=texelFetch(uSsr,i,0); s+=t*(step(.004,t.a)/((1.+abs(texelFetch(uZ,i,0).r-z)*.6)*(1.+lum(t.rgb)*uExp*.35))); } o=vec4(s.rgb/max(s.a,1e-4),1.); }
+)GLSL";
 static const char *FS_SSRMIX = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex,uSsr,uZ; void main(){ float m=textureLod(uTex,q,0.).a; if(m<.004) discard; vec2 e=1./vec2(textureSize(uSsr,0)); float z=texture(uZ,q).r; vec4 s=vec4(0.); float w=1e-4; for(int y=0;y<4;y++)for(int x=0;x<4;x++){ vec2 u=q+(vec2(x,y)-1.5)*1.25*e; vec4 t=texture(uSsr,u); float k=step(.004,t.a)/((1.+abs(texture(uZ,u).r-z)*.6)*(1.+lum(t.rgb)*uExp*.35)); s+=t*k; w+=k; } o=vec4(s.rgb/max(s.a,1e-4)*m,0.); }
+in vec2 q; out vec4 o; uniform sampler2D uSsr; void main(){ vec3 c=textureLod(uSsr,q-.5/vec2(textureSize(uSsr,0)),0.).rgb; if(c.r+c.g+c.b<=0.) discard; o=vec4(c,0.); }      // the mean lies half a point off; the strength is already in the picture and multiplies this
 )GLSL";
 // Light scattered by the air between the eye and what it sees, half size: halos around lamps and the beams of headlights. uL: place and beam (cosine of its
 // half angle, 0 all round), colour, direction of each of the strongest lights in view.
@@ -2219,7 +2228,7 @@ struct Renderer {
   static const int SM = 2048, CASC = 4, GRID = 96, LMAX = 480, DMAX = 80;
   static constexpr float CELL = 7;  // shadow map size and cascades, light grid cells and their size in metres, lights and bent vehicles per frame
   int tier = 1;                     // quality: 0 low, 1 medium, 2 high
-  Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, linz, ssr, ssrMix, air, haloP, resolve, meter, ao, blur, down, up, post, ui;
+  Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, linz, half, ssr, ssrAvg, ssrMix, air, haloP, resolve, meter, ao, blur, down, up, post, ui;
   GpuMesh dyn;
   std::vector<const GpuMesh *> statics, glassy;
   struct Fade {
@@ -2235,7 +2244,7 @@ struct Renderer {
   int W = 0, H = 0;
   GLuint msFb = 0, msCol = 0, msDep = 0;
   static const int BL = 5;
-  Target hdr, refl, zT, ssrT, aoT, aoB, airT, eyeT, bloom[BL];
+  Target hdr, refl, zT, halfT, ssrT, aoT, aoB, airT, eyeT, bloom[BL];
   vec3 lastEye{1e9f, 0, 0};
   float lastHour = -9, lastT = 0;
   GLuint partVao = 0, partVb = 0, uiVao = 0, uiVb = 0, haloVao = 0, haloVb = 0;
@@ -2310,6 +2319,8 @@ struct Renderer {
     rainP = makeProg("rain", VS_RAIN, FS_RAIN, "", true);
     linz = makeProg("depth resolve", VS_FULL, FS_LINZ);
     ssr = makeProg("reflections", VS_FULL, FS_SSR);
+    half = makeProg("half", VS_FULL, FS_HALF);
+    ssrAvg = makeProg("reflection mean", VS_FULL, FS_SSRAVG);
     ssrMix = makeProg("reflection mix", VS_FULL, FS_SSRMIX);
     air = makeProg("air light", VS_FULL, FS_AIR);
     haloP = makeProg("halos", VS_HALO, FS_HALO, "", true);
@@ -2754,11 +2765,12 @@ struct Renderer {
     glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_DEPTH_COMPONENT32F, w, h, GL_TRUE);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDep,
                            0);  // textures, so the passes that follow can read single samples
-    for (Target *t : {&hdr, &refl, &zT, &ssrT, &aoT, &aoB, &airT}) freeTarget(*t);
+    for (Target *t : {&hdr, &refl, &zT, &halfT, &ssrT, &aoT, &aoB, &airT}) freeTarget(*t);
     for (auto &b : bloom) freeTarget(b);
     int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
     hdr = makeTarget(w, h, GL_RGBA16F, false);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 5);
+    halfT = makeTarget(hw, hh, GL_RGBA16F, false);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 4);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glGenerateMipmap(GL_TEXTURE_2D);
     airT = makeTarget(std::max(1, w / 2), std::max(1, h / 2), GL_R11F_G11F_B10F, false);
@@ -3525,16 +3537,26 @@ struct Renderer {
     tex(TU_C, GL_TEXTURE_2D_MULTISAMPLE, msDep);
     tex(TU_A, GL_TEXTURE_2D, hdr.tex);
     if (raining || ((river || fr.envA.x > .05f) && !lite)) {  // wet streets, open water and, after dark, polished asphalt mirror what is on the screen
-      tex(TU_A, GL_TEXTURE_2D, hdr.tex);
+      full(halfT);
+      half.use();
+      tri();
+      tex(TU_A, GL_TEXTURE_2D, halfT.tex);
       glGenerateMipmap(GL_TEXTURE_2D);
       full(ssrT);
       common(ssr, v.eye, (float)ssrT.w, (float)ssrT.h);
       ssr.m("uVP", VP);
       rays(ssr);
+      const int steps = tier > 1 ? 28 : tier ? 22 : 14;
+      ssr.i("uSteps", steps);
+      ssr.f("uGrow", powf(1.24f, 26.f / steps));  // fewer steps are longer ones: the reach stays
       tri();
-      glBindFramebuffer(GL_FRAMEBUFFER, hdr.fb);
-      glViewport(0, 0, W, H);
+      full(airT);  // its light is in the picture by now
       tex(TU_D, GL_TEXTURE_2D, ssrT.tex);
+      ssrAvg.use();
+      tri();
+      full(hdr);
+      tex(TU_D, GL_TEXTURE_2D, airT.tex);
+      tex(TU_A, GL_TEXTURE_2D, hdr.tex);
       ssrMix.use();
       glEnable(GL_BLEND);
       glBlendFuncSeparate(GL_DST_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
