@@ -1279,7 +1279,8 @@ void main(){
     metal=par; float s=ns(uv*vec2(.7,3.)); rough=clamp(rough*(.75+.5*s),.05,1.); alb*=.82+.3*s; float rust=smoothstep(.60,.86,ns(uv*vec2(.37,.21)+vP.zx*.043)*.65+ns(uv*vec2(1.9,.55))*.45)*(1.-par); alb=mix(desat(alb,.82)*mix(.92,1.,par),vec3(.16,.075,.035),rust*.40); clear=(1.-par)*.35*(1.-rust);
   } else if(id==8||id==9){                         // planks / skate-lite plywood
     if(id==8&&par>.5){ float br=ns(uv*vec2(1.7,.30)); alb*=.45+1.0*br; rough=.95; if(hi) { bh=br*close; bk=.010; }; }      // bark: furrows running up the trunk
-    else { float w=id==8?.14:1.22; float k=floor(uv.y/w); float f=fract(uv.y/w); vec2 q=vec2(uv.x*.35+h11(k)*7.,uv.y*(id==8?3.5:1.2)); float gr=ns(q)*.7+ns(q*vec2(3.,4.))*.3;
+    else { if(id==8&&abs(par-.2)<.04){ uv=uv.yx; f2=f2.yx; }      // staves of a barrel stand upright
+    float w=id==8?.14:1.22; float k=floor(uv.y/w); float f=fract(uv.y/w); vec2 q=vec2(uv.x*.35+h11(k)*7.,uv.y*(id==8?3.5:1.2)); float gr=ns(q)*.7+ns(q*vec2(3.,4.))*.3;
     alb=desat(alb,.86)*(.62+.55*gr)*(id==8?.82+.3*h11(k+2.):1.); float j=pline(uv.y/w,.004/w,f2.y/w); alb*=1.-.65*j; rough=id==8?.75:.55; if(hi) { bh=gr*close-j; bk=.0016; };
     if(id==9){ float sc=smoothstep(.56,.72,texture(uNoise,uv*vec2(.12,1.9)).r); alb=mix(alb,alb*.58,sc*.5); alb*=1.-.35*smoothstep(.55,.8,ns(uv*.17+.2)); } }
   } else if(id==11){ float w=ns(uv*2.3); alb=desat(alb,.94)*(.88+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
@@ -1295,6 +1296,10 @@ void main(){
       vec3 mark=mix(vec3(.115,.11,.105),vec3(.05,.047,.044),smoothstep(.03,.30,lum(alb))); alb=mix(alb*mix(1.,.80,smoothstep(.05,.7,dm)),mark,rub*.62); alb=mix(alb,vec3(.20,.195,.19),crack*.75); metal=max(metal,crack*.55); clear*=1.-.80*max(rub,crack); rough=mix(rough,mix(.66,.42,crack),max(rub,crack)); }
   } else if(id==18){ wrap=.25; rough=.6; alb=desat(alb,1.12)*.86;            // skin
   } else if(id==20){ float g=texture(uNoise,uv*.9).b,l=ns(uv*.07); alb*=(.6+.6*l)*(.8+.4*g); rough=.95;
+    if(par>.5){                                    // a flat roof: strips of felt tarred over each other, mended here and there, pale dried ponds with a dark rim, soot
+      float q=ns(uv*.23+.4),k=floor(uv.y/.95),wv=(q-.5)*.05,far=smoothstep(.3,1.2,f2.y); vec2 b=vec2(uv.x/7.3+h11(k)*5.,(uv.y+wv)/.95),pc=floor(uv/vec2(3.7,2.9)),pf=abs(fract(uv/vec2(3.7,2.9))-.5); alb*=mix(.84+.32*h21(vec2(floor(b.x),floor(b.y))),1.,far);
+      alb*=1.-.40*max(pline(b.y,.022,f2.y/.95),pline(b.x,.003,f2.x/7.3)); float hp=h21(pc),pt=step(.84,hp)*step(max(pf.x-.16-.2*fract(hp*91.),pf.y-.12-.25*fract(hp*57.)),0.); alb=mix(alb,vec3(.026,.026,.028)*(.8+.4*g),pt*.75*(1.-far));
+      float pd=ns(uv*.041+.7)*.7+q*.3; alb=mix(alb,vec3(.20,.19,.17)*(.75+.5*l),smoothstep(.62,.78,pd)*.30); alb*=1.-.22*smoothstep(.05,.0,abs(pd-.62)); }
   } else if(id==21){ float f=fract(uv.y/.09),k=smoothstep(.045,.012,f2.y); f=sqrt(max(4.*f*(1.-f),0.)); alb*=mix(.92,.52+.48*f,k); if(hi) { bh=f*k; bk=.004; }; metal=.35; rough=.5;
   } else if(id==23){ rough=.9; alb*=.8+.4*texture(uNoise,uv*2.).b;
   } else if(id==24){ float g=texture(uNoise,uv*9.).b; alb*=.6+.9*g; rough=.95; }
@@ -9017,6 +9022,11 @@ struct Kit {
     m.cyl(c - vec3{0, r * .9f, 0} + d * .06f, c + d * .34f, .009f, .009f, 4, false);
     m.box(c + d * .34f, {.03f, .03f, .035f});
   }
+  // The boards of a tank: new cedar, weathered brown, silver grey, tarred, or painted. The same from near and far.
+  static unsigned tankWood(vec3 p) {
+    static const unsigned c[] = {0x6e5038, 0x5c4a3c, 0x77706a, 0x4a3e36, 0x665a50, 0x8a8a84};
+    return c[(uint32_t)((int)floorf(p.x) * 73 ^ (int)floorf(p.z) * 151) % 6];
+  }
   void waterTower(vec3 p, float s) {
     MB m = mb();
     m.X = mAt(p);
@@ -9029,7 +9039,7 @@ struct Kit {
       m.cyl({cosf(b) * 1.45f * s, .6f * s, sinf(b) * 1.45f * s}, {cosf(a) * 1.33f * s, 3.f * s, sinf(a) * 1.33f * s}, .04f, .04f, 5, false);
     }
     m.box({0, 3.45f * s, 0}, {1.6f * s, .08f, 1.6f * s});
-    m.st = S(0x6a4a34, M_WOOD, .9f);
+    m.st = S(tankWood(p), M_WOOD, .9f, 0, .2f);
     m.cyl({0, 3.5f * s, 0}, {0, 6.6f * s, 0}, 1.65f * s, 1.55f * s, 22);
     m.st = S(0x2a2624, M_METAL, .8f);
     for (int i = 0; i < 6; i++) {
@@ -10937,19 +10947,26 @@ struct Kit {
     mat4 X = m.X;
     m.X = X * mAt(c, yaw);
     if (walk) {
-      m.st = S(0xd8a010, M_PLAIN, .5f);
-      m.box({-.06f, 0, 0}, {.09f, .17f, .17f});
+      m.st = S(0xb8881c, M_METAL, .62f);
+      m.roundBox({-.06f, 0, 0}, {.09f, .17f, .17f}, .025f);
+      m.st = S(0x9a7018, M_METAL, .7f);
+      m.box({-.157f, 0, 0}, {.008f, .125f, .125f}, 2);
       m.st = S(0x101214, M_PLAIN, .4f);
       m.box({.032f, 0, 0}, {.004f, .145f, .145f}, 1);
       m.X = X;
       return;
     }
-    m.st = S(0xd8a010, M_PLAIN, .5f);
-    m.box({-.09f, 0, 0}, {.10f, .47f, .17f});
+    // three cast boxes bolted on top of each other, each with its own lid behind, faded and sooty
     for (int i = -1; i <= 1; i++) {
+      m.st = S(0xb8881c, M_METAL, .62f);
+      m.roundBox({-.09f, i * .3f, 0}, {.10f, .145f, .165f}, .028f);
+      m.st = S(0x9a7018, M_METAL, .7f);
+      m.box({-.197f, i * .3f, 0}, {.008f, .105f, .125f}, 2);
+      m.st = S(0x2a2a28, M_METAL, .7f);
+      m.box({-.2f, i * .3f + .06f, .135f}, {.012f, .022f, .012f});
       m.st = S(0x141618, M_PLAIN, .4f);
       m.cyl({.01f, i * .3f, 0}, {.02f, i * .3f, 0}, .12f, .12f, 12);
-      m.st = S(0xb88808, M_PLAIN, .5f);
+      m.st = S(0x8a6a1c, M_METAL, .7f);
       for (int k = 0; k < 6; k++) {
         float a = PI * k / 6 - .1f, e = PI * (k + 1) / 6 + .1f;
         vec3 p{.01f, i * .3f + sinf(a) * .13f, cosf(a) * .13f}, q{.01f, i * .3f + sinf(e) * .13f, cosf(e) * .13f};
@@ -12558,7 +12575,7 @@ struct Kit {
         m.quad({x * s - .13f, 0, z * s - x * .1f}, {x * s + .13f, 0, z * s + x * .1f}, {x * s + .1f, 3.5f * s, z * s + x * .1f},
                {x * s - .1f, 3.5f * s, z * s - x * .1f});
     m.quad({-1.3f * s, 3.2f * s, 1.3f * s}, {1.3f * s, 3.2f * s, 1.3f * s}, {1.3f * s, 3.2f * s, -1.3f * s}, {-1.3f * s, 3.2f * s, -1.3f * s});
-    m.st = S(0x6a4a34, M_WOOD, .9f);
+    m.st = S(tankWood(p), M_WOOD, .9f, 0, .2f);
     m.cyl({0, 3.5f * s, 0}, {0, 6.6f * s, 0}, 1.65f * s, 1.55f * s, 6, false);
     m.st = S(0x3c3834, M_ROOF);
     m.cyl({0, 6.6f * s, 0}, {0, 7.9f * s, 0}, 1.75f * s, .05f, 6, false);
@@ -12569,7 +12586,7 @@ struct Kit {
     static const unsigned tar[] = {0x3c3a38, 0x4a4744, 0x5e5850, 0x8a8a86, 0x55504a};
     unsigned rc = tar[(l.seed + (int)t.y0) % 5];
     float y = CURB + t.y1, ph = l.use == US_GARAGE ? 1.1f : l.H < 9 ? .6f : .85f;
-    padPoly(t.p, y, S(rc, M_ROOF, .9f), Finish(), 0);
+    padPoly(t.p, y, S(rc, M_ROOF, .9f, 0, 1), Finish(), 0);
     size_t n = t.p.size();
     bool corn = l.use == US_TENEMENT || l.use == US_BROWNSTONE;
     for (size_t i = 0; i < n; i++) {  // parapet; tenements carry a pressed-metal cornice on the street side
@@ -12642,9 +12659,9 @@ struct Kit {
         solidBox({bp.x - bx, y, bp.y - bz}, {bp.x + bx, y + bh, bp.y + bz}, SF_BRICK);
       }
     }
-    bool tank = l.mat != M_CURTAIN && l.use != US_GARAGE && l.use != US_SHED && l.floors >= 4 && r.chance(l.floors > 7 ? .8f : .42f);
+    bool tank = l.mat != M_CURTAIN && l.use != US_GARAGE && l.use != US_SHED && l.floors >= 4 && r.chance(l.floors > 7 ? .46f : .24f);
     if (tank) {
-      float s = l.floors > 12 ? 1.25f : 1.f;
+      const float s = (l.floors > 12 ? 1.2f : 1.f) * lerp(.82f, 1.08f, (l.seed * 37 & 15) / 15.f);
       vec3 p = high ? vec3{bp.x + bx * .3f, y + bh, bp.y} : vec3{lerp(lo.x, hi.x, r.chance(.5f) ? .27f : .73f), y, lerp(lo.y, hi.y, r.r(.3f, .7f))};
       if (on({p.x, p.z}, 1.7f)) {
         if (farView)
