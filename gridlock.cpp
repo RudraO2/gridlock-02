@@ -11857,6 +11857,68 @@ struct Kit {
     }
   }
 
+  // What stands out of a wall that windows() has drawn: belts round the house, piers from top to bottom, sills on the lower floors. It has to lie exactly where
+  // the shader draws the same things (see M_FACADE there: WR, the widths and places of the openings, trim), which goes on showing them from afar.
+  static float hash11(float p) {
+    auto fr = [](float v) { return v - floorf(v); };
+    p = fr(p * .1031f);
+    p *= p + 33.33f;
+    p *= p + p;
+    return fr(p);
+  }
+  static void relief(MB &m, const Lot &l, float W, float y0, float y1, bool street) {
+    if (l.mat != M_FACADE || fabsf(l.F - 3.4f) > .02f || W < 3 || l.use == US_GARAGE) return;
+    const int nb = baysOf(l, W), cb = compose(l), st = l.style & 7, sb = cb & 3, cr = cb >> 3 & 3, kd = cb >> 6, floors = clampi((int)floorf((y1 - l.G + .4f) / 3.4f), 1, 99),
+              cf = cr > 2 ? 2 : std::min(cr, 1);
+    const float pitch = W / nb, bh = hash11(floorf((l.seed * 128.f + .5f) / 128) * 1.7f + 3);
+    const bool old = st < 2 || st > 5, iron = st == 6 && kd == 2;
+    if (iron) return;
+    auto srgb = [](vec3 c) { return vec3{powf(sat(c.x), .4545f), powf(sat(c.y), .4545f), powf(sat(c.z), .4545f)}; };
+    vec3 trim = hash11(bh * 7) >= .6f ? vec3{.32f, .20f, .15f} : vec3{.50f, .46f, .38f};
+    if (st == 6) trim = lerp(trim, vec3{.34f, .32f, .29f}, .7f);
+    const Finish tr = st == 1 ? S(rgb(l.wall) * 1.06f, M_STONE, .87f, 0, 1) : S(srgb(trim * 1.18f), M_STONE, .87f, 0, 1);
+    auto at = [&](int fl) { return l.G + 3.4f * fl; };
+    m.st = tr;
+    auto belt = [&](float y) {
+      if (y < y0 + .5f || y > y1 - .6f) return;
+      m.bbox({-.02f, y - .10f, 0}, {W + .02f, y + .20f, .10f}, 16);
+      m.bbox({-.06f, y + .20f, 0}, {W + .06f, y + .28f, .20f}, 16);
+    };
+    if (sb) belt(at(sb));
+    if (cf) belt(at(floors - cf));
+    const float p0 = std::max(y0, at(sb)), p1 = cf ? at(floors - cf) - .10f : y1;
+    if (p1 - p0 > 3 && (st == 3 || (st == 1 && kd == 3))) {  // piers between the bays, all the way up
+      const float hw = st == 3 ? .48f : .30f, d = st == 3 ? .24f : .13f;
+      m.st = S(l.wall, M_STONE, .88f, 0, 1);
+      for (int i = 0; i <= nb; i++) m.bbox({std::max(i * pitch - hw, 0.f), p0, 0}, {std::min(i * pitch + hw, W), p1, d}, 16 | 4 | (cf ? 8 : 0));
+    }
+    if (!old || !street) return;
+    static const float WR[8][3] = {{.62f, .90f, 2.75f}, {.74f, .85f, 2.85f}, {1.34f, .95f, 2.45f}, {.72f, .72f, 2.92f}, {1.34f, .62f, 3.04f}, {1.46f, .98f, 3.18f}, {1.30f, .72f, 3.02f}, {.70f, .90f, 2.80f}};
+    m.st = tr;
+    for (int f = 0; f < std::min(floors, 6); f++) {
+      if (at(f) < y0 - .1f || at(f) + 3.4f > y1 + .5f) continue;
+      const bool top = floors - 1 - f < cf;
+      for (int i = 0; i < nb; i++) {
+        const int sy = std::min(i, nb - 1 - i);
+        float w = WR[st][0], lo = WR[st][1], hi = WR[st][2], off = 0;
+        if (st != 6 && pitch < 2.65f && st != 1)
+          w = .56f, lo = .85f, hi = 2.70f;
+        else
+          w *= std::min(pitch / 3.2f, 1.2f);
+        if ((cb & 32) && nb > 2 && sy % 3 == 1)
+          w *= .56f, lo += .42f;
+        else if (st == 1 && kd == 2 && sy % 2 == 0)
+          w = std::min(1.16f, pitch * .5f - .3f);
+        else if (st == 1 && kd == 1 && sy * 2 + 1 != nb)
+          off = ((sy % 2 == 0) == (i * 2 < nb - 1) ? 1 : -1) * std::max(pitch * .5f - w - .20f, 0.f) * .75f;
+        if (f < sb) w *= 1.06f;
+        const float x = (i + .5f) * pitch + off, y = at(f) + lo;
+        m.bbox({x - w - .10f, y - .14f, 0}, {x + w + .10f, y, .11f}, 16);
+        if (!top && f >= sb && kd == 2 && (st == 0 || st == 7)) m.bbox({x - w - .24f, at(f) + hi + .22f, 0}, {x + w + .24f, at(f) + hi + .34f, .17f}, 16);
+      }
+    }
+  }
+
   // ---- ground floor modules, each x0..x0+w wide and G high ----
   void shopLite(MB &m, float x0, float w, float G, int k, unsigned trim, int seed) {
     const Fascia &s = fascias()[k];
@@ -12789,6 +12851,7 @@ struct Kit {
             y0 += l.F;
           }
           if (y0 < t.y1 - .1f) windows(m, l, w, y0, t.y1);
+          if (!farView) relief(m, l, w, y0, t.y1, true);
           if (l.use == US_TENEMENT && l.floors >= 3 && w > 5 && (l.seed % 5)) {
             float ew = std::min(w * .55f, 4.2f);
             escapeLite(m, (w - ew) * .5f, ew, l.G, l.floors, l.F, l.seed);
@@ -12805,6 +12868,7 @@ struct Kit {
           continue;
         }
         windows(m, l, w, t.y0, t.y1);
+        if (!farView && f != FC_PARTY) relief(m, l, w, t.y0, t.y1, false);
         if (!farView && f == FC_REAR && small && ground0) {
           if (l.seed & 1) escapeLite(m, w * .25f, std::min(3.f, w * .5f), l.G, l.floors, l.F, l.seed + 9);
           downpipe(m, .3f, 0, t.y1);
