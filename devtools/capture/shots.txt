@@ -1,0 +1,41 @@
+# The places every change is judged by. One line each, a line that starts with a space goes on with the one before. README.txt explains the words.
+# name     x     y     z    yaw pitch fov hour rain     yaw 0 looks east, 90 downtown, 180 west, -90 uptown; ~1.7 counts from the ground
+
+# by day
+skate     -66  ~1.7   1     0    1   60  17   0         # the block of the title, 47th Street
+turtle    1723 ~1.7   16    0    3   62  15   0         # brownstones, Turtle Bay
+lofts     -190 ~1.7  840    0    6   64  14   0         # Garment district
+parkave   1144 ~2.2  250  -90    9   62  13   0         # slabs of Park Avenue
+cpark      505 ~1.7 -1040 -70    2   62  16   0         # Central Park
+jersey   -1300 ~2.0   40    0   -1   60  18   0         # the skyline from New Jersey
+roof       616  60   560  -78  -11   62  16   0         # over the roofs of Midtown
+
+# evening
+river     eye=-812,21,420 at=-330,74,90 fov=52.7 hour=18.75      # the title: the Hudson and the waterfront
+midtown    611 ~2.0  330  -90    5   62  19.6 0         # Sixth Avenue at dusk
+bridge    eye=-452,60,-694 at=-900,58,-775 fov=54.4 hour=18.95
+
+# night
+times      497 ~2.0  352  -96   10   66  21.5 0         # Times Square
+sidenight -190 ~1.7    1    0    2   62  22.5 0         # an ordinary cross street
+skynight  1120  34   384  170   -4   56  22   0
+
+# rain
+rainday    -66 ~1.7    1    0    1   60  15   1
+rainnight  611 ~2.0  330  -90    5   62  22   1
+raintimes  497 ~2.0  352  -96   10   66  21.5 1
+
+# as it is played
+drive     car=cab,792,700,-90 speed=13 run=1.5 hour=16
+drivenight car=sedan,616,640,-90 speed=13 run=1.5 hour=21.5
+walk      foot=265,300,-90 run=1.5 hour=17
+board     board=-60,0,0 speed=5 run=1 hour=17
+
+# close by
+person     500 ~1.7  250  -90    0   40  16   0   near=person live=8
+personnight 500 ~1.7 250  -90    0   40  21.5 0   near=person live=8
+car        792 ~1.7  500  -90    0   44  16   0   near=car live=8
+carnight   792 ~1.7  500  -90    0   44  21.5 0   near=car live=8
+
+# moving: what stutters
+fly        792  3.5  900  -90    0   60  16   0   to=792,3.5,740 secs=8
