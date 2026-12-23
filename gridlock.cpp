@@ -392,8 +392,12 @@ struct Input {
   bool any = false;
   float mx = 0, my = 0;
   int wheel = 0;
+  float sx = 0, sy = 0;  // a stick: to the right and ahead, -1..1; 0 when nobody touches it
+  float side() const { return sx != 0 ? sx : (down[K_RIGHT] ? 1.f : 0) - (down[K_LEFT] ? 1.f : 0); }
+  float ahead() const { return sy != 0 || sx != 0 ? sy : (down[K_UP] ? 1.f : 0) - (down[K_DOWN] ? 1.f : 0); }
 };  // mx, my: mouse travel since the last tick, points. wheel: notches of the mouse wheel, up is positive
 
+static bool gTouch = false;  // somebody plays with his fingers: there are buttons on the picture and no keys in the hints
 static float gTime = 0;  // world time in seconds; drives water, signs and signals (rewinds during replay)
 
 // ============================================================================
@@ -47506,7 +47510,7 @@ static VehCtl bikeCtl(const Input &in, const Vehicle &c) {
     else
       k.thr = -.6f;
   }
-  k.steer = (in.down[K_RIGHT] ? 1.f : 0) - (in.down[K_LEFT] ? 1.f : 0);
+  k.steer = in.side();
   k.horn = in.down[K_HORN];
   k.lean = in.down[K_MANUAL] || in.down[K_X] ? 1.f : 0;
   if (c.s().cls == VC_BICYCLE)
@@ -56874,7 +56878,7 @@ struct Skater {
   }
   void step(const Input &in) {
     tick++;
-    float want = (in.down[K_RIGHT] ? 1.f : 0) - (in.down[K_LEFT] ? 1.f : 0);
+    float want = in.side();
     steer = damp(steer, want, 13, DT);
     landT += DT;
     bannerT += DT;
@@ -57732,7 +57736,7 @@ struct Player {
     acc = damp(acc, clampf((s1 - s0) / dt / 22, -1, 1) * (strafe ? 0 : 1), 9, dt);
   }
   vec3 wish(const Input &in) const {
-    vec3 c = norm(flat(hero.look)), w = c * axis(in, K_UP, K_DOWN) + vec3{-c.z, 0, c.x} * axis(in, K_RIGHT, K_LEFT);
+    vec3 c = norm(flat(hero.look)), w = c * in.ahead() + vec3{-c.z, 0, c.x} * in.side();
     float l = len(w);
     return l > 1 ? w / l : w;
   }
@@ -59372,7 +59376,7 @@ struct Player {
       }
     } else
       k.hand = true;
-    k.steer = axis(in, K_RIGHT, K_LEFT);
+    k.steer = in.side();
     k.hand |= in.down[K_OLLIE];
     k.jump = in.down[K_OLLIE];
     k.horn = in.down[K_HORN] && c.kind != VK_POLICE;
@@ -64667,6 +64671,15 @@ struct ModeCam {
       const vec2 k = player.recoil(dt);
       pitch = clampf(pitch - k.x, -1.15f, 1.25f);
       yaw = wrapPi(yaw + k.y);
+    }
+    if (gTouch && player.aiming && player.lockNpc < 0 && !ended && dt > 0) {
+      int n = -1, c = -1;
+      if (player.pick(player.camEye, player.camDir, 55, .985f, n, c) && n >= 0) {
+        const vec3 e = norm(player.chestOf(n) - player.camEye);
+        const float k = 1 - expf(-(player.over == n ? 4.5f : 2.6f) * dt);
+        yaw = wrapPi(yaw + wrapPi(atan2f(e.z, e.x) - atan2f(player.camDir.z, player.camDir.x)) * k);
+        pitch = clampf(pitch + (asinf(clampf(player.camDir.y, -1, 1)) - asinf(clampf(e.y, -1, 1))) * k, -1.15f, 1.25f);
+      }
     }
     over = ended ? over + dt : 0;
     const float sp = len(flat(s.vel)), big = vs ? VEH[vs->kind].half.x : 0, tall = vs ? VEH[vs->kind].half.y : 0;
@@ -71998,6 +72011,12 @@ struct InkFx {
   float drop = 0, slant = 0, track = 0, wear = 0, soft = 0;
   vec4 low{0, 0, 0, -1};
 };  // outline and its colour, drop shadow, slant, extra spacing (ems), chipped paint, blur, colour at the foot of the letters
+// On a touch screen the caps drawn into hints are buttons: where they were in the last picture.
+struct Cap {
+  float x, y, w, h;
+  std::string k;
+};
+static std::vector<Cap> gCaps;
 struct Ink {
   struct V {
     float x, y, u, v, k[4], m[2];
@@ -72018,6 +72037,19 @@ struct Ink {
   struct Tf {
     float c = 1, s = 0, x = 0, y = 0, k = 1;
   } tf;  // turn, scale and shift applied to what is drawn
+  struct Shift {  // while it lives, whatever belongs at (cx, cy) is drawn at (x, y), k times as large
+    Ink &i;
+    Tf old;
+    Shift(Ink &q, float cx, float cy, float x, float y, float k = 1) : i(q), old(q.tf) {
+      Tf n = old;
+      n.k *= k, n.c *= k, n.s *= k;
+      const float ox = x - k * cx, oy = y - k * cy;
+      n.x = old.c * ox - old.s * oy + old.x;
+      n.y = old.s * ox + old.c * oy + old.y;
+      i.tf = n;
+    }
+    ~Shift() { i.tf = old; }
+  };
   struct Turn {
     Ink &i;
     Tf old;
@@ -72823,6 +72855,11 @@ struct Ink {
   // ---- small parts used everywhere ----
   char label[27] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   std::string mark(std::string k) const {
+    if (gTouch) {  // nobody has a keyboard: what a tap on it does
+      static const std::pair<const char *, const char *> t[] = {{"F", "GO"}, {"E", "TAP"}, {"Z", "TAPE"}, {"SPACE", "OK"}, {"ESC", "BACK"}, {"W", "UP"}, {"S", "DOWN"}, {"T", "AGAIN"}, {"M", "MAP"}, {"R", "LOAD"}, {"G", "BOARD"}, {"Q", "LOCK"}};
+      for (auto &q : t)
+        if (k == q.first) return q.second;
+    }
     if (k.size() == 1 || k == "WASD")
       for (char &c : k)
         if (c >= 'A' && c <= 'Z') c = label[c - 'A'];
@@ -72831,6 +72868,7 @@ struct Ink {
   float keyW(const std::string &k, float s) const { return std::max(s * 1.72f, width(FN_CAPS, s, mark(k)) + s * .95f); }
   float key(float x, float y, const std::string &k, float s = 13, unsigned face = PAPER) {
     float w = keyW(k, s), h = s * 1.62f;
+    if (gTouch && dim > .3f && gCaps.size() < 64) gCaps.push_back({tf.c * x - tf.s * y + tf.x, tf.s * x + tf.c * (y - h * .5f) + tf.y, w * tf.k, h * tf.k, k});
     box(x, y - h * .5f + s * .16f, w, h, s * .34f, C(0x6e6757));
     box(x, y - h * .5f, w, h, s * .34f, C(face), {0, 0, 0, -1}, s * .07f, C(0xffffff));
     text(FN_CAPS, s, x + w * .5f, y, C(0x15131a), mark(k), 0);
@@ -73315,7 +73353,13 @@ struct Hud {
     }
   }
   // ---- Sal's counter ----
+  struct Row {
+    float x, y, w, h;
+    int id;
+  };
+  std::vector<Row> rows;  // the lines of the counter, for a finger
   void counter() {
+    rows.clear();
     if (places.shopA < .02f) return;
     Ink::Dim d(ink, places.shopA);
     const int N = Places::WARE_N, sel = places.sel, at = Places::ware(sel);
@@ -73328,6 +73372,7 @@ struct Hud {
     for (int i = 0; i < N; i++) {
       const int a = Places::ware(i);
       const float yy = y + 84 + i * 27.f;
+      rows.push_back({lx - 8, yy - 13, 326, 27, i});
       const bool on = i == sel, full = Places::enough(a), can = hero.cash >= Places::cost(a);
       if (on) ink.box(lx - 8, yy - 13, 326, 26, 6, C(Ink::CAB));
       const vec4 c = on ? C(Ink::NIGHT) : C(Ink::PAPER, full ? .42f : 1);
@@ -73569,6 +73614,7 @@ struct Hud {
     const float r = 84, cx = ink.W - 28 - r, cy = ink.H - 28 - r + 50 * (1 - dialA), mph = len(c->v) * 2.237f;
     bool pedal = q.cls == VC_BICYCLE;
     Ink::Dim dim(ink, dialA);
+    Ink::Shift low(ink, cx, cy, gTouch ? ink.W * .5f : cx, gTouch ? ink.H - 76 : cy, gTouch ? .72f : 1);
     int top = pedal ? 40 : (int)ceilf(q.vmax * 2.237f * 1.08f / 20) * 20, step = top > 160 ? 40 : top > 60 ? 20 : 10;
     const float a0 = PI * .76f, sp = PI * 1.48f;
     needle = damp(needle, mph, 14, dt);
@@ -73687,7 +73733,7 @@ struct Hud {
     }
     distT += dt;
     streetT += dt;
-    float y = ink.H - 28 - 168 - 26;
+    float y = gTouch ? 226 : ink.H - 28 - 168 - 26;
     float a = sat(distT * 3) * sat((5.2f - distT) * 1.5f), b = sat(streetT * 4) * sat((4 - streetT) * 1.8f);
     if (b > .01f && !street.empty()) {
       Ink::Dim d(ink, b);
@@ -74377,6 +74423,7 @@ struct Hud {
     }
     // left column. Advice waits while a big title needs the room
     {
+      Ink::Shift beside(ink, 0, 0, gTouch ? 164.f : 0.f, 0);  // the small map is up there then, and the thumb below
       float y = score(k, s, dt, 24);
       Ink::Dim calm(ink, 1 - helpA);
       y = task(y, dt);
@@ -74417,8 +74464,8 @@ struct Hud {
       notes(k, y + 2);
     }
     // from the foot of the screen upwards
-    float yb = H - 14;
-    bool strips = (playT < 240 || modeT < 20 || stillT > 6) && !over;
+    float yb = H - 14 - (gTouch ? 126 * dialA : 0);  // there the dial is in the middle
+    bool strips = (playT < 240 || modeT < 20 || stillT > 6) && !over && !gTouch;
     stripA = damp(stripA, strips ? 1.f : 0.f, 6, dt);
     const float side = 28 + 168 + 14, dialSide = dialA > .5f ? side + (s.mode == PM_CAR ? 58 : 0) : 28;
     float x0 = side, x1 = ink.W - dialSide;
@@ -75928,6 +75975,7 @@ struct Tally {  // since the game was started
   }
 };
 
+static void touchDraw(const Snap &s);  // the buttons for fingers, see android/touch.inc
 struct Front {
   enum Page { HOME, KEYS, OPTIONS, STATS, CHART } page = HOME;
   int sel = 0, opt = 0, tab = GU_FOOT;
@@ -76563,15 +76611,19 @@ struct Front {
 
   // ---- everything flat, once per frame ----
   void paint(bool play, bool tape, const Snap &s, const View &v, float dt, GLuint fb, int pw, int ph) {
+    gCaps.clear();
     ink.begin(fb, pw, ph);
     if (play) {
       ui.begin(pw, ph);
       player.sight(v);
       ui.flush(fb, pw, ph);
       hud.live(sk8, s, v, dt);
-      hud.take(20, ink.H - 206, 184, 206);
+      if (!gTouch) hud.take(20, ink.H - 206, 184, 206);
       Ink::Dim d(ink, (hero.dead || hero.busted ? sat(1 - hero.deadT * 2.5f) : 1.f) * (1 - hud.sceneA));
-      chart.radar(s, v, dt, 28 + 84, ink.H - 28 - 84, 84, ink.dim);
+      if (gTouch)
+        chart.radar(s, v, dt, 98, 98, 70, ink.dim);
+      else
+        chart.radar(s, v, dt, 28 + 84, ink.H - 28 - 84, 84, ink.dim);
     }
     if (play && places.dark() > 0) ink.box(0, 0, ink.W, ink.H, 0, Ink::C(0x000000, places.dark()));
     if (play && missions.roll > 5 && !missions.talking()) credits(missions.roll - 5);
@@ -76581,10 +76633,17 @@ struct Front {
     }
     if (tape) hud.tape(replay, dt);
     if (!play && !tape) draw(s, dt);
+    if (play && gTouch) touchDraw(s);
     ink.flush();
   }
 };
 static Front front;
+#if defined(__ANDROID__) || defined(GRIDLOCK_LAB)
+#include "android/touch.inc"
+static void touchDraw(const Snap &s) { touch.draw(s); }
+#else
+static void touchDraw(const Snap &) {}
+#endif
 // ---- between the running game and the file ------------------------------------
 // take() reads everything SaveData knows out of the modules, apply() puts it back: he stands outside home, healthy and unknown to the police, and the phone is
 // about to ring. What a job was in the middle of is not kept.
@@ -77125,6 +77184,9 @@ struct Game {
   View advance(float dt, bool fixed = false) {
     View v;
     bool was = mode == REPLAY;
+#if defined(__ANDROID__) || defined(GRIDLOCK_LAB)
+    touch.frame(in, dt, mode, shown);
+#endif
     menu(dt);
     if (mode == REPLAY) {
       float sdt = 0;

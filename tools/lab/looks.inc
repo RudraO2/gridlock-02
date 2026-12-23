@@ -321,3 +321,92 @@ static void gasOnly() {
   seen = keep;
 }
 }  // namespace lab
+namespace lab {
+// A phone in his hands: every situation with its buttons, played with simulated fingers. LAB_SIZE=1600x720 or so.
+static void fingers() {
+  auto X = [] { return ink.W; };
+  auto wait = [&](float s, const char *n = nullptr) {
+    play(s);
+    if (n) shot(n, 2);
+  };
+  gTouch = touch.on = true;
+  touch.used = 0;
+  quiet();
+  alone = true;
+  player.toFoot({796, W.ground(796, 640, 5).y, 640}, -PI / 2);
+  player.board = true;
+  mcam.init = false;
+  wait(.5f);
+  shot("touch_foot", 2);
+  const vec3 p0 = hero.p;
+  touch.down(1, 230, 520, 1);  // walks ahead, then runs
+  touch.move(1, 232, 470, 1);
+  wait(1);
+  const float v1 = len(hero.v);
+  touch.move(1, 236, 380, 1);
+  wait(1.2f, "touch_run");
+  printf("stick: %.1f m/s at two thirds, %.1f m/s pushed all the way, %.1f m from where he was\n", v1, len(hero.v), len(hero.p - p0));
+  const float y0 = mcam.yaw;
+  touch.down(2, X() - 400, 300, 1);  // looks round with the other thumb
+  for (int i = 1; i <= 15; i++) touch.move(2, X() - 400 + i * 12, 300, 1), wait(1 / 60.f);
+  touch.up(2, 1);
+  touch.up(1, 1);
+  wait(.6f);
+  printf("look: a finger over 180 of 720 turns the view by %.0f degrees\n", (mcam.yaw - y0) / RAD);
+  arm(WP_RIFLE), arm(WP_PISTOL), arm(WP_SHOTGUN), arm(WP_GRENADE), arm(WP_SMG);
+  mcam.yaw = hero.yaw = -PI / 2;
+  touch.down(3, X() - 262, 720 - 292, 1), touch.up(3, 1);
+  wait(.8f);
+  touch.down(4, X() - 128, 720 - 236, 1);
+  wait(.4f, "touch_fire");
+  printf("fire: %d of 30 left after .4 s\n", hero.clip[WP_SMG]);
+  touch.up(4, 1);
+  touch.down(3, X() - 262, 720 - 292, 1), touch.up(3, 1);
+  touch.down(5, X() - 60, 50, 1);  // holds the sticker: the circle, the finger goes to the shotgun
+  wait(.4f);
+  touch.move(5, X() * .5f - 170, 360, 1);
+  wait(.3f, "touch_circle");
+  touch.up(5, 1);
+  wait(.4f);
+  printf("circle: %s in his hands\n", ARMS[hero.weapon].name);
+  touch.down(5, X() - 60, 50, 1);
+  wait(.05f);
+  touch.up(5, 1);
+  wait(.2f);
+  printf("a tap on it: %s\n", ARMS[hero.weapon].name);
+  const int i = seat(VK_SPORT, {796, 0, 640}, -PI / 2);
+  wait(.8f);
+  touch.down(6, X() - 108, 720 - 132, 1);
+  touch.down(7, 220, 540, 1), touch.move(7, 250, 540, 1);
+  wait(1.6f, "touch_car");
+  printf("car: %.0f km/h, steering %.3f with the stick at half\n", len(cars.v[i].v) * KMH, cars.v[i].steer);
+  touch.up(6, 1), touch.up(7, 1);
+  wait(.5f);
+  for (auto &c : cars.v) c.on = false;
+  hero.veh = -1;
+  player.toFoot({796, W.ground(796, 640, 5).y, 640}, -PI / 2);
+  player.board = true;
+  wait(.5f);
+  touch.tap(K_BOARD);
+  wait(1.2f);
+  touch.down(8, X() - 266, 720 - 104, 1);
+  wait(1.5f);
+  touch.up(8, 1);
+  touch.down(9, X() - 118, 720 - 128, 1);
+  wait(.35f);
+  touch.move(9, X() - 118 - 70, 720 - 128, 1);  // to the left: a kickflip
+  wait(.1f, "touch_board");
+  touch.up(9, 1);
+  wait(1.2f);
+  printf("board: mode %d, last trick %s\n", (int)hero.mode, sk8.cb.names.empty() ? "none" : sk8.cb.names.back().c_str());
+  hud.live(sk8, game.shown, seen, 1 / 60.f);
+  game.mode = Game::PAUSE;
+  front.openPause();
+  wait(.8f, "touch_pause");
+  for (auto &q : front.spots)
+    if (q.id == 0) touch.down(1, q.x + 40, q.y + 20, 3), wait(.05f), touch.up(1, 3);
+  wait(.1f);
+  printf("menu: after a tap on RESUME the game is %s\n", game.mode == Game::PLAY ? "running" : "still waiting");
+  gTouch = touch.on = false;
+}
+}  // namespace lab
