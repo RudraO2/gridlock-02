@@ -2256,6 +2256,7 @@ struct FrameU {
   mat4 rainM;
 };  // the shaders' Frame block, std140
 
+static void peopleMeshes();  // makes what all people share; it comes with them, further down
 struct Renderer {
   static const int SM = 2048, CASC = 4, GRID = 96, LMAX = 480, DMAX = 80;
   static constexpr float CELL = 7;  // shadow map size and cascades, light grid cells and their size in metres, lights and bent vehicles per frame
@@ -2338,7 +2339,10 @@ struct Renderer {
 
   void init(const std::function<void(float)> &show) {  // show: told now and then how far it has come, 0 .. 1 of the whole start
     std::vector<uint8_t> folds;
-    std::thread fold([&] { clothFolds(folds); });  // while the shaders are made
+    std::thread fold([&] {  // while the shaders are made
+      clothFolds(folds);
+      peopleMeshes();
+    });
     static const char *fam[FM_N] = {"P_BASE", "P_GROUND", "P_WALL", "P_RICH", "P_CUT", "P_PANE"};
     for (int f = 0; f < FM_N; f++) {
       std::string d = std::string("#define COLOUR\n#define ") + fam[f] + "\n" + (f == FM_CUT ? LEAF_GLSL : "");
@@ -29486,6 +29490,17 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
       }
   }
 };
+// Every head, haircut, hat, hand and shoe, and the circles of the tubes, made at the start: from then on they are only read, so that people can be built on
+// several processors at a time.
+static void peopleMeshes() {
+  for (int q = 0; q < 3; q++) {
+    for (int k = 0; k < 2; k++) headMesh(q, k), handMesh(k, q);
+    for (int k = 0; k < 3; k++) shoeMesh(k, q);
+    for (int k = 1; k < 9; k++) hatMesh(k, q);
+  }
+  for (int k = 0; k < 40; k++) hairMesh(k / 4, k & 1, k & 2);
+  for (int k = 3; k < 33; k++) Skin::circle(k, false), Skin::circle(k, true);
+}
 static vec3 limbAt(vec3 a, vec3 k, vec3 c, float t, vec3 &d) {  // t 0..1 along the first bone, 1..2 along the second, rounded at the joint
   const float w = .30f;
   if (t < 1 - w) {
@@ -29563,7 +29578,7 @@ static vec3 torso(float v, bool fem) {
 static int lodFor(float dist) { return dist < 12 ? 0 : dist < 34 ? 1 : 2; }  // which level of detail suits a person this far from the camera
 static void drawPerson(MB &m, const Skel &s, const Look &L, int lod) {       // lod 0 near, 1 middle, 2 far
   const vec3 *j = s.j;
-  static Skin sk;
+  static thread_local Skin sk;  // several may be drawn at a time
   sk.mb = &m;
   sk.plain();
   const int Q = L.hero ? 2 : lod ? 0 : 1, sg = Q == 2 ? 20 : Q ? 14 : 8, tt = L.topT;
