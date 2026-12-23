@@ -3259,7 +3259,7 @@ struct Renderer {
     fr.rainP = {fr.envA.x * smooth(.2f, .45f, v.vhs) * .9f, 0, 0, 0};
     const float plane = mirrorPlane(v.eye, fwd);
     int rc[4];
-    const bool mirror = mirrorRect(VP, v.eye, rc) && !lite;
+    const bool mirror = !lite && mirrorRect(VP, v.eye, rc) && rc[2] * rc[3] > refl.w * refl.h / 400;  // a puddle far off makes do with the sky and the fronts
     mat4 M;
     M.m[5] = -1;
     M.m[13] = 2 * plane;
@@ -3274,7 +3274,7 @@ struct Renderer {
     for (auto &q : insts) any |= q.thin > 0;
     if (any)
       for (int k = 0; k < 3; k++) inThin[k] = pick(view, v.eye, px, 0, 1e9f, nullptr, k + 1);
-    if (mirror) inMirror = pick(Cull(RVP, true), rcam, px * 3, 0, 130);
+    if (mirror) inMirror = pick(Cull(RVP, true), rcam, px * 6, 0, 90);
     if (lit)
       for (int c = 0; c < 3; c++) inSh[c] = pick(Cull(fr.sh[c], false), v.eye, c ? .004f : 0.f, TX(c));
     glBindBuffer(GL_ARRAY_BUFFER, ivb);
@@ -3370,7 +3370,7 @@ struct Renderer {
         Prog &p = pr[f];
         common(p, cam, w, h);
         p.m("uVP", vp);
-        p.f("uPlane", plane);
+        p.f("uPlane", mirror ? plane : -99.f);
         p.f("uGust", gTime);
         solidSides(f, pr == low);
         play(f);
@@ -3392,7 +3392,7 @@ struct Renderer {
       glClearColor(0, 0, 0, 0);
       glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
       glEnable(GL_CLIP_DISTANCE0);
-      see(Cull(RVP, true), all, rcam, px * 3, 0, 260);
+      see(Cull(RVP, true), all, rcam, px * 6, 0, 260);
       float w = (float)refl.w, h = (float)refl.h;
       opaque(low, RVP, rcam, w, h, inMirror);
       glDisable(GL_CLIP_DISTANCE0);
