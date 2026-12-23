@@ -34,10 +34,9 @@
 //    replays - pickups - jobs - screens and saved progress - game loop and window
 // ============================================================================
 
-#ifndef __APPLE__
-#error "This build targets macOS (Cocoa + OpenGL + Core Audio through the system frameworks)."
-#endif
-
+#if defined(_WIN32)
+#include "windows/platform.h"  // see windows/build.bat
+#elif defined(__APPLE__)
 #define GL_SILENCE_DEPRECATION
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -55,6 +54,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#error "This build targets macOS and Windows."
+#endif
 
 #include <algorithm>
 #include <array>
@@ -825,7 +827,7 @@ const bool hi=false;
 const bool hi=true;
 #endif
 #define ENV(d,r) envAt(d,r,vP.y)
-vec4 out_(vec3 c,float a){ c=min(c,vec3(48.)); return vec4(fogged(c.r+c.g+c.b<150.?c:vec3(0.),vP),a); }      // what leaves the shader: neither a glint near infinity nor a sliver of a triangle with no direction may get into the smaller copies of the picture
+vec4 out_(vec3 c,float a){ float s=c.r+c.g+c.b; return vec4(fogged(s>-1.&&s<1e6?min(c,vec3(48.)):vec3(0.),vP),a); }      // what leaves the shader: neither a glint near infinity nor a sliver of a triangle with no direction may get into the smaller copies of the picture
 float ns(vec2 p){return texture(uNoise,p).r;}
 
 float shadowTap(vec3 t,float c,mat2 R){
@@ -842,7 +844,7 @@ float shadowAt(vec3 p,vec3 n){                     // four cascades, each fading
 }
 vec3 bump(vec3 n,float h,float k){                 // perturb a normal from a scalar height, using screen derivatives
   vec3 dx=dFdx(vP),dy=dFdy(vP); vec3 r1=cross(dy,n),r2=cross(n,dx); float det=dot(dx,r1);
-  vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2); return normalize(abs(det)*n-g*k);
+  vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2)*k; float a=max(abs(det),1e-12),m=length(g)/a; return normalize(n-g/a/(1.+m*1.2)); 
 }
 // Repeating line of half width w (in periods) that fades to its average once a period is smaller than a pixel.
 float pline(float x,float w,float f){ f=max(f,1e-4); float d=abs(fract(x-.5)-.5); return mix(clamp((min(d+f*.5,w)-max(d-f*.5,-w))/f,0.,1.),min(2.*w,1.),smoothstep(.35,1.1,f)); }
@@ -1000,7 +1002,7 @@ void main(){
   vec3 N=normalize(vN.xyz); if(dot(N,Ng)<0.) N=-N;
   int id=vId&255; float par=float((vId>>8)&255)/255.; vec3 alb=vC.rgb; float rough=vC.a, metal=0., em=float((vId>>16)&255)/255.*8.*uGain, alpha=1., spec=.04, clear=0., wrap=0.; vec3 emi=alb*em; vec2 uv=vUV; vec3 wet=vec3(0.),film=vec3(0.);
   vec2 f2=max(abs(dFdx(uv)),abs(dFdy(uv)))+1e-6, fp=max(abs(dFdx(vP.xz)),abs(dFdy(vP.xz))); float fw=max(f2.x,f2.y), fg=max(fp.x,fp.y);     // pixel footprint in uv and on the ground
-  float close=1.-smoothstep(.008,.05,fw);
+  float close=1.-smoothstep(.008,.05,fw),bh=0.,bk=0.;      // bh, bk: height and depth of the relief a material asks for; it is applied once, after the branches
 
 #ifdef P_WALL
   bool lid=(id==29||id==28)&&abs(N.y)>.7,fac=id==29&&!lid,cur=id==28&&!lid,brick=id==1,stone=id==14; float open=0.,pane=0.,sh=-1.; vec3 glass=vec3(0.);
@@ -1050,9 +1052,9 @@ void main(){
     float m=max(pline(b.y,.075,fb.y),pline(b.x,.028,fb.x)); float v=mix(h21(c),.5,far),v2=mix(h21(c+9.),.5,far);
     alb=desat(alb,.80); vec3 bc=alb*(.70+.52*v)*mix(vec3(1.06,.96,.92),vec3(.92,1.02,1.06),v2); bc*=mix(1.,.55,step(.95,v2)*(1.-far)); vec3 mort=mix(vec3(.21,.195,.18),alb,.25);
     alb=mix(bc,mort,m); float soot=ns(uv*vec2(.35,.035)), blot=ns(uv*.09); alb*=.80+.40*blot; alb*=mix(1.,.80,smoothstep(.48,.78,soot)); alb=mix(alb,alb*vec3(1.12,1.08,1.04)+.012,smoothstep(.62,.8,ns(uv*vec2(.22,.11)+.4))*.6);
-    rough=.92; if(hi&&fb.y<.8) N=bump(N,v*.25*(1.-m)-m,.0032*(1.-far));
+    rough=.92; if(hi&&fb.y<.8) { bh=v*.25*(1.-m)-m; bk=.0032*(1.-far); };
   } else if(pane<.996&&stone){                     // cut stone; param = block size
-    vec2 bs=fac?vec2(1.6,.85):mix(vec2(.9,.45),vec2(2.4,1.0),par); vec2 b=uv/bs; b.x+=.5*mod(floor(b.y),2.); float fs=smoothstep(.4,1.2,fw/bs.y),j=max(pline(b.x,.007/bs.x,f2.x/bs.x),pline(b.y,.007/bs.y,f2.y/bs.y)); float g=texture(uNoise,uv*1.1).b,l=ns(uv*.13); alb*=(.74+.20*mix(h21(floor(b)),.5,fs))*(.72+.35*l+.18*g); alb*=1.-.45*j; alb*=mix(1.,.83,smoothstep(.5,.8,ns(uv*vec2(.5,.05)+.2))); rough=.85; if(hi) N=bump(N,g*.3*close-j,.003);
+    vec2 bs=fac?vec2(1.6,.85):mix(vec2(.9,.45),vec2(2.4,1.0),par); vec2 b=uv/bs; b.x+=.5*mod(floor(b.y),2.); float fs=smoothstep(.4,1.2,fw/bs.y),j=max(pline(b.x,.007/bs.x,f2.x/bs.x),pline(b.y,.007/bs.y,f2.y/bs.y)); float g=texture(uNoise,uv*1.1).b,l=ns(uv*.13); alb*=(.74+.20*mix(h21(floor(b)),.5,fs))*(.72+.35*l+.18*g); alb*=1.-.45*j; alb*=mix(1.,.83,smoothstep(.5,.8,ns(uv*vec2(.5,.05)+.2))); rough=.85; if(hi) { bh=g*.3*close-j; bk=.003; };
   } else if(id==4){                                // apartment glass with a room behind it, set in a modelled frame
     vec2 cid=floor(uv/vec2(3.1,3.3)),lq=vec2(uv.x-cid.x*3.1-1.55,uv.y-cid.y*3.3); float r=h21(cid*1.7+floor(vP.xz*.05)); vec3 R3=normalize(cross(vec3(0,1,0),N)+vec3(1e-4,0,0)); sh=shadowAt(vP,N); float share=mix(uHomes,uOffice*.6,step(.8,h21(floor(vP.xz*.02)))),far=smoothstep(.5,1.6,fw),lit=mix(step(1.-share,fract(r*7.13)),share,far);
     vec3 inn=windowCol(vec2(lq.x*1.05,lq.y),vec2(-.72,.9),vec2(.72,2.7),r,vec3(dot(-V,R3),-V.y,max(dot(V,N),.05)),N,V,sh,fw,lit,0.,far);
@@ -1063,7 +1065,7 @@ void main(){
 
 #ifdef P_GROUND
   if(id==2||id==19){                               // asphalt, and paint worn into it
-    vec2 p=vP.xz; float g=texture(uNoise,p*1.7).b, l=ns(p*.045), q=ns(p*.23+.4); vec4 w1=texture(uWear,p/12.); vec3 a; float ck=0.,seal=0.,oil=0.; bool block=abs(p.x)<88.&&abs(p.y)<6.&&vP.y<3.;
+    vec2 p=vP.xz; float g=texture(uNoise,p*1.7,1.2).b, l=ns(p*.045), q=ns(p*.23+.4); vec4 w1=texture(uWear,p/12.); vec3 a; float ck=0.,seal=0.,oil=0.; bool block=abs(p.x)<88.&&abs(p.y)<6.&&vP.y<3.;
     if(block){                                     // the skate block keeps its own well-worn street
       vec4 w2=texture(uWear,mat2(.8,.6,-.6,.8)*p/17.+.37); a=vec3(.097,.095,.092)*(.72+.38*l+.24*q)*(.72+.56*g); a+=.05*smoothstep(.80,.95,g)*close;                     // aggregate showing through
       float ln=abs(abs(p.y)-2.); a*=1.+.10*smoothstep(.45,.15,abs(ln-.78)); a*=1.-.24*smoothstep(.55,.05,ln+(q-.5)*.5)*smoothstep(.25,.7,ns(vec2(p.x*.05,3.7))); a*=1.-.42*smoothstep(4.9,6.,abs(p.y)+(q-.5)*.8);      // wheel tracks, drip line, gutter grime
@@ -1081,17 +1083,17 @@ void main(){
     }
     a*=1.-.80*ck; a=mix(a,vec3(.020,.020,.022),seal*.88); a*=1.-.36*oil; rough=.94-.20*oil-.14*seal;
     if(id==19){ float w=smoothstep(.26,.50,texture(uNoise,p*.9+.3).r*.6+ns(p*.17)*.55); w*=1.-.85*ck; a=mix(a,desat(alb,.82)*(.55+.30*q+.16*g),mix(w*.90,.72,smoothstep(.05,.3,fg))); rough=.75; }
-    alb=a; if(vP.y<3.&&p.y>-7.) wet=puddle(p); film=pools(p); if(hi&&fg<.05) N=bump(N,g*.55*close*(1.-seal)+l*.3,.0042*(1.-smoothstep(.01,.05,fg)));
+    alb=a; if(vP.y<3.&&p.y>-7.) wet=puddle(p); film=pools(p); if(hi&&fg<.05) { bh=g*.55*close*(1.-seal)*(1.-smoothstep(.0012,.006,fg))+l*.3; bk=.0042*(1.-smoothstep(.01,.05,fg)); };
   } else if(id==3){                                // sidewalk flags with joints, gum, stains and the odd hairline crack
     vec2 p=vP.xz; vec2 c=p/1.52; float j=max(pline(c.x,.0065,fp.x/1.52),pline(c.y,.0065,fp.y/1.52)),ff=smoothstep(.4,1.1,fg/1.52); vec2 ci=floor(c); float t=mix(h21(ci),.5,ff);
-    float g=texture(uNoise,p*1.3).b,l=ns(p*.07),q=ns(p*.31); alb*=(.60+.20*t)*(.68+.36*l+.24*q)*(.84+.32*g)*mix(vec3(1.02,1.,.96),vec3(.96,1.,1.04),mix(h21(ci+2.),.5,ff));
+    float g=texture(uNoise,p*1.3,1.2).b,l=ns(p*.07),q=ns(p*.31); alb*=(.60+.20*t)*(.68+.36*l+.24*q)*(.84+.32*g)*mix(vec3(1.02,1.,.96),vec3(.96,1.,1.04),mix(h21(ci+2.),.5,ff));
     vec2 gc=p*2.3; vec2 gi=floor(gc); vec2 go=h22(gi); float gz=h21(gi+4.),gum=smoothstep(.30,.75,ns(p*.043+.6))*step(.74,gz)*smoothstep(.02+fg*2.,-.01,length((fract(gc)-.15-.7*go)*vec2(1.,.8+.5*go.x))-.045-.3*(gz-.74)); alb=mix(alb,vec3(.055),gum*.7);
     float ck=texture(uWear,p/9.+h22(ci)).r*step(.78,h21(ci+6.))*(1.-ff); alb*=1.-.7*ck; alb*=1.-.60*j; alb*=1.-.30*smoothstep(.58,.78,ns(p*.11+.3)); alb*=1.-.45*texture(uWear,p/10.).a;
-    wet=puddle(p); film=pools(p)*vec3(1.,.55,1.); rough=.90; if(hi&&fg<.05) N=bump(N,g*.4*close-j,.0035*(1.-smoothstep(.01,.05,fg)));
+    wet=puddle(p); film=pools(p)*vec3(1.,.55,1.); rough=.90; if(hi&&fg<.05) { bh=g*.4*close*(1.-smoothstep(.0012,.006,fg))-j; bk=.0035*(1.-smoothstep(.01,.05,fg)); };
   } else if(id==15){                               // hexagonal plaza pavers
     vec2 p=vP.xz/.32; const vec2 s=vec2(1.,1.7320508); vec4 hc=floor(vec4(p,p-vec2(.5,1.))/s.xyxy)+.5; vec4 h=vec4(p-hc.xy*s,p-(hc.zw+.5)*s); vec4 z=dot(h.xy,h.xy)<dot(h.zw,h.zw)?vec4(h.xy,hc.xy):vec4(h.zw,hc.zw+.5);
-    vec2 a=abs(z.xy); float d=.5-max(dot(a,s*.5),a.x); float k=fg/.32; float j=mix(clamp((.034-d)/max(k,.02)+.5,0.,1.),.13,smoothstep(.12,.45,k)); float fd=1.-smoothstep(.2,.7,k),l=ns(vP.xz*.06),g=texture(uNoise,vP.xz*1.4).b,q=ns(vP.xz*.27+.1),t=mix(.5,h21(z.zw),fd);
-    alb*=(.70+.30*t)*(.66+.42*l+.16*q)*(.84+.32*g)*mix(vec3(1.05,.98,.93),vec3(.95,1.,1.05),mix(.5,h21(z.zw+7.),fd)); alb*=1.-.52*j; alb*=1.-.35*smoothstep(.60,.78,ns(vP.xz*.10+.5)); alb*=1.-.4*texture(uWear,vP.xz/11.).a; wet=puddle(vP.xz); rough=.88; if(hi&&k<.5) N=bump(N,g*.35*close-j,.0045*fd);
+    vec2 a=abs(z.xy); float d=.5-max(dot(a,s*.5),a.x); float k=fg/.32; float j=mix(clamp((.034-d)/max(k,.02)+.5,0.,1.),.13,smoothstep(.12,.45,k)); float fd=1.-smoothstep(.2,.7,k),l=ns(vP.xz*.06),g=texture(uNoise,vP.xz*1.4,1.2).b,q=ns(vP.xz*.27+.1),t=mix(.5,h21(z.zw),fd);
+    alb*=(.70+.30*t)*(.66+.42*l+.16*q)*(.84+.32*g)*mix(vec3(1.05,.98,.93),vec3(.95,1.,1.05),mix(.5,h21(z.zw+7.),fd)); alb*=1.-.52*j; alb*=1.-.35*smoothstep(.60,.78,ns(vP.xz*.10+.5)); alb*=1.-.4*texture(uWear,vP.xz/11.).a; wet=puddle(vP.xz); rough=.88; if(hi&&k<.5) { bh=g*.35*close-j; bk=.0045*fd; };
     film=pools(vP.xz)*vec3(1.,.55,1.);
   }
 #endif
@@ -1128,12 +1130,12 @@ void main(){
     vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,clamp(.12+wv.z*2.,0.,.7),0.,dl,sl); c+=sl*.5+dl*alb*.3; oC=out_(c,F*(1.-fo)*(1.-hazeAmt(vP))*step(.5,float(hi))); return;
   } else if(id==25){                               // grass: clumps, blades close by, worn paths and fallen leaves
     vec2 p=vP.xz; float l=ns(p*.021),q=ns(p*.13+.3),g=texture(uNoise,p*1.9).b,b=ns(p*vec2(2.7,2.1)); float bl=1.-smoothstep(.006,.03,fg); alb=desat(alb,.50)*vec3(1.04,1.,.90)*(.50+.36*l+.26*q)*(.72+.56*g)*mix(vec3(.94,1.,.88),vec3(1.20,1.02,.78),smoothstep(.30,.72,ns(p*.037+.6))); alb*=mix(1.,.62+.75*b,bl); float dry=smoothstep(.62,.80,ns(p*.05+.13)+.18*(q-.5)); alb=mix(alb,vec3(.170,.135,.085)*(.7+.6*q),dry*.60);
-    vec2 lp=p*3.1,li=floor(lp),lo=h22(li+5.),lv=(fract(lp)-.25-.5*lo)*mat2(cos(lo.x*6.),sin(lo.x*6.),-sin(lo.x*6.),cos(lo.x*6.)); float lf=step(.72,h21(li+1.)+.30*(ns(p*.06)-.5))*smoothstep(.17+fg*3.,.14,length(lv*vec2(1.,1.8)))*(1.-smoothstep(.05,.2,fg)); alb=mix(alb,mix(vec3(.36,.20,.03),vec3(.30,.09,.02),h21(li+9.)),lf*.9); rough=.92; wrap=.25; if(hi) N=bump(N,(b+g)*bl*.5+q*.5,.02*bl+.004); alb*=mix(1.,mix(.72,.88,uNight),uWet)*(1.+.8*uNight);
+    vec2 lp=p*3.1,li=floor(lp),lo=h22(li+5.),lv=(fract(lp)-.25-.5*lo)*mat2(cos(lo.x*6.),sin(lo.x*6.),-sin(lo.x*6.),cos(lo.x*6.)); float lf=step(.72,h21(li+1.)+.30*(ns(p*.06)-.5))*smoothstep(.17+fg*3.,.14,length(lv*vec2(1.,1.8)))*(1.-smoothstep(.05,.2,fg)); alb=mix(alb,mix(vec3(.36,.20,.03),vec3(.30,.09,.02),h21(li+9.)),lf*.9); rough=.92; wrap=.25; if(hi) { bh=(b+g)*bl*.5+q*.5; bk=.02*bl+.004; }; alb*=mix(1.,mix(.72,.88,uNight),uWet)*(1.+.8*uNight);
   } else if(id==26){                               // rock: weathered beds that tilt a little, broken by joints, with stains running down and lichen on the ledges
     vec3 an=pow(abs(N),vec3(6.)); an/=an.x+an.y+an.z; vec2 h=vec2(ns(vP.xz*.013),ns(vP.zy*.017+.4))-.5; float bed=vP.y+dot(vP.xz,vec2(.07,-.05))+h.x*3.5+h.y*1.5,along=vP.x*.75-vP.z*.66,b1=floor(bed/1.35+.35*h.y),s1=h11(b1*1.7+3.),fy=fract(bed/1.35+.35*h.y);
     float g=an.x*texture(uNoise,vP.zy*.75).b+an.y*texture(uNoise,vP.xz*.75).b+an.z*texture(uNoise,vP.xy*.75).b,m=an.x*ns(vP.zy*vec2(.11,.17))+an.y*ns(vP.xz*.12)+an.z*ns(vP.xy*vec2(.11,.17)),f=an.x*ns(vP.zy*vec2(.62,.85)+.3)+an.y*ns(vP.xz*.66+.3)+an.z*ns(vP.xy*vec2(.62,.85)+.3); float wd=2.2+3.*h11(b1+9.),jx=along/wd+s1*7.+(m-.5)*.5,jt=smoothstep(.030+fg*.3,.0,abs(fract(jx)-.5)*step(.35,h21(vec2(floor(jx+.5),b1)))+.0)*(1.-an.y),lb=smoothstep(.10,.0,min(fy,1.-fy)*1.35)*(1.-an.y),blk=h21(vec2(floor(jx+.5),b1+5.));
     alb=desat(alb,.75)*(.62+.42*m+.34*f)*(.78+.44*g)*mix(.86,1.12,blk*.7+.3*s1)*mix(vec3(1.04,.99,.94),vec3(.96,1.,1.04),s1); alb*=1.-.50*jt; alb*=1.-.22*lb; float run=ns(vec2(along*.42,vP.y*.021)); alb*=mix(1.,.66,smoothstep(.52,.78,run)*(1.-an.y)); alb=mix(alb,vec3(.17,.17,.115)*(.6+.8*g),smoothstep(.50,.74,f*.45+m*.35+.32*(N.y-.25))*.55); alb=mix(alb,vec3(.16,.135,.095)*(.6+.8*f),smoothstep(.70,.95,N.y)*.55); alb*=mix(1.,.6,uWet); rough=mix(.90,.45,uWet*.8);
-    if(hi) N=bump(N,(m*1.3+f*.9+g*.25+blk*.5)*(1.-smoothstep(.12,.9,fg))-jt*.5-lb*.45,.085*(1.-smoothstep(.15,1.2,fg)));
+    if(hi) { bh=(m*1.3+f*.9+g*.25+blk*.5)*(1.-smoothstep(.12,.9,fg))-jt*.5-lb*.45; bk=.085*(1.-smoothstep(.15,1.2,fg)); };
   }
 #endif
 
@@ -1156,9 +1158,9 @@ void main(){
   if(id==7){                                // metal; param = bare metal amount
     metal=par; float s=ns(uv*vec2(.7,3.)); rough=clamp(rough*(.75+.5*s),.05,1.); alb*=.82+.3*s; float rust=smoothstep(.60,.86,ns(uv*vec2(.37,.21)+vP.zx*.043)*.65+ns(uv*vec2(1.9,.55))*.45)*(1.-par); alb=mix(desat(alb,.82)*mix(.92,1.,par),vec3(.16,.075,.035),rust*.40); clear=(1.-par)*.35*(1.-rust);
   } else if(id==8||id==9){                         // planks / skate-lite plywood
-    if(id==8&&par>.5){ float br=ns(uv*vec2(1.7,.30)); alb*=.45+1.0*br; rough=.95; if(hi) N=bump(N,br*close,.010); }      // bark: furrows running up the trunk
+    if(id==8&&par>.5){ float br=ns(uv*vec2(1.7,.30)); alb*=.45+1.0*br; rough=.95; if(hi) { bh=br*close; bk=.010; }; }      // bark: furrows running up the trunk
     else { float w=id==8?.14:1.22; float k=floor(uv.y/w); float f=fract(uv.y/w); vec2 q=vec2(uv.x*.35+h11(k)*7.,uv.y*(id==8?3.5:1.2)); float gr=ns(q)*.7+ns(q*vec2(3.,4.))*.3;
-    alb=desat(alb,.86)*(.62+.55*gr)*(id==8?.82+.3*h11(k+2.):1.); float j=pline(uv.y/w,.004/w,f2.y/w); alb*=1.-.65*j; rough=id==8?.75:.55; if(hi) N=bump(N,gr*close-j,.0016);
+    alb=desat(alb,.86)*(.62+.55*gr)*(id==8?.82+.3*h11(k+2.):1.); float j=pline(uv.y/w,.004/w,f2.y/w); alb*=1.-.65*j; rough=id==8?.75:.55; if(hi) { bh=gr*close-j; bk=.0016; };
     if(id==9){ float sc=smoothstep(.56,.72,texture(uNoise,uv*vec2(.12,1.9)).r); alb=mix(alb,alb*.58,sc*.5); alb*=1.-.35*smoothstep(.55,.8,ns(uv*.17+.2)); } }
   } else if(id==11){ float w=ns(uv*2.3); alb=desat(alb,.94)*(.88+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
   } else if(id==16){ emi=alb*(em+1.5*uGain);             // neon, lamps
@@ -1167,16 +1169,20 @@ void main(){
     float dust=smoothstep(.85,.22,b.y)*(.45+.55*ns(b.xy*vec2(.7,1.3)+b.z)),run=smoothstep(.50,.95,ns(vec2(b.x*2.1+b.z*1.7,b.y*.16+.3)))*smoothstep(.55,.25,abs(N.y)); dust=max(dust,run*.30)*mix(.45,1.,smoothstep(.02,.22,lum(alb))); alb=mix(alb,vec3(.13,.115,.10),dust*.42); clear=1.-dust*.62;
     if(hi&&fl>0.){ alb*=mix(.74,1.22,pow(clamp(dot(N,V),0.,1.),1.4)); metal=.38; rough=.38; float c0=smoothstep(.0035,.0012,length(fwidth(b))); if(c0>0.) alb*=1.+c0*(1.1*step(.955,h21(floor(b.xy*620.)+floor(b.z*620.)*7.))-.05); }
     if((vId>>25&1)!=0){                      // bent: the folds again, sharp to the pixel, scuffs where something rubbed, and a little bare metal where a fold is sharp enough to crack the paint
-      vec4 f=folds(b); vec3 k=max(vK-.015,0.); float bent=smoothstep(.01,.06,vN.w),dm=min(k.x+k.y+k.z,1.); if(hi) N=bump(N,crease(f,k)*bent,.8);
+      vec4 f=folds(b); vec3 k=max(vK-.015,0.); float bent=smoothstep(.01,.06,vN.w),dm=min(k.x+k.y+k.z,1.); if(hi) { bh=crease(f,k)*bent; bk=.8; };
       float n=ns(b.xy*.42+b.z*.31),m=ns(b.zy*1.3+b.x*.9),near=smoothstep(.10,.42,vN.w),rub=near*smoothstep(.55,.72,n*.5+m*.5+dm*.10),lines=ns(vec2(b.x*.55+b.z*.5,b.y*4.6)); rub*=smoothstep(.40,.64,lines)*.9+.1;
       vec4 e4=smoothstep(vec4(.80),vec4(.985),abs(f))*vec4(k.x+k.z*.5,k.x+k.z*.5,k.x*.6,k.y); float crack=max(max(e4.x,e4.y),max(e4.z,e4.w)); crack=smoothstep(.16,.46,crack*(.35+1.3*m)*smoothstep(.42,.60,n+dm*.12));
       vec3 mark=mix(vec3(.115,.11,.105),vec3(.05,.047,.044),smoothstep(.03,.30,lum(alb))); alb=mix(alb*mix(1.,.80,smoothstep(.05,.7,dm)),mark,rub*.62); alb=mix(alb,vec3(.20,.195,.19),crack*.75); metal=max(metal,crack*.55); clear*=1.-.80*max(rub,crack); rough=mix(rough,mix(.66,.42,crack),max(rub,crack)); }
   } else if(id==18){ wrap=.25; rough=.6; alb=desat(alb,1.12)*.86;            // skin
   } else if(id==20){ float g=texture(uNoise,uv*.9).b,l=ns(uv*.07); alb*=(.6+.6*l)*(.8+.4*g); rough=.95;
-  } else if(id==21){ float f=fract(uv.y/.09),k=smoothstep(.045,.012,f2.y); f=sqrt(max(4.*f*(1.-f),0.)); alb*=mix(.92,.52+.48*f,k); if(hi) N=bump(N,f*k,.004); metal=.35; rough=.5;
+  } else if(id==21){ float f=fract(uv.y/.09),k=smoothstep(.045,.012,f2.y); f=sqrt(max(4.*f*(1.-f),0.)); alb*=mix(.92,.52+.48*f,k); if(hi) { bh=f*k; bk=.004; }; metal=.35; rough=.5;
   } else if(id==23){ rough=.9; alb*=.8+.4*texture(uNoise,uv*2.).b;
   } else if(id==24){ float g=texture(uNoise,uv*9.).b; alb*=.6+.9*g; rough=.95; }
 #endif
+
+  // Derivatives only mean something where all four pixels of a quad have done the same work: taken inside a branch they are garbage on some cards, which
+  // showed as white lines round the windows. So the relief is worked out here, and left out where a neighbour has none
+  { float on=step(1e-7,bk),mixed=abs(dFdx(on))+abs(dFdy(on)); vec3 B=bump(N,bh,bk); if(on>.5&&mixed<.01&&dot(B,B)>.5) N=B; }
 
   // ---- lighting
   float damp=max(min(wet.x,1.),film.x), mw=0.;
@@ -31127,7 +31133,7 @@ struct VehCtl {
 };  // thr -1..1 (negative reverses), steer -1..1 (positive turns right), lean -1..1 forward/back on two wheels
 enum DriverKind { DR_NONE = -1, DR_PLAYER = 0, DR_CIVIL = 1, DR_COP = 2, DR_RACER = 3, DR_GANG = 4 };
 struct Vehicle {  // PARKED and RAIL cars turn into SIM ones when something hits them, and a driverless SIM car that has come to rest goes back to PARKED
-  bool on = false;
+  bool on = false, handWas = false;
   int kind = 0, id = 0;
   VehMode mode = VM_PARKED;
   uint32_t gen = 0;
@@ -38066,6 +38072,9 @@ enum Sfx {
   SX_CHATTER,
   SX_SHUTTER,
   SX_PHONE,
+  SX_HANDBRAKE,
+  SX_VOX,  // recorded lines, one id each
+  SX_VOX_END = SX_VOX + 160,
   SX_N
 };
 
@@ -38997,6 +39006,120 @@ struct Mouth {
 };
 
 // ---- the noises of the city, rendered once -----------------------------------
+// ---- recorded voices -----------------------------------------------------------
+// voices/voices.pak: real people, all in the public domain, see voices/CREDITS.md. Without the file everybody falls back on the made-up voices below.
+enum Vox { VX_JACK, VX_HIT, VX_DODGE, VX_ANGRY, VX_HURT, VX_RISE, VX_GUN, VX_FLEE, VX_AIMED, VX_WOW, VX_LOOK, VX_CHEER, VX_WALK, VX_PHONE, VX_VEND, VX_BUY,
+           VX_YANK, VX_COP, VX_CALL, VX_SHOUT, VX_SCREAM, VX_NONE };
+struct Voices {
+  struct Clip {
+    uint32_t mask = 0;
+    bool fem = false;
+    std::string text;
+    const int8_t *d = nullptr;
+    uint32_t n = 0;
+    float sec = 0, last = -999;
+  };
+  std::vector<Clip> c;
+  std::vector<uint8_t> file;
+  uint32_t rate = 24000;
+  Voices(const char *res, const char *path) {
+    const uint8_t *p = nullptr;
+    size_t n = 0;
+#ifdef _WIN32
+    p = gwPack(res, n);
+#endif
+    if (!p) {
+      if (FILE *f = fopen(path, "rb")) {
+        uint8_t b[65536];
+        for (size_t k; (k = fread(b, 1, sizeof b, f)) > 0;) file.insert(file.end(), b, b + k);
+        fclose(f);
+      }
+      p = file.data();
+      n = file.size();
+    }
+    if (n < 12 || memcmp(p, "GWV1", 4)) return;
+    uint32_t many;
+    memcpy(&many, p + 4, 4);
+    memcpy(&rate, p + 8, 4);
+    size_t at = 12;
+    for (uint32_t i = 0; i < many && i < SX_VOX_END - SX_VOX && at + 12 <= n; i++) {
+      Clip q;
+      uint16_t t;
+      memcpy(&q.mask, p + at, 4);
+      q.fem = p[at + 4];
+      memcpy(&t, p + at + 6, 2);
+      memcpy(&q.n, p + at + 8, 4);
+      if (at + 12 + t + (size_t)q.n > n) break;
+      q.text.assign((const char *)p + at + 12, t);
+      q.d = (const int8_t *)p + at + 12 + t;
+      q.sec = q.n / (float)rate;
+      at += 12 + t + q.n;
+      c.push_back(std::move(q));
+    }
+  }
+  Wave wave(int i, float sr) const {
+    Wave w;
+    if (i < 0 || i >= (int)c.size()) return w;
+    const Clip &q = c[i];
+    auto at = [&](size_t k) {
+      const float x = k < q.n ? q.d[k] / 127.f : 0;
+      return (x < 0 ? -1 : 1) * (expf(fabsf(x) * 5.5451774f) - 1) / 255.f;
+    };
+    w.resize((size_t)(q.sec * sr) + 1);
+    for (size_t k = 0; k < w.size(); k++) {
+      const double u = k * (double)rate / sr;
+      const size_t j = (size_t)u;
+      w[k] = lerp(at(j), at(j + 1), (float)(u - j));
+    }
+    return w;
+  }
+  // The line of this kind that has not been heard for longest among a few drawn at random; -1 when all of them were heard a moment ago.
+  int pick(int kind, bool fem, Rng &r, float now, float rest) const {
+    int best = -1, seen = 0;
+    float score = -1;
+    for (int i = 0; i < (int)c.size(); i++) {
+      const Clip &q = c[i];
+      if (q.fem != fem || !(q.mask >> kind & 1)) continue;
+      seen++;
+      const float ago = now < q.last ? 999 : now - q.last;
+      if (ago < rest) continue;
+      if (const float k = std::min(ago, 240.f) * (.35f + r.f()); k > score) score = k, best = i;
+    }
+    return best;
+  }
+};
+static Voices voices{"VOICES", "voices/voices.pak"};
+// ---- recorded effects ----------------------------------------------------------
+// sounds/sounds.pak: tyres, crashes, doors and starters recorded from real cars, see sounds/CREDITS.md. The first three kinds are loops.
+enum Take { TK_SQUEAL, TK_SCRUB, TK_GRAVEL, TK_LIGHT, TK_MID, TK_WRECK, TK_DOOR, TK_START, TK_GLASS, TK_THUD, TK_BRAKE };
+static Voices effects{"SOUNDS", "sounds/sounds.pak"};
+static std::vector<std::vector<float>> takes(int kind) {
+  std::vector<std::vector<float>> o;
+  for (int i = 0; i < (int)effects.c.size(); i++)
+    if (effects.c[i].mask >> kind & 1) o.push_back(effects.wave(i, 44100));
+  return o;
+}
+struct TyreTakes {
+  std::vector<std::vector<float>> squeal, scrub, gravel;
+  std::atomic<bool> ready{false};
+  void load() {
+    squeal = takes(TK_SQUEAL);
+    scrub = takes(TK_SCRUB);
+    gravel = takes(TK_GRAVEL);
+    if (squeal.size() > 1 && !scrub.empty() && !gravel.empty()) ready.store(true, std::memory_order_release);
+  }
+};
+static TyreTakes tyreTakes;
+struct Reel {  // plays a loop at any speed
+  double at = 0;
+  float next(const std::vector<float> &w, float step) {
+    at += step;
+    if (at >= w.size()) at -= w.size() * std::floor(at / w.size());
+    const size_t a = (size_t)at, b = a + 1 < w.size() ? a + 1 : 0;
+    return w[a] + (w[b] - w[a]) * (float)(at - a);
+  }
+};
+// ---- end of recorded effects
 struct Noises : Foley {
   enum { VOX = 10 };  // shouts per kind of voice: low ones first, then high ones
   static void drive(Wave &w, float g) {
@@ -39953,7 +40076,7 @@ static const MotorSpec MOTOR[VK_N] = {
     {0, {}, 0, 0, 0, 1, 1, 0, 100, 100, 100, 100, 100, 0, 100, 0, 0, 100, 0, 1, 0, 1, 0}};
 struct Motor {
   enum { CAP = 1024 };
-  float ph = 0, carry[2] = {}, p1[2] = {}, p2[2] = {}, ret[2] = {}, line[2][CAP] = {}, tilt[8] = {}, env = 0, kn = 0, s1 = 0, s2 = 0, dc = 0, walk = 0, wob = 0;
+  float tone = 0, ph = 0, carry[2] = {}, p1[2] = {}, p2[2] = {}, ret[2] = {}, line[2][CAP] = {}, tilt[8] = {}, env = 0, kn = 0, s1 = 0, s2 = 0, dc = 0, walk = 0, wob = 0;
   int w = 0, k = 0;
   Svf box, air, tap, shell;
   Hiss nz{4711};
@@ -39965,7 +40088,8 @@ struct Motor {
     ph = r.f();
   }
   // Adds n samples to o. r0..r1: revs per minute across the block, load: 0..1, g0..g1: loudness.
-  void run(const MotorSpec &m, float *o, int n, float r0, float r1, float load, float g0, float g1, float dop) {
+  // deep: how much of the shaking of the whole car is heard, warm: how much of the edge is taken off.
+  void run(const MotorSpec &m, float *o, int n, float r0, float r1, float load, float g0, float g1, float dop, float deep = 0, float warm = 0) {
     if (!m.cyl) return;
     const float SR = 44100, inv = 1.f / n;
     const float rev = clampf((r1 - m.idle) / (m.red - m.idle), 0, 1.15f), calm = sat(1 - rev * 4);
@@ -39983,6 +40107,7 @@ struct Motor {
     const float inG = m.intakeG * load * load * (.3f + .7f * rev) * 1.4f, bg = m.bodyG * .55f, wh = m.whine * (.25f + .75f * load) * sat(rev * 2.5f),
                 rs = m.rasp, irs = 1 / (.4f + .6f * rs), two = m.bank ? 1.f : 0.f, breath = (.05f + .13f * load) * (.4f + rev),
                 kg = m.knock * (.65f + .35f * calm + .3f * load);
+    const float turns = r1 / 60, d1 = smooth(22, 62, turns) * (.35f + .65f * load), d2 = smooth(14, 40, turns * 2) * (.35f + .65f * load);  // nobody hears 12 Hz, it only uses up the loudspeaker
     for (int i = 0; i < n; i++) {
       float u = (i + 1) * inv, d = (r0 + (r1 - r0) * u) * shake * dop / 120 / SR;
       float x[2] = {carry[0], carry[1]};
@@ -40029,6 +40154,10 @@ struct Motor {
         z += (tap.bp(q) + .5f * shell.bp(q)) * kg * .16f;
       }
       if (wh > 0) z += (osc(ph * m.teeth * 2) + .4f * osc(ph * m.teeth * 3.02f)) * wh;
+      // The crank shakes the floor once and twice a turn. This is the weight of a car; without it an engine is only a buzz
+      z += (.62f * osc(ph * 2) * d1 + .50f * osc(ph * 4 + .2f) * d2 + .22f * osc(ph) * d1 * d1) * (1 + 1.6f * walk) * deep;
+      tone += (z - tone) * .105f;
+      z = lerp(z, tone * 1.18f, warm);
       o[i] += z * (g0 + (g1 - g0) * u) * m.gain;
     }
   }
@@ -40050,6 +40179,7 @@ struct RideIn {
   uint32_t key = 0;
   int kind = 0;
   bool own = false, engine = false;
+  int gear = 0;
   float rpm = 0, load = 0, speed = 0, slip = 0, scrape = 0, pedal = 0, spray = 0, soft = 0, deck = 0;
   bool horn = false, beep = false;
   float gain = 0, pan = 0, dop = 1, dull = 0;
@@ -40059,7 +40189,10 @@ struct Ride {
   RideIn in;
   uint32_t key = 0;
   Motor motor;
-  Svf t1, t2, wd, sk, sn, hf, sc[3], tw;
+  Svf t1, t2, t3, ts, wd, sk, sn, hf, sc[3], tw;
+  Reel reel[4];
+  int gear = 0;
+  float cut = 0, tire = 0, stray = 0, strayTo = 0, strayT = 0, mix = .5f, gustA = 0, bite = 0;
   Hiss nz{9};
   float rpm = 0, load = 0, speed = 0, slip = 0, scrape = 0, gain = 0, pan = 0, dop = 1, dull = 0, run = 0, hornE = 0, hornT = 0, boost = 0, whis = 0,
         sq[3] = {}, wob = 0, hp[4] = {}, beepT = 0, beepP = 0, tick = 0, tock = 0, seam = 0, chain = 0, lp1 = 0, lp2 = 0, popT = 0, wasLoad = 0, grain = 0,
@@ -40072,7 +40205,7 @@ struct Ride {
   };  // one-shots it wants played: shifts, backfires, air brakes
   // Renders n samples into o (mono, before distance) and returns whether anything sounded.
   template <class F>
-  bool run_(float *o, int n, F &&cue) {
+  bool run_(float *o, float *wide, int n, F &&cue) {  // wide: what the left ear hears more of than the right
     const float SR = 44100, dt = n / SR;
     if (in.key != key) {
       gain *= expf(-90 * dt);
@@ -40097,6 +40230,8 @@ struct Ride {
         run = q.engine;
         stopped = q.speed < 1;
         motor.reset(q.key);
+        gear = q.gear;
+        for (Reel &l : reel) l.at = 44100. * 5 * (.5f + .5f * nz());  // no two cars slide in step
       }
     }
     if (!key) return false;
@@ -40111,11 +40246,20 @@ struct Ride {
     const bool two = VEH[kind].cls != VC_CAR, heavy = kind == VK_TRUCK || kind == VK_BUS;
     e(gain, in.key == key ? t.gain : 0, 14);
     e(dop, t.dop, 12);
-    float r0 = e(rpm, t.engine ? std::max(t.rpm, m.idle * .92f) : 0, t.own ? 26 : 12), run0 = e(run, t.engine ? 1.f : 0.f, 9),
+    // changing up: the throttle closes for a moment, the revs fall into the next gear, then it pulls again
+    if (t.gear != gear) {
+      if (t.gear > gear && gear > 0 && load > .35f) {
+        cut = heavy ? .30f : two ? .09f : .15f;
+        if (nz() < .5f) wasLoad = 0;  // only now and then it also bangs in the pipe
+      }
+      gear = t.gear;
+    }
+    cut = std::max(0.f, cut - dt);
+    float r0 = e(rpm, t.engine ? std::max(t.rpm, m.idle * .92f) : 0, cut > 0 ? 15 : t.own ? 26 : 12), run0 = e(run, t.engine ? 1.f : 0.f, 9),
           h0 = e(hornE, t.horn ? 1.f : 0.f, t.horn ? HORN[kind].attack : 60);
-    e(load, t.engine ? t.load : 0, t.own ? 22 : 7);
+    e(load, t.engine ? t.load * (cut > 0 ? .12f : 1.f) : 0, cut > 0 ? 40 : t.own ? 13 : 7);
     e(speed, t.speed, 12);
-    e(slip, t.slip, t.slip > slip ? 26 : 13);
+    e(slip, t.slip, t.slip > slip ? 11 : 7);
     e(scrape, t.scrape, t.scrape > scrape ? 40 : 12);
     e(pan, t.pan, 14);
     e(dull, t.dull, 9);
@@ -40124,9 +40268,13 @@ struct Ride {
     e(spray, t.spray, 3);
     if (gain < .0008f && t.gain < .0008f) return false;
     memset(o, 0, sizeof(float) * n);
+    memset(wide, 0, sizeof(float) * n);
     if (m.cyl && run > .002f)
-      motor.run(m, o, n, std::max(200.f, r0), std::max(200.f, rpm), load, run0 * .34f * (1 + 1.3f * (1 - sat(load * 1.3f))),
-                run * .34f * (1 + 1.3f * (1 - sat(load * 1.3f))), dop);
+    {
+      const float calm = sat(1 - (rpm - m.idle) / (.35f * (m.red - m.idle))),
+                  lv = .34f * (1 + 1.3f * (1 - sat(load * 1.3f))) * (1 + .75f * calm) * (1 - .16f * load);  // idling is heard, and full throttle does not shout
+      motor.run(m, o, n, std::max(200.f, r0), std::max(200.f, rpm), load, run0 * lv, run * lv, dop, two ? .10f : .30f, t.own ? .42f : .22f);
+    }
     const float rev = m.cyl ? sat((rpm - m.idle) / (m.red - m.idle)) : 0;
     // lifting off at high revs: unburnt fuel goes bang in the pipe. Lorries sigh instead.
     if (t.engine && wasLoad > .72f && load < .5f && rev > .5f) {
@@ -40161,42 +40309,59 @@ struct Ride {
           o[i] += (osc(whis) * .020f + tw.bp(nz()) * .05f) * boost;
         }
     }
-    // tyres on the road, water thrown up by them, air around the body
-    const float sp = speed * dop, tr = powf(sat(speed / 38), 1.25f) * (heavy ? 1.5f : two ? .6f : 1), wn = powf(sat(speed / 50), 2) * (two ? 1.7f : 1);
+    // tyres on the road: a deep rumble through the floor, the hum of the tread, then water and air. Each ear hears its own side of the car
+    const float sp = speed * dop, tr = powf(sat(speed / 38), 1.15f) * (heavy ? 1.5f : two ? .6f : 1), wn = powf(sat(speed / 50), 2) * (two ? 1.7f : 1);
     if (tr > .0005f) {
-      t1.set((heavy ? 260 : 420) + sp * 9 - soft * 160, .9f);
-      t2.set(1300 + sp * 34 - soft * 700, .7f);
-      wd.set(500 + sp * 22, .5f);
-      const float a = tr * (.46f + soft * .5f), b = tr * (.20f + .55f * spray + soft * .12f), c = wn * .20f, dk = deck * tr * .20f, dp = 38.f + speed * 7.1f;
+      t1.set((heavy ? 210 : 300) + sp * 6 - soft * 120, .7f);
+      t2.set(1000 + sp * 26 - soft * 450, .6f);
+      t3.set(78 + sp * .5f, .8f);
+      ts.set(420 + sp * 9, .6f);
+      wd.set(420 + sp * 18, .5f);
+      gustA = gustA * .9985f + nz() * .012f;
+      const float a = tr * (.40f + soft * .5f), b = tr * (.11f + .55f * spray + soft * .12f), c = wn * .20f * (1 + 1.5f * clampf(gustA, -.5f, .5f)),
+                  dk = deck * tr * .20f, dp = 38.f + speed * 7.1f, rb = tr * (t.own ? 1.15f : .5f) * (1 + soft), sd = t.own ? tr * .26f + wn * .16f : 0;
       for (int i = 0; i < n; i++) {
         float x = nz(), y = nz();
         chain += dp / SR;
         chain -= floorf(chain);
-        o[i] += t1.bp(x) * a + t2.bp(y) * b + wd.bp(x) * c + (osc(chain) + .6f * osc(chain * 2) + .3f * osc(chain * 5)) * dk * (.8f + .2f * y);
+        o[i] += t1.bp(x) * a + t2.bp(y) * b + t3.lp(y) * rb + wd.bp(x) * c + (osc(chain) + .6f * osc(chain * 2) + .3f * osc(chain * 5)) * dk * (.8f + .2f * y);
+        if (sd > 0) wide[i] += ts.bp(nz()) * sd;
       }
     }
-    // tyres sliding: three notes that fight each other. In the wet they only hiss.
+    // Tyres sliding. First the rubber scrubs, a rough low sound; pushed harder it begins to sing, never on one steady note, and the longer it goes on the
+    // further it steps back. On grass and gravel there is only the ground being thrown about, in the wet mostly a hiss.
+    bite = std::max(0.f, bite - dt * 5);
     if (slip > .004f) {
-      const float dry = (1 - .8f * spray) * (1 - soft),
-                  base = (heavy                ? 470
-                          : two                ? 930
-                          : kind == VK_COMPACT ? 860
-                                               : 730) *
-                         (.92f + .16f * slip) * dop,
-                  lv = slip * (.4f + .6f * sat(speed / 9 + .3f));
-      wob = wob * .97f + nz() * .12f;
-      sk.set(base * 1.75f, .8f);
-      sn.set(2100 + 900 * slip - 900 * soft, .6f);
-      for (int i = 0; i < n; i++) {
-        float x = nz(), f = base * (1 + .035f * wob + .004f * x) / SR;
-        sq[0] += f;
-        sq[1] += f * 1.062f;
-        sq[2] += f * 1.51f;
-        for (float &q : sq) q -= floorf(q);
-        float s = tanhf(2.2f * (osc(sq[0]) + .8f * osc(sq[1]) + .45f * osc(sq[2])));
-        o[i] += (sk.bp(s + .4f * x) * .30f * dry + s * .05f * dry + sn.bp(x) * (.16f + .22f * spray + .3f * soft)) * lv;
+      const float go = sat(speed / 9 + .3f), dry = (1 - .8f * spray) * (1 - soft), sing = smooth(.34f, .95f, slip) * dry * go;
+      tire += ((sing > .1f ? 1.f : 0.f) - tire) * (1 - expf(-(sing > .1f ? .8f : 1.4f) * dt));
+      if ((strayT -= dt) < 0) {
+        strayT = .10f + .22f * fabsf(nz());
+        strayTo = nz();
       }
-    }
+      stray += (strayTo - stray) * (1 - expf(-7 * dt));
+      mix += (.5f + .5f * osc(gTime * .13f + (key & 15) * .07f) - mix) * (1 - expf(-2 * dt));
+      const float size = heavy ? .62f : two ? 1.16f : kind == VK_COMPACT ? 1.07f : kind == VK_MUSCLE ? .90f : .97f,
+                  rate = size * (.84f + .13f * sat(speed / 24) + .08f * slip + .055f * stray) * dop, sq_ = sing * (1 - .50f * tire) * (.85f + .25f * stray),
+                  sb = smooth(.02f, .50f, slip) * dry * go, gr = soft * smooth(.02f, .6f, slip) * go, hs = spray * smooth(.02f, .5f, slip) * go * (1 - soft);
+      const bool real = tyreTakes.ready.load(std::memory_order_acquire);
+      sk.set(real ? 3300 : 900 * size, real ? .6f : 1.1f);
+      sn.set(1900 + 700 * slip, .5f);
+      const float ga = sqrtf(mix), gb = sqrtf(1 - mix);
+      for (int i = 0; i < n; i++) {
+        const float x = nz();
+        float y = 0;
+        if (real) {
+          if (sq_ > .001f) y = (reel[0].next(tyreTakes.squeal[0], rate) * ga + reel[1].next(tyreTakes.squeal[1], rate * .96f) * gb) * sq_ * .62f;
+          if (sb > .001f) y += reel[2].next(tyreTakes.scrub[0], rate * .86f) * sb * .55f;
+          y = sk.lp(y);
+          if (gr > .001f) y += reel[3].next(tyreTakes.gravel[0], .8f + .3f * go) * gr * 1.1f;
+        } else
+          y = sk.bp(x) * (.30f * sb + .30f * sq_) + (gr > 0 ? sn.bp(x) * gr * .3f : 0);
+        if (hs > 0) y += sn.bp(x) * hs * .30f;
+        o[i] += y;
+      }
+    } else
+      tire = std::max(0.f, tire - dt);
     if (scrape > .004f) {
       sc[0].set(560, 3);
       sc[1].set(1480 + 500 * scrape, 4);
@@ -40206,7 +40371,7 @@ struct Ride {
         if (nz() > .985f) grain = nz() * 2.4f;
         grain *= .90f;
         float y = x * .45f + grain;
-        o[i] += (sc[0].bp(y) * .8f + sc[1].bp(y) * .75f + sc[2].bp(x * .5f + grain) * .4f) * scrape * .62f;
+        o[i] += (sc[0].bp(y) * .8f + sc[1].bp(y) * .75f + sc[2].bp(x * .5f + grain) * .4f) * scrape * .46f;
       }
     }
     // seams between the plates of the bridge go by under both axles
@@ -42324,7 +42489,11 @@ struct Mixer {
   Radio radio;
   std::atomic<bool> music{true};
   std::atomic<int> station{0};
+#ifdef _WIN32
+  GwAudio *unit = nullptr;
+#else
   AudioUnit unit = nullptr;
+#endif
   std::vector<Wave> bank[SX_N];
   std::atomic<bool> up[SX_N] = {}, songUp{false}, talkUp{false};
   Wave song, babble[4];
@@ -43013,10 +43182,10 @@ struct Mixer {
     for (int k = 0; k < RIDES; k++) {
       Ride &q = ride[k];
       q.in = in.ride[k];
-      float g0 = q.gain, x[CH];
+      float g0 = q.gain, x[CH], side[CH];
       const bool own = q.in.own;
       const float slow = in.slow, pan = own ? 0 : q.pan, gain = q.gain;
-      if (!q.run_(x, n, [&](const Ride::Cue &c) {
+      if (!q.run_(x, side, n, [&](const Ride::Cue &c) {
             if (c.sfx == SX_JOINT && !own && gain < .30f) return;
             spawn(c.sfx, c.vol * std::min(1.f, gain * 1.2f), pan, c.pitch * slow, 0, -1, q.dull, own);
           }))
@@ -43032,6 +43201,12 @@ struct Mixer {
         q.lp1 = q.lp2 = x[n - 1];
       }
       add(x, n, g0, q.gain, pan, own ? .08f : .20f, own ? nl : wl, own ? nr : wr);
+      if (own)
+        for (int i = 0; i < n; i++) {
+          const float w = side[i] * (g0 + (q.gain - g0) * i / n);
+          nl[i] += w;
+          nr[i] -= w;
+        }
       if (q.hornE > .01f)
         for (int i = 0; i < n; i++) ech[i] += x[i] * q.gain * .25f * q.hornE;
     }
@@ -43296,9 +43471,94 @@ struct Audio : Mixer {
       Noises f;
       f.nz = Hiss(777 + k * 131);
       f.r = Rng(31 + k);
-      bank[k] = f.get(k);
+      if (k >= SX_VOX && k < SX_VOX_END) {
+        if (k - SX_VOX >= (int)voices.c.size()) return;
+        bank[k].push_back(voices.wave(k - SX_VOX, SR));
+      } else
+        bank[k] = f.get(k);
+      if (k == SX_SHOUT || k == SX_SCREAM) recorded(k);
+      if (k == SX_SKID) tyreTakes.load();
+      if (k < SX_VOX) blend(k), soothe(k);
       up[k].store(true, std::memory_order_release);
       cost[k] = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+  }
+  // Cries come from the recordings too, in the order the mixer expects: the low ones first, then as many high ones.
+  void recorded(int k) {
+    std::vector<int> have[2];
+    for (int i = 0; i < (int)voices.c.size(); i++)
+      if (voices.c[i].mask >> (k == SX_SHOUT ? VX_SHOUT : VX_SCREAM) & 1) have[voices.c[i].fem].push_back(i);
+    const int n = (int)bank[k].size() / 2;
+    if (have[0].empty() || have[1].empty() || !n) return;
+    for (int g = 0; g < 2; g++)
+      for (int i = 0; i < n; i++) bank[k][g * n + i] = voices.wave(have[g][i % have[g].size()], SR);
+  }
+  static float loudest(const Wave &w) {  // of any twentieth of a second
+    float best = 1e-6f;
+    for (size_t i = 0; i < w.size(); i += 1100) {
+      float e = 0;
+      for (size_t j = i; j < std::min(w.size(), i + 2205); j++) e += w[j] * w[j];
+      best = std::max(best, e / 2205);
+    }
+    return sqrtf(best);
+  }
+  // Crashes, doors, glass and starters: the recording in front, as loud as the made-up sound was, and a little of that one underneath for its weight.
+  void blend(int k) {
+    auto lay = [&](int from, int to, int kind, float under) {
+      const std::vector<Wave> q = takes(kind);
+      if (q.empty()) return;
+      if (bank[k].empty()) {
+        bank[k] = q;
+        return;
+      }
+      for (int i = from; i < std::min(to, (int)bank[k].size()); i++) {
+        const Wave &t = q[(i - from) % q.size()];
+        Wave &w = bank[k][i];
+        const float g = loudest(w) / loudest(t) * .92f;
+        if (t.size() > w.size()) w.resize(t.size(), 0.f);
+        float top = 1e-6f;
+        for (size_t j = 0; j < w.size(); j++) {
+          w[j] = w[j] * under + (j < t.size() ? t[j] * g : 0);
+          top = std::max(top, fabsf(w[j]));
+        }
+        if (top > 1.15f)
+          for (float &v : w) v = 1.15f * tanhf(v / 1.15f);
+      }
+    };
+    switch (k) {
+      case SX_CRASH:
+        lay(0, 2, TK_LIGHT, .55f);
+        lay(2, 4, TK_MID, .60f);
+        lay(4, 6, TK_WRECK, .65f);
+        break;
+      case SX_THUD:
+        lay(0, 9, TK_THUD, .55f);
+        break;
+      case SX_GLASS:
+        lay(0, 9, TK_GLASS, .15f);
+        break;
+      case SX_DOOR:
+        lay(0, 9, TK_DOOR, .20f);
+        break;
+      case SX_START:
+        lay(0, 9, TK_START, 0);
+        break;
+      case SX_HANDBRAKE:
+        lay(0, 9, TK_BRAKE, 0);
+        break;
+    }
+  }
+  // The ear is sharpest between 2 and 5 kHz. Whatever is piercing there is turned down until it sits with the rest.
+  void soothe(int k) {
+    if (k == SX_CRASH || k == SX_SHOT || k == SX_SMG || k == SX_BOOM || k == SX_THUNDER || k == SX_START) return;  // short and meant to hit
+    for (Wave &w : bank[k]) {
+      Svf f;
+      f.set(3200, .7f, SR);
+      Wave q(w.size());
+      for (size_t i = 0; i < w.size(); i++) q[i] = f.bp(w[i]);
+      const float e = loudest(q);
+      if (e > .085f)
+        for (float &v : w) v *= powf(.085f / e, .75f);
     }
   }
   std::atomic<int> halves{0};
@@ -43356,6 +43616,22 @@ struct Audio : Mixer {
     while (!unit && !settled()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     Mixer::render(L, Rr, n);
   }  // offline: waits for the sounds to be made
+#ifdef _WIN32
+  void start() {
+    prepare();
+    radio.start((double)(time(nullptr) % 90000));
+    unit = gwAudioStart([](void *self, float *l, float *r, int n) { ((Audio *)self)->Mixer::render(l, r, n); }, this, (int)SR);
+  }
+  void stop() {
+    if (unit) {
+      gwAudioStop(unit);
+      unit = nullptr;
+    }
+    job = SX_N + 3;
+    join();
+    radio.stop();
+  }
+#else
   static OSStatus cb(void *self, AudioUnitRenderActionFlags *, const AudioTimeStamp *, UInt32, UInt32 n, AudioBufferList *io) {
     if (io->mNumberBuffers < 2) {
       for (UInt32 i = 0; i < io->mNumberBuffers; i++) memset(io->mBuffers[i].mData, 0, io->mBuffers[i].mDataByteSize);
@@ -43398,6 +43674,7 @@ struct Audio : Mixer {
     join();
     radio.stop();
   }
+#endif
   ~Audio() { stop(); }
 };
 static Audio snd;
@@ -43461,6 +43738,7 @@ struct Ears {
   }
   // How far a one-shot carries, in metres to half its loudness.
   static float reach(int s) {
+    if (s >= SX_VOX && s < SX_VOX_END) return 16;
     switch (s) {
       case SX_BOOM:
         return 65;
@@ -43827,7 +44105,10 @@ struct Ears {
       q.rpm = t.rpm;
       q.load = t.load;
       q.speed = t.sp;
-      q.slip = std::max(t.skid, smooth(.30f, 1.0f, c.slide) * sat(t.sp / 4 + sat((t.rpm - 2500) / 3000)) * (VEH[c.kind].cls == VC_CAR));
+      q.gear = t.gear;
+      // a car says itself how far its wheels slide; the diary only speaks for two wheels and for traffic on rails
+      q.slip = std::max(t.skid * (VEH[c.kind].cls == VC_CAR ? (mine ? 0.f : .6f) : .8f),
+                        smooth(.14f, 1.0f, c.slide) * sat(t.sp / 5 + sat((t.rpm - 2500) / 3000) * .8f) * (VEH[c.kind].cls == VC_CAR));
       q.scrape = t.scrape;
       q.pedal = t.pedal;
       q.spray = wet;
@@ -44773,6 +45054,20 @@ static void bendStep(Vehicle &c, vec3 kick, float dt) {
 
 // ---- noises, wreckage and broken parts ---------------------------------------
 static void noiseAt(int sfx, vec3 p, float vol, float pitch = 1) { snd.at(sfx, p, std::min(vol, 1.2f), pitch); }
+// Somebody at p says a recorded line of this kind. who: the same person always sounds the same. Returns what was said, or null when there is nothing to say.
+static const char *voiceAt(int kind, bool fem, vec3 p, float vol, int who, float *sec = nullptr, float rest = 20) {
+  static Rng r{4711};
+  const int i = voices.pick(kind, fem, r, gTime, rest);
+  if (i < 0) return nullptr;
+  auto &q = voices.c[i];
+  q.last = gTime;
+  const float pitch = .92f + .16f * ((uint32_t)who * 2654435761u >> 16 & 255) / 255.f;
+  if (sec) *sec = q.sec / pitch;
+  snd.at(SX_VOX + i, p, vol, pitch);
+  static const bool log = getenv("GRIDLOCK_STATS") != nullptr;
+  if (log) fprintf(stderr, "VOICE %d %s: %s\n", kind, fem ? "f" : "m", q.text.c_str());
+  return q.text.empty() ? nullptr : q.text.c_str();
+}
 
 // Where a part of a car is, body frame: middle and half size. Used when it comes off.
 static void partBox(int kind, int part, vec3 &c, vec3 &h) {
@@ -44885,6 +45180,12 @@ struct Debris {
     n.w = w;
     n.m = m;
     b[k] = n;
+  }
+  int wheels() const {  // loose ones on the street
+    int n = 0;
+    for (const Bit &o : b)
+      if (const int p = (o.mesh - 100) % VP_N; o.on && o.mesh >= 100 && p >= VP_WHEEL_FL && p <= VP_WHEEL_RR) n++;
+    return n;
   }
   void prop(int id, vec3 v, vec3 hitAt) {  // a fixture leaves the ground at speed v, struck at hitAt
     const Prop q = W.props[id];
@@ -45517,6 +45818,8 @@ static void driveCar(Shell &b, float dt) {
     noiseAt(SX_SKID, b.G, .20f + .35f * slide, debris.r.r(.92f, 1.08f) * (m > 4000 ? .75f : 1));
     c.sndT[0] = .24f;
   }
+  if (c.in.hand && !c.handWas && c.driver == DR_PLAYER && a > 1) noiseAt(SX_HANDBRAKE, b.G, .30f, debris.r.r(.94f, 1.05f));
+  c.handWas = c.in.hand;
   if (a > 1 || c.thr > .1f) c.exh += dt * (c.thr > .5f ? 14 : 7);
   if (c.engine && !dead && c.exh > 1 && len(b.G - hero.p) < 45 && a < 12) {
     c.exh = 0;
@@ -45578,11 +45881,14 @@ static void shed(Vehicle &c, float bang, vec3 out) {
   test(VP_GLASS_R, gr, 9, .17f);
   test(VP_GLASS_L, gl, 9, .11f);
   test(VP_GLASS_RT, gt, 9, .11f);
-  if (bang > 15)
-    for (int w = 0; w < 4; w++) {
-      vec3 h = wheelHub(c.kind, w, SUSP_REST, nullptr);
-      if (len(latticeAt(c.s(), c.d, h)) > .34f + .16f * nodeNoise(c.gen, w, 7)) tearOff(c, VP_WHEEL_FL + w, out + c.right() * (w & 1 ? 2.f : -2.f));
-    }
+  // A wheel hangs on by a lot of steel. Only the worst hits take one, never more than one of a car, and not while others still lie about
+  if (bang > 21 && !(c.broken >> VP_WHEEL_FL & 15) && debris.wheels() < 2) {
+    int worst = -1;
+    float most = .44f + .16f * nodeNoise(c.gen, 0, 7);
+    for (int w = 0; w < 4; w++)
+      if (float d = len(latticeAt(c.s(), c.d, wheelHub(c.kind, w, SUSP_REST, nullptr))); d > most) most = d, worst = w;
+    if (worst >= 0) tearOff(c, VP_WHEEL_FL + worst, out + c.right() * (worst & 1 ? 2.f : -2.f));
+  }
 }
 // What a hard hit leaves behind: flakes of paint and trim, crumbs on the road, a radiator that bursts and a horn that will not stop.
 static void scatter(Vehicle &c, vec3 at, vec3 v, float bang) {
@@ -45776,8 +46082,8 @@ inline void Garage::explode(int i, int by) {
         partBox(c.kind, p, m, h);
         tearOff(c, p, c.dir(norm(m - vec3{0, .5f, 0}) * q.r(4, 9)) + vec3{0, q.r(3, 8), 0});
       }
-    for (int w = 0; w < 4; w++)
-      if (q.chance(.3f)) tearOff(c, VP_WHEEL_FL + w, c.right() * ((w & 1 ? 1 : -1) * q.r(4, 9)) + vec3{0, q.r(3, 7), 0});
+    if (const int w = q.i(4); !(c.broken >> VP_WHEEL_FL & 15) && debris.wheels() < 2 && q.chance(.5f))
+      tearOff(c, VP_WHEEL_FL + w, c.right() * ((w & 1 ? 1 : -1) * q.r(4, 9)) + vec3{0, q.r(3, 7), 0});
     for (int n = 0; n < LN; n++) {
       vec3 o = norm(gHull[c.kind].rest[n] - vec3{0, c.s().cy * .6f, 0});
       c.dv[n] += (o * q.r(3, 11) + q.dir() * 4.f);
@@ -50373,7 +50679,7 @@ struct Life {
     bool on = false;
     int id = 0;
     vec3 p, v;
-    float yaw = 0, want = 1.3f, sp = 0, phase = 0, react = 0, sayT = 0;
+    float yaw = 0, want = 1.3f, sp = 0, phase = 0, react = 0, sayT = 0, voxT = -99;
     const char *say = nullptr;
     Look look;
     int rag = -1;
@@ -51220,6 +51526,31 @@ struct Life {
   static bool upset(const Npc &n) {
     return n.mode == M_FLEE || n.mode == M_COWER || n.mode == M_FIGHT || n.mode == M_CHASE || n.mode == M_HANDS || n.mode == M_DIVE;
   }
+  float voxAt = -99;  // when a recorded line was last heard
+  // Which recordings suit a situation. The rest are only written in a bubble.
+  static int recordedFor(const Lines &l) {
+    const Lines *p = &l;
+    auto is = [&](std::initializer_list<const Lines *> q) { return std::find(q.begin(), q.end(), p) != q.end(); };
+    return is({&L_JACKED, &L_JACKBIKE, &L_JACKBUS, &L_JACKTRUCK, &L_JACKCOP}) ? VX_JACK
+           : is({&L_NEAR, &L_BUMP, &L_HORN, &L_STARE})                        ? VX_HIT
+           : is({&L_DODGE})                                                   ? VX_DODGE
+           : is({&L_ANGRY})                                                   ? VX_ANGRY
+           : is({&L_HURT})                                                    ? VX_HURT
+           : is({&L_RISE})                                                    ? VX_RISE
+           : is({&L_GUN, &L_BOOM})                                            ? VX_GUN
+           : is({&L_FLEE})                                                    ? VX_FLEE
+           : is({&L_AIMED})                                                   ? VX_AIMED
+           : is({&L_GASP, &L_CRASH, &L_SPLASH, &L_STUNT})                     ? VX_WOW
+           : is({&L_LOOK})                                                    ? VX_LOOK
+           : is({&L_CHEER, &L_WATCH})                                         ? VX_CHEER
+           : is({&L_WALK, &L_NIGHT, &L_CHAT, &L_PARK, &L_ROAD})               ? VX_WALK
+           : is({&L_PHONE})                                                   ? VX_PHONE
+           : is({&L_VEND})                                                    ? VX_VEND
+           : is({&L_BUY})                                                     ? VX_BUY
+           : is({&L_YANK})                                                    ? VX_YANK
+           : is({&L_HAIL})                                                    ? VX_CALL
+                                                                              : VX_NONE;
+  }
   // One voice at a time in a huddle, and nothing that was heard a moment ago. loud: he speaks over whatever is being said.
   void speak(Npc &n, const Lines &l, bool loud = false) {
     if ((n.sayT > 0 && !loud) || len(n.p - me) > 24) return;
@@ -51231,6 +51562,15 @@ struct Life {
       }
     if (near >= (loud ? 6 : 4)) return;
     const char *w = nullptr;
+    if (const int k = recordedFor(l); k != VX_NONE && gTime - n.voxT > 1.2f && (gTime < voxAt || gTime - voxAt > (loud ? .35f : 1.6f))) {
+      float sec = 1;
+      if ((w = voiceAt(k, n.look.fem, n.p + vec3{0, 1.6f, 0}, loud ? 1.f : .7f, n.id, &sec))) {
+        voxAt = n.voxT = gTime;
+        n.say = w;
+        n.sayT = std::max(sec + .5f, 1.4f);
+        return;
+      }
+    }
     for (int k = 0; k < 9; k++) {
       const char *q = l.v[r.i(l.n)];
       bool old = false;
@@ -51245,7 +51585,7 @@ struct Life {
     n.say = w;
     n.sayT = 1.5f + .034f * (float)strlen(w);
   }
-  void shout(const Npc &n, float vol) { noiseAt(SX_SHOUT, n.p, vol, n.look.fem ? r.r(1.45f, 1.7f) : r.r(.85f, 1.05f)); }
+  void shout(const Npc &n, float vol) { if (gTime - n.voxT > 1.5f || gTime < n.voxT) noiseAt(SX_SHOUT, n.p, vol, n.look.fem ? r.r(1.45f, 1.7f) : r.r(.85f, 1.05f)); }
   void look(Npc &n, vec3 at, float t) {
     n.eye = at;
     n.eyeT = std::max(n.eyeT, t);
@@ -51708,8 +52048,8 @@ struct Life {
     n.from = from;
     rag[q].start(s, n.v);
     rag[q].hit(at_, dv);
-    shout(n, .45f);
     if (n.hp > 0) speak(n, L_HURT, true);
+    shout(n, .45f);
   }
   // Hit, and still standing: some have had enough of this town.
   void provoke(int i, vec3 from) {
@@ -53594,7 +53934,7 @@ struct Traffic {
   long tick = 0;
   uint32_t tickets = 0;
   vec3 last{1e6f, 0, 0}, mid{1e6f, 0, 0}, spotMid{1e6f, 0, 0};
-  float actT = 0, jam = 0, hum = 0, hornAt = 0, clock_ = 0, ease = 1;
+  float actT = 0, jam = 0, hum = 0, hornAt = 0, clock_ = 0, ease = 1, level = .4f;
   bool ready = false;
   int kerb = 0;  // ease: share of the usual traffic, set by a running job every tick. clock_: the time the drivers live in; behind gTime while the streets are
                  // being filled. kerb: parked cars close enough to want a slot
@@ -57932,7 +58272,14 @@ void Police::say(Actor &n, const char *s, float t) {
   if (n.sayT > 0) return;
   n.say = s;
   n.sayT = t;
-  if (len(n.p - hero.p) < 30) noiseAt(SX_SHOUT, n.p + vec3{0, 1.6f, 0}, .5f, n.look.fem ? 1.5f : r.r(.86f, 1.05f));
+  if (len(n.p - hero.p) < 30) {
+    float sec = t;
+    const char *w = strstr(s, "olice") || strstr(s, "Freeze") || strstr(s, "Stop") ? voiceAt(VX_COP, n.look.fem, n.p + vec3{0, 1.6f, 0}, .9f, n.id, &sec, 8) : nullptr;
+    if (w)
+      n.say = w, n.sayT = std::max(t, sec + .4f);
+    else
+      noiseAt(SX_SHOUT, n.p + vec3{0, 1.6f, 0}, .5f, n.look.fem ? 1.5f : r.r(.86f, 1.05f));
+  }
 }
 
 // Somebody strikes or shoots one of them. dmg 0..1 of an ordinary man's health.
@@ -63285,7 +63632,7 @@ inline void Traffic::reset(vec3 c) {
   coverage(c);
   for (int pass = 0; pass < 3; pass++)
     for (auto &q : act) {
-      const float L = gMap.lane[q.lane].len, n = q.want * ease * L / 3;
+      const float L = gMap.lane[q.lane].len, n = q.want * ease * level * L / 3;
       int k = (int)n + (r.f() < n - (int)n);
       while (k-- > 0) put(q.lane, r.r(4, L - 4), true);
     }
@@ -63337,7 +63684,7 @@ inline void Traffic::refill(vec3 c) {
   // limit for all of them together too. A chase empties the streets: people hear it coming
   coverage(c);
   if (act.empty()) return;
-  const float few = ease * (1 - .6f * sat(jam * 8 - .1f)) * (hero.heat > 2 ? .38f : hero.heat > 1 ? .55f : 1.f), soon = 1 + 2.5f * sat(jam * 8 - .1f);
+  const float few = ease * level * (1 - .6f * sat(jam * 8 - .1f)) * (hero.heat > 2 ? .38f : hero.heat > 1 ? .55f : 1.f), soon = 1 + 2.5f * sat(jam * 8 - .1f);
   float all = 0;
   for (auto &q : act) all += q.want * gMap.lane[q.lane].len;
   all = (all * 1.2f + 60) * few;
@@ -64422,7 +64769,7 @@ inline void Traffic::ponder(int i, float dt) {
                                                                   : .035f)) ||
        (a.quiet > 0 && a.foe >= 0 && a.foe < 1000 && ag[a.foe].quiet <= 0 && ag[a.foe].v < .3f && a.rude > .5f && r.chance(.06f)))) {
     blow(a, him ? .55f : .42f);
-    if (him && near < 16 && car && r.chance(.3f)) noiseAt(SX_SHOUT, a.p + vec3{0, 1, 0}, .5f, a.gen & 1 ? 1.6f : 1);
+    if (him && near < 16 && car && r.chance(.3f)) voiceAt(VX_HIT, a.gen & 1, a.p + vec3{0, 1, 0}, .55f, (int)a.gen);
   }
   if (a.want < -5 && a.v > 4 && a.honk < -1 && r.chance(.1f)) {
     blow(a, .5f);
@@ -64521,7 +64868,6 @@ inline void Traffic::getOut(Agent &a, int mood) {
   q.y = W.ground(q.x, q.z, c.p.y + .8f).y;
   life.stepOut(q, atan2f(hero.p.z - q.z, hero.p.x - q.x) + (mood ? PI : 0), who, mood);
   noiseAt(SX_DOOR, q, .5f);
-  if (!mood) noiseAt(SX_SHOUT, q + vec3{0, 1.6f, 0}, .8f, who.fem ? 1.6f : 1);
   c.driver = DR_NONE;
   c.door = c.s().cls == VC_CAR && a.kind != VK_BUS ? 1.f : 0;
   c.locked = false;
@@ -64575,7 +64921,7 @@ inline void Traffic::crashed(int i, float dt) {
       getOut(a, (a.gen >> 6) % 3 == 0);
       return;
     }
-    if (him) noiseAt(SX_SHOUT, c.p + vec3{0, 1, 0}, .7f, a.gen & 1 ? 1.6f : 1), a.honk = 0, blow(a, .5f);
+    if (him) voiceAt(VX_ANGRY, a.gen & 1, c.p + vec3{0, 1, 0}, .8f, (int)a.gen), a.honk = 0, blow(a, .5f);
     a.st = T_BACK;
     a.tm = 0;
     a.wait = 0;
@@ -69861,6 +70207,11 @@ struct KeySheet {
   std::vector<KeyRow> brief;
   std::vector<KeyGroup> all;
 };  // brief: the strip at the foot of the screen, most important first
+#ifdef _WIN32
+#define FULL_KEY "F11"
+#else
+#define FULL_KEY "CMD F"
+#endif
 static const KeySheet &keySheet(int g) {
   static const KeyGroup GAME = {"GAME",
                                 {{"M", "City map"},
@@ -69869,7 +70220,7 @@ static const KeySheet &keySheet(int g) {
                                  {"Z", "Replay"},
                                  {"C", "Camera"},
                                  {"B", "Music on / off"},
-                                 {"CMD F", "Full screen"}}},
+                                 {FULL_KEY, "Full screen"}}},
                         DIAL = {"GAME",
                                 {{"M", "City map"},
                                  {"TAB", "This list"},
@@ -69877,7 +70228,7 @@ static const KeySheet &keySheet(int g) {
                                  {"Z", "Replay"},
                                  {"C", "Camera"},
                                  {"B", "Next radio station"},
-                                 {"CMD F", "Full screen"}}};
+                                 {FULL_KEY, "Full screen"}}};
   static const KeySheet S[GU_N] = {
       {"ON FOOT",
        IC_WALK,
@@ -72281,7 +72632,7 @@ struct SaveData {
   double secs = 0, way[4] = {};
   bool gone = false, asked = false, pinned = false;  // gone: the Vesper at the barricade has been taken; asked: Murray has rung about his cars
   bool music = true, shake = true, invert = false, mute = false;
-  int gain = 2, sky = 0, view[2] = {};  // the options, which outlive a game. mute: car radios stay off; view: the cameras
+  int gain = 2, sky = 0, cars = 1, view[2] = {};  // the options, which outlive a game. cars: how much traffic. mute: car radios stay off; view: the cameras
   bool begun() const { return jobs || secs >= 1; }
   // Every line of the file: written, read and compared through this one list, what matters most first.
   template <class V>
@@ -72327,6 +72678,7 @@ struct SaveData {
     v.num("invert", invert, 0, 1);
     v.num("mouse", gain, 0, 4);
     v.num("weather", sky, 0, 3);
+    v.num("traffic", cars, 0, 3);
     v.num("radio_off", mute, 0, 1);
     v.row("camera", view, 2, 0, 2);
   }
@@ -72441,12 +72793,19 @@ struct Saves {
   }  // result: 1 written, 2 not
 
   static std::string folder() {
+#ifdef _WIN32
+    const char *h = getenv("APPDATA");
+    std::string d = h && *h ? std::string(h) + "/GRIDLOCK 02" : "";
+    std::replace(d.begin(), d.end(), '\\', '/');
+    return d;
+#else
     const char *h = getenv("HOME");
     if (!h || *h != '/') {
       const passwd *w = getpwuid(getuid());
       h = w ? w->pw_dir : nullptr;
     }
     return h && *h == '/' ? std::string(h) + "/Library/Application Support/GRIDLOCK 02" : "";
+#endif
   }
   static std::string text(SaveData d) {
     SaveOut o;
@@ -72478,6 +72837,13 @@ struct Saves {
     d.mend();
     return known >= 3;
   }
+  static int replaceFile(const char *from, const char *to) {
+#ifdef _WIN32
+    return gwReplaceFile(from, to);
+#else
+    return rename(from, to);
+#endif
+  }
   static bool write(const std::string &dir, const char *name, const std::string &s) {
     if (dir.empty()) return false;
     for (size_t i = 1; i <= dir.size(); i++)
@@ -72494,7 +72860,7 @@ struct Saves {
         break;
     }
     bool ok = n == s.size() && !fsync(f);
-    ok = !close(f) && ok && !rename(tmp.c_str(), to.c_str());
+    ok = !close(f) && ok && !replaceFile(tmp.c_str(), to.c_str());
     if (!ok) unlink(tmp.c_str());
     return ok;
   }
@@ -72520,7 +72886,7 @@ struct Saves {
       SaveData q;
       const bool blank = ok && s.find_first_not_of(" \t\r\n") == std::string::npos;
       if (!ok || (!blank && !parse(s, q)))
-        rename(f.c_str(), aside.c_str());
+        replaceFile(f.c_str(), aside.c_str());
       else if (!blank) {
         held = q;
         if (text(q) != s) write(dir, "save.bad.txt", s);
@@ -72700,7 +73066,7 @@ struct Front {
   bool quit = false, title = true, direct = false, asked = false;
   Tally tally;  // asked: QUIT in the middle of a game wants a second press. direct: the map was opened from the game and closes back into it
   bool shake = true, invert = false;
-  int gain = 2, sky = 0;
+  int gain = 2, sky = 0, cars = 1;
   float startHour = 17.1f;  // options
   vec2 mouse{-1, -1};
   bool moved = false, press = false, click = false;
@@ -72772,6 +73138,8 @@ struct Front {
   // ---- what the options do ----
   void apply(float dt) {
     t += dt;
+    static const float LEVEL[] = {.12f, .4f, .7f, 1};
+    traffic.level = LEVEL[cars];
     if (!sky) return;
     auto to = [&](float &v, float w, float k) { v = v < w ? std::min(w, v + k * dt) : std::max(w, v - k * dt); };
     to(gEnv.rain, sky == 2 ? .85f : 0, .25f);
@@ -72806,18 +73174,23 @@ struct Front {
       case 5:
         sky = (sky + d + 4) % 4;
         break;
+      case 6:
+        cars = (cars + d + 4) % 4;
+        break;
     }
   }
-  static const int OPT_N = 6;
+  static const int OPT_N = 7;
   std::string optValue(int i) const {
     static const char *D[] = {"DAWN", "MORNING", "NOON", "AFTERNOON", "GOLDEN HOUR", "NIGHT", "MIDNIGHT"}, *S[] = {"AS IT COMES", "CLEAR", "RAIN", "FOG"},
-                      *G[] = {"SLOW", "EASY", "NORMAL", "QUICK", "FAST"};
+                      *G[] = {"SLOW", "EASY", "NORMAL", "QUICK", "FAST"},
+                      *T[] = {"NEARLY NONE", "LIGHT", "BUSY", "RUSH HOUR"};
     return i == 0   ? snd.music ? "ON" : "OFF"
            : i == 1 ? shake ? "ON" : "OFF"
            : i == 2 ? invert ? "ON" : "OFF"
            : i == 3 ? G[gain]
            : i == 4 ? D[dayPart(title ? startHour : gEnv.hour)]
-                    : S[sky];
+           : i == 5 ? S[sky]
+                    : T[cars];
   }
 
   // ---- handling. Returns what the game should do ----
@@ -72841,7 +73214,7 @@ struct Front {
     if (!asked) return "";
     if (id == 7) return "The new game takes the place of the saved one.";
     if (id == 5 && !title)
-      return saves.lost          ? "The save file cannot be written on this Mac."
+      return saves.lost          ? "The save file cannot be written on this computer."
              : missions.cur >= 0 ? "The job you are on starts over next time."
                                  : "Next time you start at home, with all you have.";
     return "";
@@ -73132,8 +73505,8 @@ struct Front {
     Hud::list(tab, x + 26, y + 84, w - 50, h - 92, z);
   }
   void options(float x, float y, float w) {
-    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather"};
-    static const int I[OPT_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN};
+    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Traffic"};
+    static const int I[OPT_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_CAR};
     ink.text(FN_STEN, 25, x + 28, y + 32, C(Ink::CAB), "HOW YOU LIKE IT");
     ink.checkRow(x + 22, y + 56, w - 44, 3.6f, .85f);
     const float vw = 236, vx = x + w - vw - 30;
@@ -73347,6 +73720,7 @@ void Saves::keep(SaveData &d) const {
   d.invert = front.invert;
   d.gain = front.gain;
   d.sky = front.sky;
+  d.cars = front.cars;
   d.mute = ears.mute;
   d.view[0] = cam.mode;
   d.view[1] = mcam.mode;
@@ -73358,6 +73732,7 @@ void Saves::options() const {
   front.invert = d.invert;
   front.gain = d.gain;
   front.sky = d.sky;
+  front.cars = d.cars;
   ears.mute = d.mute;
   cam.mode = d.view[0];
   mcam.mode = d.view[1];
@@ -74077,7 +74452,7 @@ struct Pacer {
       }
     } else {
       slip = b - flip < .7 / hz ? slip + 1 : std::max(0, slip - 1);
-      if (slip > 30) {
+      if (slip > 6) {
         loose = true;
         slip = 0;
       }
@@ -74086,7 +74461,9 @@ struct Pacer {
   }
 };
 
-#ifndef GAME_TEST
+#if defined(_WIN32) && !defined(GAME_TEST)
+#include "windows/window.inc"
+#elif !defined(GAME_TEST)
 // ---- Cocoa, spoken through the Objective-C runtime --------------------------
 template <class Ret, class... A>
 static Ret msg(id o, const char *s, A... a) {

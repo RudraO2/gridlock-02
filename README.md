@@ -24,6 +24,18 @@ clang++ -std=c++17 -O2 gridlock.cpp -o gridlock \
 
 The game uses macOS frameworks and needs no extra assets or libraries.
 
+## Run it on Windows
+
+You need Windows 10 or 11, a graphics card with OpenGL 4.1 and a processor with AVX2. Install the compiler once with
+
+```bat
+winget install MartinStorsjo.LLVM-MinGW.UCRT
+```
+
+then run `windows\build.bat` and start `gridlock.exe`. The Windows code is in the `windows` folder. The game itself is the same file as on macOS. Fonts come from the PC, so signs look slightly different from the Mac version.
+
+**F11** or **Alt+Enter** switches full screen. **F3** shows or hides frame rate, the slowest frame of the last second as a rate, processor and graphics time per frame, and the height the city is drawn at. Progress is saved in `%APPDATA%\GRIDLOCK 02\save.txt`.
+
 ## First ride
 
 Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land a trick or wreck a car, then hit **Z** to watch the replay.
@@ -42,4 +54,4 @@ Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land 
 | Tab | Show all controls |
 | Esc | Pause |
 
-Progress is saved in `~/Library/Application Support/GRIDLOCK 02/save.txt`.
+On macOS, progress is saved in `~/Library/Application Support/GRIDLOCK 02/save.txt`.
