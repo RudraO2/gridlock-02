@@ -537,3 +537,170 @@ static void far() {
   alone = true;
 }
 }  // namespace lab
+namespace lab {
+// What happens at so many stars: he stands in the street and does nothing, runs, or shoots at whoever he sees. Several goes each.
+static void law(int st, int goes) {
+  static const char *WAY[] = {"stands still", "runs about", "shoots back, rifle", "shoots back, crouched"};
+  for (int way = 0; way < 4; way++) {
+    float first = 0, end = 0, hurt = 0;
+    int dead = 0, busted = 0, kills = 0, most = 0, gas = 0, loads = 0;
+    std::map<int, int> seen_;
+    for (int g = 0; g < goes; g++) {
+      quiet();
+      alone = false;
+      dummy = -2;
+      gFallen.clear();
+      police.clear();
+      police.gasT = 0;
+      for (auto &q : police.u) q.on = false;
+      const vec3 at = g & 1 ? vec3{796, 0, 640} : vec3{270, 0, 250};
+      W.stream(at, {0, 0, 0}, true);
+      player.toFoot({at.x, W.ground(at.x, at.z, 5).y, at.z}, 0);
+      traffic.level = .4f;
+      for (int q = 0; q < 60; q++) tick();
+      hero.has[WP_RIFLE] = true, hero.ammo[WP_RIFLE] = 300, hero.clip[WP_RIFLE] = 30, hero.hp = 1, hero.armor = 0;
+      if (way > 1) player.choose(WP_RIFLE);
+      police.raise((float)st, st);
+      float t = 0, met = 0;
+      bool out[LAW_N] = {};
+      const float T = 150;
+      while (t < T && !hero.dead && !hero.busted) {
+        hero.heat = std::max(hero.heat, st - .4f);
+        police.unseen = 0;
+        police.last = hero.p;
+        hands(0, 0);
+        if (way == 1) {
+          key(K_UP, true);
+          key(K_MANUAL, hero.stamina > .3f);
+          mcam.yaw += sinf(t * .4f) * .006f;
+          hero.look = yawDir(mcam.yaw);
+        }
+        key(K_X, way == 3);
+        if (way > 1) {
+          int b = -1;
+          float bd = 60;
+          for (int k = 0; k < LAW_N; k++)
+            if (police.a[k].on && !police.a[k].out)
+              if (const float d = len(police.a[k].p - hero.p); d < bd && W.clear(hero.p + vec3{0, 1.5f, 0}, police.a[k].p + vec3{0, 1.2f, 0})) bd = d, b = k;
+          player.camEye = hero.p + vec3{0, 1.7f, 0};
+          if (b >= 0) look(player.chestOf(NPC_N + b) + police.r.dir() * .22f);
+          game.in.down[K_AIM] = true;
+          game.in.down[K_FIRE] = b >= 0 && fmodf(t, .75f) < .34f;  // bursts, and he is no machine
+        }
+        const float h0 = hero.hp;
+        tick();
+        if (police.tick % 20 == 0) W.stream(hero.p, hero.v);
+        hurt += std::max(0.f, h0 - hero.hp);
+        t += DT;
+        int n = 0;
+        for (int k = 0; k < LAW_N; k++) {
+          const Actor &q = police.a[k];
+          if (!q.on) out[k] = false;
+          if (q.on && q.out && !out[k]) out[k] = true, kills++;
+          n += q.on && !q.out;
+          if (q.on && !q.out && len(q.p - hero.p) < 30) {
+            if (!met) met = t;
+            if (police.tick % 120 == 0) seen_[q.weapon]++;
+          }
+          loads += q.on && q.load > 0 && police.tick % 120 == 0;
+        }
+        most = std::max(most, n);
+        gas += !arsenal.clouds.empty() && police.tick % 120 == 0;
+      }
+      first += met;
+      end += t;
+      dead += hero.dead;
+      busted += hero.busted;
+      hero.dead = hero.busted = false;
+      hero.deadT = 0;
+      key(K_AIM, false), key(K_FIRE, false), key(K_X, false), key(K_MANUAL, false), hands(0, 0);
+    }
+    printf("%d stars, %-22s | met after %4.1f s | over after %5.1f s: %d dead, %d cuffed, %d still standing | %.1f officers down a minute, at most %d there | gas %.0f s | loading %.0f s |", st, WAY[way], first / goes, end / goes, dead, busted, goes - dead - busted, kills * 60 / end, most, (float)gas / goes, (float)loads / goes);
+    int all = 0;
+    for (auto &q : seen_) all += q.second;
+    for (auto &q : seen_) printf(" %s %d%%", ARMS[q.first].name, 100 * q.second / std::max(1, all));
+    printf("\n");
+    fflush(stdout);
+  }
+  alone = true;
+  dummy = -1;
+}
+}  // namespace lab
+namespace lab {
+// A pursuit: he drives away through the real streets at so many stars, along the roads and as fast as a decent player would. What do they manage, and how much
+// is left of his car?
+static void chase(int st, int goes, int kind) {
+  float dist = 0, secs = 0, health = 0, near_ = 0, hit = 0, shotsAt = 0, block = 0, stopped = 0, hurt = 0;
+  int dead = 0, busted = 0, wreck = 0, lost = 0, units = 0;
+  for (int g = 0; g < goes; g++) {
+    quiet();
+    alone = false;
+    dummy = -2;
+    police.clear();
+    for (auto &q : police.u) q.on = false;
+    const vec3 at = g % 3 == 0 ? vec3{796, 0, 640} : g % 3 == 1 ? vec3{270, 0, 250} : vec3{1140, 0, -200};
+    W.stream(at, {0, 0, 0}, true);
+    traffic.level = .4f;
+    const int i = seat(kind, at, -PI / 2);
+    Vehicle &c = cars.v[i];
+    c.stolen = true;
+    hero.hp = 1, hero.armor = 0;
+    police.raise((float)st, st);
+    Pilot me;
+    vec3 to = at;
+    float t = 0, stuckT = 0, toT = 0, free_ = 0;
+    const float T = 120;
+    vec3 was = c.p;
+    while (t < T && !hero.dead && !hero.busted && hero.veh == i && !c.wrecked) {
+      hero.heat = std::max(hero.heat, st - .4f);
+      if ((toT -= DT) <= 0 || len(flat(to - c.p)) < 45) {  // on to some place three to six hundred metres on, not back the way he came
+        toT = 30;
+        for (int q = 0; q < 12; q++) {
+          std::vector<int> ln;
+          gMap.around(c.p + turned(norm(flat(c.v) + flat(c.fwd())), police.r.r(-1.2f, 1.2f)) * police.r.r(300, 600), 60, ln);
+          if (ln.empty()) continue;
+          to = gMap.at(ln[0], gMap.lane[ln[0]].len * .5f);
+          break;
+        }
+      }
+      const VehCtl k = me.drive(c, to, {0, 0, 0}, 30, true, DT);
+      hands(0, 0);
+      game.in.down[K_UP] = k.thr > .1f;
+      game.in.down[K_DOWN] = k.brk > .1f || k.thr < -.1f;
+      game.in.down[K_OLLIE] = k.hand;
+      game.in.down[K_LEFT] = k.steer < -.12f, game.in.down[K_RIGHT] = k.steer > .12f;
+      const float h0 = hero.hp;
+      tick();
+      if (police.tick % 20 == 0) W.stream(hero.p, hero.v);
+      for (auto &e : gEvents.last) {
+        if (e.type == EV_CRASH && e.who == i && e.by == DR_COP) hit++;
+        if (e.type == EV_SHOT && e.by == DR_COP) shotsAt++;
+      }
+      hurt += std::max(0.f, h0 - hero.hp);
+      t += DT;
+      dist += len(c.p - was);
+      was = c.p;
+      int n = 0;
+      for (auto &q : police.u)
+        if (q.on && q.law && q.crew > 0 && q.task == Squad::CHASE && len(cars.v[q.car].p - c.p) < 40) n++;
+      near_ += n * DT;
+      units = std::max(units, n);
+      if (len(c.v) < 2) stopped += DT;
+      if (police.unseen > 1.2f) free_ += DT;
+      for (float s : police.stripT) block += s > 0 ? DT : 0;
+    }
+    secs += t;
+    lost += free_ > 0;
+    health += c.health;
+    dead += hero.dead, busted += hero.busted, wreck += c.wrecked;
+    hero.dead = hero.busted = false;
+    hero.deadT = 0;
+    hands(0, 0);
+    key(K_OLLIE, false);
+  }
+  printf("%d stars, %s: %.0f s and %.1f km each, %.0f km/h; %d dead, %d cuffed, %d burnt out of %d | car %.0f%% well, he lost %.0f%% | %.1f cruisers within 40 m, at most %d; %.1f bumps and %.0f shots a minute; standing %.0f%% of the time\n", st,
+         VEH[kind].name, secs / goes, dist / goes / 1000, dist / secs * 3.6f, dead, busted, wreck, goes, 100 * health / goes, 100 * hurt / goes, near_ / secs, units, hit * 60 / secs, shotsAt * 60 / secs, 100 * stopped / secs);
+  alone = true;
+  dummy = -1;
+}
+}  // namespace lab

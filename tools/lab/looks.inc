@@ -255,3 +255,69 @@ static void ride() {
   go(VK_SPORTBIKE, "bike", -.8f, WP_SMG);
 }
 }  // namespace lab
+namespace lab {
+// The police at four and five stars, seen as the player sees them and from the side.
+static void siege() {
+  quiet();
+  alone = false;
+  dummy = -2;
+  const vec3 at{796, 0, 640};
+  player.toFoot({at.x, W.ground(at.x, at.z, 5).y, at.z}, -PI / 2);
+  player.board = false;
+  mcam.init = false;
+  play(1);
+  arm(WP_RIFLE);
+  police.raise(4.6f, 5);
+  int n = 0;
+  float gasSeen = 0;
+  for (float t = 0; t < 60 && n < 5; t += .25f) {
+    hero.hp = 1, hero.heat = 4.8f;
+    int b = -1, near_ = 0;
+    float bd = 40;
+    for (int k = 0; k < LAW_N; k++)
+      if (police.a[k].on && !police.a[k].out)
+        if (const float d = len(police.a[k].p - hero.p); d < bd) bd = d, b = k, near_++;
+    key(K_AIM, b >= 0);
+    if (b >= 0) aimAtPoint(police.a[b].p + vec3{0, 1.2f, 0});
+    play(.25f);
+    if (hero.dead || hero.busted) break;
+    if (near_ >= 3 && bd < 22 && fmodf(t, 3) < .25f) {
+      shot(fmt("siege_%d", n), 2);
+      const View keep = seen;
+      const Actor &q = police.a[b];
+      const vec3 f = yawDir(q.yaw);
+      seen = from(q.p + f * 3.4f + cross(f, vec3{0, 1, 0}) * 1.6f + vec3{0, 1.6f, 0}, q.p + vec3{0, 1.1f, 0}, .85f);
+      shot(fmt("siege_%d_near", n), 2);
+      seen = keep;
+      n++;
+    }
+    gasSeen += !arsenal.clouds.empty() * .25f;
+    if (gasSeen > 3 && gasSeen < 3.3f) {
+      const View keep = seen;
+      seen = from(hero.p + vec3{-9, 4, 9}, hero.p + vec3{0, 1, 0}, .9f);
+      shot("siege_gas", 2);
+      seen = keep;
+      shot("siege_gas_eye", 2);
+    }
+  }
+  key(K_AIM, false);
+  alone = true;
+  dummy = -1;
+}
+}  // namespace lab
+namespace lab {
+static void gasOnly() {
+  const vec3 at{796, 0, 640};
+  stage(at, -PI / 2);
+  arsenal.toss(WP_GRENADE, {at.x, 1.5f, at.z - 9}, {0, 2, 7}, DR_COP, true);
+  play(3.5f);
+  printf("clouds %zu", arsenal.clouds.size());
+  for (auto &c : arsenal.clouds) printf(" at %.1f %.1f %.1f, t %.1f, thickness at his face %.2f, choke %.2f", c.p.x - hero.p.x, c.p.y - hero.p.y, c.p.z - hero.p.z, c.t, arsenal.haze(hero.p + vec3{0, 1.3f, 0}), player.choke);
+  printf("\n");
+  shot("gas_eye", 2);
+  const View keep = seen;
+  seen = from(hero.p + vec3{-8, 3, 7}, hero.p + vec3{0, 1, 0}, .9f);
+  shot("gas_side", 2);
+  seen = keep;
+}
+}  // namespace lab

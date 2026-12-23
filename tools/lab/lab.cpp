@@ -1,6 +1,7 @@
 // Plays the real game by script, without window, sound or graphics card, and prints or draws what happens. See lab.sh.
 #define GAME_TEST
 #include "../../gridlock.cpp"
+#include <map>
 #include "screen.inc"
 #include "tests.inc"
 #include "looks.inc"
@@ -8,7 +9,7 @@
 int main(int n, char **a) {
   const std::string what = n > 1 ? a[1] : "";
   auto num = [&](int i, float o) { return n > i ? (float)atof(a[i]) : o; };
-  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride"};
+  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas"};
   bool look = getenv("LAB_SEE");
   for (auto q : LOOK) look |= what == q;
   if (look) {
@@ -26,6 +27,8 @@ int main(int n, char **a) {
   else if (what == "kerb") lab::kerb();
   else if (what == "arms") lab::arms();
   else if (what == "far") lab::far();
+  else if (what == "chase") lab::chase((int)num(2, 3), (int)num(3, 4), (int)num(4, VK_SEDAN));
+  else if (what == "law") lab::law((int)num(2, 3), (int)num(3, 4));
   else if (what == "lock") lab::lock((int)num(2, 0), num(3, 20));
   else if (what == "why") lab::why(num(2, 60));
   else if (what == "wreck") lab::wreck((int)num(2, VK_SEDAN), num(3, 0));
@@ -35,7 +38,9 @@ int main(int n, char **a) {
   else if (what == "probe") lab::probe();
   else if (what == "blasts") lab::blasts();
   else if (what == "ride") lab::ride();
-  else printf("lab drive [kind] | crash | kerb | arms | far | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride\n");
+  else if (what == "siege") lab::siege();
+  else if (what == "gas") lab::gasOnly();
+  else printf("lab drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege\n");
   fflush(stdout);
   W.shut();
   _exit(0);
