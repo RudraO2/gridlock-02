@@ -56,6 +56,8 @@ extern PFNGLDISABLEPROC gw_glDisable;
 #define glDisable gw_glDisable
 extern PFNGLDRAWARRAYSPROC gw_glDrawArrays;
 #define glDrawArrays gw_glDrawArrays
+extern PFNGLDRAWARRAYSINSTANCEDPROC gw_glDrawArraysInstanced;
+#define glDrawArraysInstanced gw_glDrawArraysInstanced
 extern PFNGLDRAWBUFFERPROC gw_glDrawBuffer;
 #define glDrawBuffer gw_glDrawBuffer
 extern PFNGLDRAWELEMENTSPROC gw_glDrawElements;
