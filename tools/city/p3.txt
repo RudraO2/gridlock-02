@@ -1,0 +1,58 @@
+<<<<
+// The glass of one window: q runs over the opening from lo to up (metres), id its hash, V3 the view in wall space (z inwards). Rooms up close, a flat average far away.
+vec3 windowCol(vec2 q,vec2 lo,vec2 up,float r,vec3 d,vec3 N,vec3 V,float sh,float fw,float lit,float office,float far,float occ){      // occ: how much of the sky the glass sees past the edges of its opening
+  vec4 h=fract(r*vec4(113.7,191.3,277.9,359.3)),k=fract(r*vec4(29.3,509.7,587.3,661.9)); vec2 sz=1./(up-lo),cq=clamp((q-lo)*sz,0.,1.),fq=fw*sz,e=(cq-vec2(.2+.6*h.x,mix(.35+.6*h.y,1.,office)))*vec2(1.,1.3); float near=1.-smoothstep(.03,.09,fw),w=mix(watt(r),1.,far),pool=mix((.46+1.15*exp(-3.*dot(e,e)))*(1.+.2*office),1.,far);      // pool: a room is brightest round its lamp, an office under its ceiling
+  float hall=mix(step(.74,h.z),.26,far)*.085*(1.-lit); vec3 b=bulb(r,office)*glint(),in_=vec3(.028,.032,.042)*uPal[16].w*(1.-lit)+b*uGain*.36*(lit*w*pool+hall);      // hall: a dark room gets a little light through its door
+  if(near>0.&&hi) in_=mix(in_,roomAt(vec3(q.x+1.6,q.y,0.),d,vec3(3.2,3.35,office>.5?7.:4.),r,lit*w+hall,office),near);
+  float bl=h.w,ty=k.x,m; vec3 day=ambient(N,vP.y)*.36*occ+uSunCol*max(dot(N,uSun),0.)*sh*.42,bc; vec3 back=b*uGain*(lit*w*pool+hall)*(office>.5?.20:.32);
+  if(office>.5){ m=above(1.-bl*bl*.95,cq.y,fq.y)*step(.25,ty); bc=vec3(.60,.60,.56)*mix(.55+.45*smoothstep(0.,.4,abs(fract(q.y/.055)-.5)*2.),.80,smoothstep(.012,.035,fw)); }      // venetian blinds, down by different amounts
+====
+// The glass of one window: q runs over the opening from lo to up (metres), r its hash, d the view in wall space (z inwards). Rooms up close, a flat average far away.
+// day: the light on a curtain behind it. What covers the window comes first, so that a room nobody can see, or one that is dark at night, costs nothing.
+vec3 windowCol(vec2 q,vec2 lo,vec2 up,float r,vec3 d,vec3 day,float fw,float lit,float office,float far){
+  vec4 h=fract(r*vec4(113.7,191.3,277.9,359.3)),k=fract(r*vec4(29.3,509.7,587.3,661.9)); vec2 sz=1./(up-lo),cq=clamp((q-lo)*sz,0.,1.),fq=fw*sz; float near=1.-smoothstep(.03,.09,fw),w=mix(watt(r),1.,far),pool=1.,hall=mix(step(.74,h.z),.26,far)*.085*(1.-lit),bl=h.w,ty=k.x,m,man=0.; vec3 b=bulb(r,office),bc;      // hall: a dark room gets a little light through its door
+  if(fw<.3&&lit>.5){ vec2 e=(cq-vec2(.2+.6*h.x,mix(.35+.6*h.y,1.,office)))*vec2(1.,1.3); pool=mix((.46+1.15*exp(-3.*dot(e,e)))*(1.+.2*office),1.,smoothstep(.15,.3,fw)); }      // a room is brightest round its lamp, an office under its ceiling
+  float L=(lit*w*pool+hall)*uGain*glint();
+  if(office>.5){ m=above(1.-bl*bl*.95,cq.y,fq.y)*step(.25,ty); bc=vec3(.60,.60,.56)*(fw<.035?mix(.55+.45*smoothstep(0.,.4,abs(fract(q.y/.055)-.5)*2.),.80,smoothstep(.012,.035,fw)):.80); }      // venetian blinds, down by different amounts
+>>>>
+<<<<
+    m=above(gap,abs(cq.x-mix(.5,step(.5,fract(bl*31.)),step(.72,fract(bl*17.))*.7)),fq.x); bc=mix(vec3(.64,.60,.52),K[int(k.y*7.99)],step(.68,k.z)*.85)*(.72+.28*sin(q.x*70.+sin(q.y*2.)*.6)*(1.-smoothstep(.01,.04,fw))); }
+====
+    m=above(gap,abs(cq.x-mix(.5,step(.5,fract(bl*31.)),step(.72,fract(bl*17.))*.7)),fq.x); bc=mix(vec3(.64,.60,.52),K[int(k.y*7.99)],step(.68,k.z)*.85)*(fw<.04?.72+.28*sin(q.x*70.+sin(q.y*2.)*.6)*(1.-smoothstep(.01,.04,fw)):.72); }
+>>>>
+<<<<
+  if(near>0.&&lit>.5&&office<.5&&k.w<.07){ vec2 p=vec2(q.x-(lo.x+up.x)*.5-(up.x-lo.x)*.24*sin(uTime*.11+r*50.),q.y-1.60); in_*=1.-.86*near*step(min(length(p/vec2(.105,.135))-1.,max(abs(p.x)-.23+.4*max(p.y+.30,0.),p.y+.15)),0.); bc*=1.-.55*near*step(min(length(p/vec2(.105,.135))-1.,max(abs(p.x)-.23+.4*max(p.y+.30,0.),p.y+.15)),0.); }      // somebody at home
+  in_=mix(in_,bc*(day+back),m);
+  vec3 mean=mix(mix(vec3(.030,.034,.044)*uPal[16].w,b*uGain*.33,lit)+b*uGain*.36*hall,vec3(.5,.48,.42)*(day+back),.33); return mix(in_,mean,far);
+}
+====
+  if(near>0.&&lit>.5&&office<.5&&k.w<.07){ vec2 p=vec2(q.x-(lo.x+up.x)*.5-(up.x-lo.x)*.24*sin(uTime*.11+r*50.),q.y-1.60); man=near*step(min(length(p/vec2(.105,.135))-1.,max(abs(p.x)-.23+.4*max(p.y+.30,0.),p.y+.15)),0.); }      // somebody at home
+  vec3 in_=vec3(.028,.032,.042)*(uPal[16].w*(1.-lit))+b*(L*.36),lb=day+b*(L*(office>.5?.20:.32));
+  if(near>0.&&hi&&m<.99&&L+uPal[16].w>.003) in_=mix(in_,roomAt(vec3(q.x+1.6,q.y,0.),d,vec3(3.2,3.35,office>.5?7.:4.),r,lit*w+hall,office),near);
+  in_=mix(in_*(1.-.86*man),bc*lb*(1.-.55*man),m); return far>0.?mix(in_,mix(vec3(.030,.034,.044)*(uPal[16].w*(1.-lit))+b*(L*.35),vec3(.5,.48,.42)*lb,.33),far):in_;
+}
+>>>>
+<<<<
+        glass=windowCol(g,lo,up,r,d,N,V,shg,fw,lit,off?1.:0.,far,occ); if(sash==0.&&near>0.&&(st<=1||st==3||st==7)) glass*=1.-.5*vis*near;
+====
+        vec3 sunl=uSunCol*(max(dot(N,uSun),0.)*shg); glass=windowCol(g,lo,up,r,d,am*(.36*occ)+sunl*.42,fw,lit,off?1.:0.,far); if(sash==0.&&near>0.&&(st<=1||st==3||st==7)) glass*=1.-.5*vis*near;
+>>>>
+<<<<
+        vis=near>0.?mix(.84,inside(g+vec2(dot(R,R3),R.y)*(w.w/max(dot(R,N),.06)),lo,up,f2+.05),near):.84; vec3 ev=near<1.?envFar(R):vec3(0.); if(near>0.) ev=mix(ev,ENV(R,mix(.14,.40,smoothstep(.03,.25,fw))),near);      // a reflection that ends on the reveal shows the wall and not the street
+        glass=mix(glass*mix(1.,.80,float(off)),mix(alb*.40*am,ev,vis),F)+uSunCol*pow(max(dot(R,uSun),0.),mix(900.,120.,far))*shg*mix(7.,1.2,far);
+        glass=mix(glass,fc*(am*.8*occ+uSunCol*max(dot(N,uSun),0.)*shg),fr);
+====
+        vis=near>0.?mix(.84,inside(g+vec2(dot(R,R3),R.y)*(w.w/max(dot(R,N),.06)),lo,up,f2+.05),near):.84; float ne=1.-smoothstep(.05,.10,fw); vec3 ev=ne<1.?envFar(R):vec3(0.); if(ne>0.) ev=mix(ev,ENV(R,mix(.14,.40,smoothstep(.03,.25,fw))),ne);      // a reflection that ends on the reveal shows the wall and not the street
+        glass=mix(glass*mix(1.,.80,float(off)),mix(alb*.40*am,ev,vis),F); if(shg>0.) glass+=uSunCol*(pow(max(dot(R,uSun),0.),mix(900.,120.,far))*shg*mix(7.,1.2,far));
+        glass=mix(glass,fc*(am*(.8*occ)+sunl),fr);
+>>>>
+<<<<
+vec3 k=vec3(.42,.41,.37)*(.75+.25*smoothstep(.2,.5,abs(fract(q.y/.05)-.5)))*(ambient(N,vP.y)+uSunCol*max(dot(N,uSun),0.)*sh); glass=mix(glass,k,ac); }      // a window air conditioner
+====
+vec3 k=vec3(.42,.41,.37)*(.75+.25*smoothstep(.2,.5,abs(fract(q.y/.05)-.5)))*(am+uSunCol*max(dot(N,uSun),0.)*sh); glass=mix(glass,k,ac); }      // a window air conditioner
+>>>>
+<<<<
+    vec3 inn=windowCol(vec2(lq.x*1.05,lq.y),vec2(-.72,.9),vec2(.72,2.7),r,vec3(dot(-V,R3),-V.y,max(dot(V,N),.05)),N,V,sh,fw,lit,0.,far,occ);
+====
+    vec3 inn=windowCol(vec2(lq.x*1.05,lq.y),vec2(-.72,.9),vec2(.72,2.7),r,vec3(dot(-V,R3),-V.y,max(dot(V,N),.05)),ambient(N,vP.y)*(.36*occ)+uSunCol*(max(dot(N,uSun),0.)*sh*.42),fw,lit,0.,far);
+>>>>

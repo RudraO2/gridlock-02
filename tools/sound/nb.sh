@@ -1,0 +1,1 @@
+cd "$(dirname "$0")"; mkdir -p bench/new sounds; cp "$1/sounds/sounds.pak" sounds/; python bench.py "$1/gridlock.cpp" bench/new.cpp && clang++ -DNEWSND -std=c++17 -O2 -w -static bench/new.cpp -o bench/new.exe 2>&1 | grep error -A3 | head -30; ./bench/new.exe bench/new && python cmp.py bench/new
