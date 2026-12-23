@@ -14579,8 +14579,9 @@ struct Kit {
       for (int i = 0; i < n; i++) {
         float c = x + (i + .5f) * W / n;
         m.bbox({c - .03f, y - .25f, out}, {c + .03f, y - .19f, out + 1.1f});
+        m.bbox({c - .26f, y - .20f, out + .93f}, {c + .26f, y - .07f, out + 1.17f});  // a hood; only the glass that looks up at the board shines
         m.st = S(0xfff0d0, M_GLOW, .5f, .16f);
-        m.bbox({c - .26f, y - .18f, out + .95f}, {c + .26f, y - .06f, out + 1.15f});
+        m.quad({c + .22f, y - .062f, out + .95f}, {c - .22f, y - .062f, out + .95f}, {c - .22f, y - .055f, out + 1.13f}, {c + .22f, y - .055f, out + 1.13f});
         m.st = S(0x3a3e40, M_METAL, .5f);
       }
     }  // flood lamps on arms
@@ -25338,7 +25339,7 @@ struct Kit {
       if (q.chance(.6f))
         grove(x, y - .3f, z, q.r(5, 9), fall(q), i + (int)z, fine);
       else if (fine)
-        foliage(m, {x, y + .4f, z}, {1.1f, .6f, 1.1f}, 26, q, .26f);
+        m.foliage({x, y + .55f, z}, {.9f, .7f, .9f}, 24, .85f, rgb(q.chance(.4f) ? 0x8a6a2c : 0x566a30), q);
     }
     if (!fine) {
       for (float z = z0 + 20; z < z1; z += 32)
@@ -25376,7 +25377,7 @@ struct Kit {
         if (wild < .36f) {
           if (fine) {
             MB m = mb();
-            foliage(m, {a, y + .5f, b}, {1.5f, .7f, 1.5f}, 30, r, .24f, .1f);
+            m.foliage({a, y + .6f, b}, {1.1f, .8f, 1.1f}, 28, .95f, rgb(r.chance(.4f) ? 0x8a6a2c : 0x566a30), r);
           }
           continue;
         }
@@ -25460,7 +25461,7 @@ struct Kit {
       if (nearTrack(x, z) < 6.5f || fabsf(x - (PIT_X0 + 12)) < 8) continue;
       float s = r.r(.3f, 1.3f);
       if (n.y > .8f && r.chance(.3f)) {
-        foliage(m, {x, y + .3f, z}, {.8f, .5f, .8f}, 20, r, .22f);
+        m.foliage({x, y + .4f, z}, {.7f, .5f, .7f}, 20, .72f, rgb(r.chance(.4f) ? 0x8a6a2c : 0x566a30), r);
         continue;
       }
       m.st = S(rgb(0x8a7462) * r.r(.7f, 1.1f), M_ROCK, .95f);
