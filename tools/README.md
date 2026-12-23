@@ -4,9 +4,10 @@
 
 | Folder | What |
 |---|---|
-| `shaders/` | `glsl_check.py`: takes the shader texts out of gridlock.cpp and compiles them offline (needs `glslc`) |
+| `shaders/` | `glsl_check.py`: takes the shader texts out of gridlock.cpp and compiles them offline (needs `glslc`). `es_check.sh`: the same for the texts OpenGL ES gets on a phone |
 | `cloud/` | `setup.sh`, `see.sh`: real pictures of the game on Linux without a graphics card, drawn by the processor (Wine and Mesa). For looking, not for timing |
 | `lab/` | `lab.sh`: plays the real game by script on Linux in seconds: how a car drives, what a crash does to it. With pictures of any scene a script can bring about (menus, crashes, chases), several times faster than `cloud/`. The numbers of `feel` and `combat` come from here |
+| `phone/` | `phone.sh`: runs the Android app itself on Linux against a small stand-in of Android and treats it like the real one does (upright start, turning, pause, screen taken away, headphones, gamepad, closing); `phone.sh govern`: how the resolution settles on made-up phones. `emulator.sh`: starts the finished package in a real Android on GitHub's machines |
 | `city/` | exact text replacement that keeps CRLF (`rep.py`), variants of a shader side by side, cost tables, pending patches |
 | `speed/` | processor time by function, A/B comparison |
 | `world/` | runs the game's own map generator to compute positions of shops, banks and garages |

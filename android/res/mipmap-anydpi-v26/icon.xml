@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the cab-yellow plate of the Windows icon; front.png is drawn by the game itself: bash tools/lab/lab.sh icon -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@color/plate" />
+  <foreground android:drawable="@drawable/front" />
+</adaptive-icon>
