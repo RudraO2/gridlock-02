@@ -740,14 +740,16 @@ vec3 envAt(vec3 d,float rough,vec3 p){
 float hazeAmt(vec3 p){ vec3 v=p-uCam; float d=length(v),k=v.y/uFog.y,h=exp(-max(uCam.y,0.)/uFog.y)*(abs(k)>.001?(1.-exp(-k))/k:1.); return 1.-exp(-d*uFog.x*h-uFog.z*(1.-exp(-d/170.))*min(h,1.)); }
 vec3 fogged(vec3 c,vec3 p){ return mix(c,hazeCol(p-uCam),min(hazeAmt(p),.97)); }
 // ---- lamps, headlights, sirens, neon. Each cell of a map-aligned grid lists the lights that reach it, strongest first ----
-void lamps(vec3 p,vec3 n,vec3 v,float rough,float wrap,inout vec3 dif,inout vec3 spe){
-  if(uGridP.w<.5) return; ivec2 c=ivec2(floor((p.xz-uGridP.xy)*uGridP.z)); if(min(c.x,c.y)<0||max(c.x,c.y)>=96) return; float a=max(rough*rough,.02),a2=a*a;
-  for(int k=0;k<16;k++){ uint q=texelFetch(uLIdx,ivec2(c.x*4+(k>>2),c.y),0)[k&3]; if(q==0u) return; int i=int(q)-1;
-    vec4 A=texelFetch(uLDat,ivec2(0,i),0); vec3 L=A.xyz-p; float d2=dot(L,L),w=1.-d2*A.w; if(w<=0.) continue; vec4 B=texelFetch(uLDat,ivec2(1,i),0); L*=inversesqrt(d2+1e-4);
+// coat: roughness of a layer of lacquer on top, 0 for none; what it throws back goes into cs.
+void lampsOn(vec3 p,vec3 n,vec3 v,float rough,float wrap,float coat,inout vec3 dif,inout vec3 spe,inout vec3 cs){
+  if(p.y>uGridP.w) return; ivec2 c=ivec2(floor((p.xz-uGridP.xy)*uGridP.z)); if(min(c.x,c.y)<0||max(c.x,c.y)>=96) return; float a=max(rough*rough,.02),a2=a*a,b=max(coat*coat,.02),b2=b*b; uvec4 four=uvec4(0u);
+  for(int k=0;k<16;k++){ if((k&3)==0) four=texelFetch(uLIdx,ivec2(c.x*4+(k>>2),c.y),0); uint q=four.x; four=four.yzwx; if(q==0u) return; int i=int(q)-1;
+    vec4 A=texelFetch(uLDat,ivec2(0,i),0); vec3 L=A.xyz-p; float d2=dot(L,L),w=1.-d2*A.w; L*=inversesqrt(d2+1e-4); float nl=dot(n,L); if(w<=0.||nl<=-wrap) continue; vec4 B=texelFetch(uLDat,ivec2(1,i),0);      // out of reach, or behind the surface
     float at=w*w/(1.+d2*A.w*7.),gz=.22,hi=24.; if(B.w>0.){ vec4 D=texelFetch(uLDat,ivec2(2,i),0); float c=clamp((-dot(L,D.xyz)-B.w)/(1.-B.w),0.,1.); at*=D.w>.5?c*c*(1.8-.8*c)*mix(1.,.16,smoothstep(-.015,.07,-L.y)):smoothstep(0.,.45,c); if(D.w>.5){ gz=.12; hi=7.; at*=min(1.,.2+d2*.02)*mix(.36,1.,abs(n.y)); } } if(at<.002) continue;      // a headlight is brightest in its middle, fades out sideways and is cut off above the lamp, so that it lights the road and not the faces
-    float nl=dot(n,L); if(B.w>0.) nl=mix(nl,1.,gz*step(0.,nl)); dif+=B.rgb*(at*max((nl+wrap)/(1.+wrap),0.));
-    if(rough<.8){ vec3 H=normalize(L+v); float nh=clamp(dot(n,H),0.,1.),dd=nh*nh*(a2-1.)+1.; spe+=B.rgb*(at*min(a2/(dd*dd),hi)*.25*clamp(nl,0.,1.)*(.04+.96*pow(1.-clamp(dot(v,H),0.,1.),5.))); } }
+    if(B.w>0.) nl=mix(nl,1.,gz*step(0.,nl)); dif+=B.rgb*(at*(nl+wrap)/(1.+wrap));
+    if((rough<.8||coat>0.)&&nl>0.){ vec3 H=normalize(L+v); float nh=clamp(dot(n,H),0.,1.),f=1.-clamp(dot(v,H),0.,1.),f2=f*f; nh*=nh; vec3 s=B.rgb*(at*.25*min(nl,1.)*(.04+.96*f2*f2*f)); if(rough<.8){ float dd=nh*(a2-1.)+1.; spe+=s*min(a2/(dd*dd),hi); } if(coat>0.){ float dd=nh*(b2-1.)+1.; cs+=s*min(b2/(dd*dd),hi); } } }
 }
+void lamps(vec3 p,vec3 n,vec3 v,float rough,float wrap,inout vec3 dif,inout vec3 spe){ vec3 cs=vec3(0.); lampsOn(p,n,v,rough,wrap,0.,dif,spe,cs); }
 // The city's street lamps beyond the reach of real lights: pools along the kerbs, seen from afar as strings of orange. x: strength at p
 float lampGlow(vec3 p){ float d=length(p.xz-uCam.xz),f=smoothstep(120.,175.,d); if(f<=0.||uNight<=.01) return 0.; vec2 q=p.xz; float in_=step(-478.,q.x)*step(q.x,1908.),lo=in_>0.?p.y:q.x<-1370.?p.y-40.:p.y-2.; f*=mix(.14,1.,in_); float r=(.55+.45*cos(q.x*.2417))*(.55+.45*cos(q.y*.2417)); return f*uNight*exp(-max(lo-1.,0.)*.13)*mix(.45,.35+r,exp(-d*.0018)); }
 // ---- rain lying on the ground. x: damp, y: standing water, z: depth ----
@@ -1199,7 +1201,7 @@ void main(){
 #if defined(P_BASE)||defined(P_WALL)
   if(uWet>0.){ float k=uWet*smoothstep(.1,.7,Ng.y+.12); alb*=1.-.35*k; rough=mix(rough,min(rough,.42),k); }
 #endif
-  float ndl=dot(N,uSun),sn=ndl>-wrap&&uSunCol.g>.002?(sunv<0.?shadowAt(vP,Ng):sunv):0.,dif=max((ndl+wrap)/(1.+wrap),0.)*sn; vec3 ld=uPal[17].rgb*(lampGlow(vP)*(.6+.4*N.y)),ls=vec3(0.); lamps(vP,N,V,rough,wrap,ld,ls); vec3 amb=ambient(N,vP.y)*ao;
+  float ndl=dot(N,uSun),sn=ndl>-wrap&&uSunCol.g>.002?(sunv<0.?shadowAt(vP,Ng):sunv):0.,dif=max((ndl+wrap)/(1.+wrap),0.)*sn; vec3 ld=uPal[17].rgb*(lampGlow(vP)*(.6+.4*N.y)),ls=vec3(0.),lc=ls; lampsOn(vP,N,V,rough,wrap,clear>0.?.12:0.,ld,ls,lc); vec3 amb=ambient(N,vP.y)*ao;      // lc: the lamps in the lacquer
   vec3 F0=mix(vec3(spec),alb,metal); vec3 dcol=alb*(1.-metal);
   vec3 H=normalize(V+uSun); float a=max(rough*rough,.012),nh=max(dot(N,H),0.),vh=clamp(dot(V,H),0.,1.),nv=clamp(dot(N,V),.03,1.); float dd=nh*nh*(a*a-1.)+1.; float D=a*a/(PI*dd*dd); float k=(rough+1.)*(rough+1.)/8.; float nl=max(ndl,0.); float G=1./((nv*(1.-k)+k)*(nl*(1.-k)+k)); vec3 F=F0+(1.-F0)*pow(1.-vh,5.);
   vec3 c=dcol*(uSunCol*dif+amb+ld)+uSunCol*F*min(D*G*.25,16.)*nl*sn+ls*mix(vec3(1.),alb*14.,metal);
@@ -1210,7 +1212,7 @@ void main(){
 #endif
   if(rough<.86||metal>.3) c+=ENV(R,rough)*Fe*(mix(.55,1.,metal)*(1.-rough*.55)*mix(.3,1.,ao));
 #ifdef P_BASE
-  if(clear>0.){ float Fc=.04+.96*pow(1.-nv,5.); vec3 dl=vec3(0.),sl=dl; if(uGridP.w>.5) lamps(vP,N,V,.12,0.,dl,sl); c=mix(c,ENV(R,id==17?.21:mix(.05,.20,uNight)),Fc*clear); c+=(uSunCol*pow(max(dot(R,uSun),0.),420.)*5.*sn+sl)*clear; }
+  if(clear>0.){ float Fc=.04+.96*pow(1.-nv,5.); c=mix(c,ENV(R,id==17?.21:mix(.05,.20,uNight)),Fc*clear); c+=(uSunCol*pow(max(dot(R,uSun),0.),420.)*5.*sn+lc)*clear; }
   if(id==18) c+=vec3(.5,.13,.06)*dcol*uSunCol*smoothstep(-.35,.15,ndl)*smoothstep(.45,.05,ndl)*sn*.5;
   if((id==18||id==11)&&uNight>.01) c+=dcol*vec3(.70,.82,1.)*uNight*(.055+.24*pow(1.-nv,2.5)*max(.35+N.y,0.))*smoothstep(16.,6.,distance(vP,uCam));      // people close by never sink into the dark altogether
 #endif
@@ -2881,7 +2883,9 @@ struct Renderer {
       std::nth_element(ord.begin(), ord.begin() + LMAX, ord.end(), [](const Q &a, const Q &b) { return a.k < b.k; });
       ord.resize(LMAX);
     }
-    fr.grid = {x0, z0, 1 / CELL, (float)ord.size()};
+    float high = -1e9f;
+    for (auto &q : ord) high = std::max(high, lights[q.i].p.y + lights[q.i].r);
+    fr.grid = {x0, z0, 1 / CELL, high};  // above the reach of the highest light nobody has to look
     if (ord.empty()) return;
     static std::vector<vec4> dat;
     dat.assign((size_t)LMAX * 3, vec4{});
