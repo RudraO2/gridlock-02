@@ -637,6 +637,37 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
     }
     st = keep;
   }
+  // A branch of leaves: a card with the picture of a twig, folded along its stem and bent down by its weight, so that it has a body from every side. at: foot,
+  // d: the way it grows, out: the way the crown faces here, L: length and width in metres.
+  void bough(vec3 at, vec3 d, vec3 out_, float L, float sag, int pick) {
+    const vec3 s = norm(cross(d, fabsf(d.y) > .75f ? vec3{cosf(pick * 2.4f), 0, sinf(pick * 2.4f)} : vec3{0, 1, 0} + out_ * .35f)), n = cross(s, d);
+    const float o = (float)(pick % 13), W = L * .5f, F = L * .15f;
+    const vec3 nn = norm(out_ + n * (n.y > 0 ? .35f : -.35f));
+    const uint32_t v = (uint32_t)out->v.size();
+    for (int j = 0; j < 2; j++)
+      for (int i = 0; i < 3; i++)
+        vert(at + d * (L * j) + s * (W * (i - 1)) - n * (i == 1 ? 0.f : F) - vec3{0, j ? sag * L : 0.f, 0}, norm(nn + s * ((i - 1) * .35f)), {o + i * .5f, (float)j});
+    for (uint32_t i = 0; i < 2; i++) {
+      tri(v + i, v + i + 1, v + i + 4);
+      tri(v + i, v + i + 4, v + i + 3);
+    }
+  }
+  // The leaves of a tree with a round crown (half sizes e): branches grow out of it on all sides in clumps, at the ends of its limbs if they are given, darker
+  // inside and below, and turn at their own time.
+  void foliage(vec3 c, vec3 e, int n, float L, vec3 leaf, Rng &r, const std::vector<vec3> *tips = nullptr) {
+    const vec3 green = lerp(leaf, rgb(0x6d7a2e), .5f);
+    vec3 d{0, 1, 0};
+    float turned = 1, tone = 1;
+    for (int i = 0; i < n; i++) {
+      if (i % 5 == 0) d = r.dir(), turned = r.r(.2f, 1.1f), tone = r.r(.86f, 1.08f);
+      if (tips && i % 5 == 0) d = norm(((*tips)[i / 5 % tips->size()] - c) * vec3{1 / e.x, 1 / e.y, 1 / e.z});
+      const vec3 w = tips ? norm(r.dir() + d * .55f + vec3{0, .12f, 0}) : norm(d + r.dir() * .62f + vec3{0, .10f, 0}),
+                 at = tips ? (*tips)[i / 5 % tips->size()] - w * (L * .30f) + r.dir() * (L * .28f) : c + w * e * r.r(.22f, .60f), out_ = norm(w + d * .8f + vec3{0, .2f, 0});
+      const float deep = r.r(.35f, 1.f), k = lerp(.62f, 1.10f, deep) * lerp(.74f, 1.08f, sat(w.y * .6f + .5f)) * tone;
+      st = S(lerp(green, leaf, sat(turned * lerp(.6f, 1.15f, deep))) * k, M_LEAF, .85f);
+      bough(at + w * e * (.22f * (deep - .5f)), tips ? w : norm(w * e + r.dir() * (.25f * L)), out_, L * r.r(.85f, 1.15f), .12f, r.i(13));
+    }
+  }
   // Smooth surface through a list of elliptical rings; the workhorse behind people, cars and cloth.
   void loft(const Ring *rg, int n, int seg = 12, bool caps = true, float pw = 1.f) {
     uint32_t base = (uint32_t)out->v.size();
@@ -809,13 +840,13 @@ void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.
 }
 )GLSL";
 
-// Foliage picture (Renderer::makeLeaves), shared by the scene and the shadow maps. Layers: 0 a branch of small leaves, 1 a twig of big ones, 2 a closed hedge
-// that tiles, 3 the crown of a whole tree, 4 leaves lying about. The parameter of M_LEAF picks one: 0 a card (one picture per unit of uv, turned over by its
-// whole part; small cards get big leaves), .25 litter, .5 crown, 1 hedge.
+// Foliage picture (Renderer::makeLeaves), shared by the scene and the shadow maps. Layers: 0 a branch with many twigs, 1 a single twig, 2 a closed hedge that
+// tiles, 3 the crown of a whole tree, 4 leaves lying about, 5 a bough of a fir. Twigs grow from the middle of the lower edge upwards. The parameter of M_LEAF
+// picks one: 0 a card (one picture per unit of uv, mirrored by its whole part; small cards get the twig), .25 litter, .375 fir, .5 crown, 1 hedge.
 static const char *LEAF_GLSL = R"GLSL(
 uniform sampler2DArray uLeaf;
-float leafLayer(float par,float metres){ return par>.75?2.:par>.4?3.:par>.15?4.:metres>1.15?0.:1.; }
-vec2 leafUV(vec2 uv,float par){ if(par>.75) return uv; vec2 k=floor(uv),f=uv-k; float h=fract(sin(dot(k,vec2(12.98,78.23)))*437.5); if(h>.5) f.x=1.-f.x; if(fract(h*7.)>.5) f.y=1.-f.y; return f; }
+float leafLayer(float par,float metres){ return par>.75?2.:par>.44?3.:par>.3?5.:par>.15?4.:metres>1.15?0.:1.; }
+vec2 leafUV(vec2 uv,float par){ if(par>.75) return uv; vec2 k=floor(uv),f=uv-k; float h=fract(sin(dot(k,vec2(12.98,78.23)))*437.5); if(h>.5) f.x=1.-f.x; return f; }
 )GLSL";
 
 // The scene shader is compiled once per family of materials (P_BASE, P_GROUND, P_WALL, P_RICH, P_CUT, P_PANE): small programs keep far more pixels in flight on
@@ -1227,7 +1258,8 @@ void main(){
   if(id==6){                                       // printed signage
     vec4 t=texture(uAtlas,vec3(fract(uv.x),uv.y,floor(uv.x))); alpha=t.a; if(alpha<.35) discard; alb=desat(t.rgb,.90)*vC.rgb*.90; emi=alb*em; alb*=.80+.3*ns(vP.xz*.4+vP.y*.3); if(par>.5) alpha=1.; if(rough<.68&&dot(vN.xyz,V)<0.){ alb=vec3(.115,.118,.122)*(.7+.6*ns(vP.xz*.9+vP.y*1.7)); emi=vec3(0.); } rough=.55;      // from behind: plain sheet metal; cloth (rough) shows through
   } else if(id==12){                               // foliage: cards cut out by a picture of twigs, lit as one soft crown
-    vec2 dx=dFdx(uv),dy=dFdy(uv); float lay=leafLayer(par,length(dFdx(vP))/max(length(dx),1e-7)); vec4 t=textureGrad(uLeaf,vec3(leafUV(uv,par),lay),dx,dy); alpha=clamp((t.a-.5)/max(fwidth(t.a),.02)+.5,0.,1.); if(alpha<.02) discard;
+    vec2 dx=dFdx(uv),dy=dFdy(uv); float lay=leafLayer(par,length(dFdx(vP))/max(length(dx),1e-7)); vec4 t=textureGrad(uLeaf,vec3(leafUV(uv,par),lay),dx,dy); if(lay<1.5||lay>4.5) t.a*=smoothstep(.04,.30,abs(dot(Ng,V)));      // a card seen from its edge would be a streak
+    alpha=clamp((t.a-.5)/max(fwidth(t.a),.02)+.5,0.,1.); if(alpha<.02) discard;
     float sh=t.r*1.35+.10,hue=t.g-.5; alb=desat(alb,.86)*mix(vec3(1.),vec3(1.22,.96,.62),hue)*sh*(.60+.62*t.b); N=normalize(vN.xyz+vec3(0,.25,0)+V*.6*max(1.-length(vN.xyz),0.)); wrap=.45; rough=.72; spec=.03; alb*=mix(1.,.8,uWet);
     float back=max(dot(-N,uSun),0.)*.55+pow(max(dot(-V,uSun),0.),4.)*.8; if(uSunCol.g>.002) emi+=alb*vec3(1.05,1.,.55)*uSunCol*back*shadowAt(vP+uSun*.35,uSun)*.62;      // the sun shining through
   } else {                                         // chain link
@@ -2612,7 +2644,7 @@ struct Renderer {
     mips();
   }
   void makeLeaves() {  // R: light and shade on each leaf  G: its hue  B: how near the front it lies  A: cover. See LEAF_GLSL for the layers
-    const int N = 512, K = 5;
+    const int N = 512, K = 6;
     std::vector<vec4> px((size_t)N * N);
     std::vector<uint8_t> out;
     glGenTextures(1, &leaf);
@@ -2645,17 +2677,54 @@ struct Renderer {
             o = {lerp(o.x, t, cov), lerp(o.y, hue, cov), lerp(o.z, front, cov), std::max(o.w, cov)};
           }
       };
-      auto twig = [&](int n, float size, float R0) {
-        float ph = r.r(0, 9);
+      // A branch grows from the lower edge: twigs to both sides, leaves along each of them and at its end, with air between. L: length of a leaf
+      auto stalk = [&](vec2 a, vec2 b, float w) {
+        const vec2 d = b - a;
+        one(a.x, a.y, atan2f(d.y, d.x), len(d), w, .30f, .9f, .1f);
+      };
+      auto twig = [&](vec2 at, float a, float len_, float L, float front) {
+        const int n = std::max(3, (int)(len_ / (L * .46f)));
+        vec2 p = at;
         for (int i = 0; i < n; i++) {
-          float t = r.r(0, TAU), q = R0 * powf(r.f(), .56f) * (.74f + .20f * sinf(t * 3 + ph) + .20f * sinf(t * 7 + ph * 2)), k_ = size * r.r(.8f, 1.2f);
-          one(.5f + cosf(t) * q, .5f + sinf(t) * q, t + r.r(-1.1f, 1.1f), k_, k_ * r.r(.25f, .33f), r.r(.42f, .92f), r.f(), (float)i / n);
+          const vec2 q = p + vec2{cosf(a), sinf(a)} * (len_ / n);
+          stalk(p, q, .0022f);
+          p = q;
+          a += r.r(-.14f, .14f);
+          const float k_ = L * r.r(.75f, 1.2f), s = i & 1 ? 1.f : -1.f;
+          one(p.x, p.y, a + (i == n - 1 ? 0 : s * r.r(.55f, 1.15f)), k_, k_ * r.r(.24f, .34f), r.r(.50f, .95f), r.f(), sat(front + r.r(-.25f, .25f)));
         }
       };
+      auto branch = [&](int sides, float reach, float L) {
+        vec2 p{.5f, .015f};
+        float a = PI / 2;
+        for (int i = 0; i < sides; i++) {
+          const float t = (i + .5f) / sides;
+          const vec2 q = p + vec2{cosf(a), sinf(a)} * (.80f / sides);
+          stalk(p, q, .006f - .004f * t);
+          p = q;
+          a = lerp(a, PI / 2, .35f) + r.r(-.16f, .16f);
+          const float l = reach * (.55f + .75f * sinf(PI * (.12f + .80f * t))) * r.r(.8f, 1.1f);
+          twig(p, a + (i & 1 ? 1 : -1) * r.r(.65f, 1.05f), l, L, .35f + .5f * t);
+          if (r.chance(.55f)) twig(p, a + (i & 1 ? -1 : 1) * r.r(.5f, 1.2f), l * .6f, L, r.f());
+        }
+        twig(p, a, .16f, L, 1);
+      };
       if (k == 0)
-        twig(300, .078f, .43f);
+        branch(21, .34f, .050f);
       else if (k == 1)
-        twig(84, .150f, .35f);
+        branch(10, .31f, .118f);
+      else if (k == 5)  // needles stand off every twig to both sides
+        for (int i = 0; i < 34; i++) {
+          const float t = i / 34.f, sd = i & 1 ? 1.f : -1.f, l = (.10f + .36f * sinf(PI * powf(1 - t, .8f) * .72f)) * r.r(.85f, 1.1f), e = PI / 2 - sd * r.r(.75f, 1.0f);
+          const vec2 o{.5f, .02f + .86f * t};
+          const float tone = r.r(.45f, .85f);
+          for (int j = 0; j < 30; j++) {
+            const float v = j / 30.f, q = .050f * (1 - .45f * v);
+            const vec2 at = o + vec2{cosf(e), sinf(e)} * (l * v);
+            for (float g : {-1.f, 1.f}) one(at.x, at.y, e + g * r.r(.5f, .9f), q, .0052f, tone * r.r(.75f, 1.15f), .3f + .3f * r.f(), .4f + .6f * v);
+          }
+          stalk(o, o + vec2{0, .03f}, .006f);
+        }
       else if (k == 2)
         for (int i = 0; i < 760; i++) {
           float q = .115f * r.r(.8f, 1.2f);
@@ -6653,7 +6722,7 @@ struct Kit {
     rail({c - r * .36f - f, c - r * .36f + f}, SF_WOOD, "Picnic Table");
     rail({c + r * .36f - f, c + r * .36f + f}, SF_WOOD, "Picnic Table");
   }
-  void tree(float x, float z, float h, unsigned leaf, int seed, bool pit = true, int leaves = 620) {
+  void tree(float x, float z, float h, unsigned leaf, int seed, bool pit = true, int leaves = 340) {
     Rng r(seed);
     float by = ground(x, z, 3).y;
     MB m = mb();
@@ -6668,47 +6737,44 @@ struct Kit {
               .02f, 5);
       }
     }
-    m.st = S(0x4a3a2c, M_WOOD, .9f, 0, 1);
-    vec3 p{0, 0, 0};
-    float rad = .13f;
-    std::vector<vec3> tips;
-    vec3 d{0, 1, 0};
+    // The trunk runs up into the crown as a leader; limbs leave it all round, fork, and carry clumps of twigs at their ends with air between them.
+    m.st = S(0x51493f, M_WOOD, .92f, 0, 1);
+    const float rt = .055f + h * .0125f;
+    const vec3 lean{r.r(-.03f, .03f) * h, 0, r.r(-.03f, .03f) * h}, ctr{lean.x, h * .66f, lean.z}, E{h * .27f, h * .33f, h * .27f};
+    auto stem = [&](float t) { return vec3{lean.x * t + .05f * sinf(t * 5 + seed), h * .80f * t, lean.z * t + .05f * cosf(t * 4 + seed) - .05f * cosf((float)seed)}; };
+    m.cyl({0, -.1f, 0}, stem(.05f), rt * 1.75f, rt * 1.12f, 9, false);
     for (int i = 0; i < 5; i++) {
-      vec3 q = p + d * (h * .11f);
-      m.cyl(p, q, rad, rad * .88f, 9, false);
-      rad *= .88f;
-      p = q;
-      d = norm(d + vec3{r.r(-.12f, .12f), .3f, r.r(-.12f, .12f)});
+      const float a = i ? .05f + .19f * i : .05f, b = .05f + .19f * (i + 1);
+      m.cyl(stem(a), stem(b), rt * (1.12f - a), rt * (1.12f - b), i < 3 ? 9 : 5, false);
     }
-    for (int b = 0; b < 9; b++) {
-      float a = TAU * b / 9 + r.r(-.3f, .3f);
-      vec3 q = p - vec3{0, r.r(0, h * .12f), 0}, e = norm(vec3{cosf(a), r.r(.5f, 1.4f), sinf(a)});
-      float R0 = rad * .55f;
-      for (int i = 0; i < 3; i++) {
-        vec3 n = q + e * (h * r.r(.08f, .12f));
-        m.cyl(q, n, R0, R0 * .65f, 6, false);
-        R0 *= .65f;
-        q = n;
-        e = norm(e + r.dir() * .45f + vec3{0, .15f, 0});
-        tips.push_back(q);
+    std::vector<vec3> tips{stem(1) + vec3{0, h * .06f, 0}};
+    const int limbs = 9;
+    for (int k = 0; k < limbs; k++) {
+      const float t = .42f + .46f * k / limbs, a = 2.4f * k + r.r(-.3f, .3f), up = -.62f + 1.35f * k / limbs + r.r(-.1f, .1f), cu = sqrtf(std::max(0.f, 1 - up * up));
+      const vec3 o = stem(t), e = ctr + vec3{cosf(a) * cu, up, sinf(a) * cu} * E * r.r(.70f, .86f), mid = lerp(o, e, .5f) + vec3{0, h * .025f, 0};
+      const float R0 = rt * .50f * (1.2f - t * .5f);
+      m.cyl(o, mid, R0, R0 * .62f, 6, false);
+      m.cyl(mid, e, R0 * .62f, R0 * .22f, 5, false);
+      tips.push_back(e);
+      for (int j = 0; j < 2; j++) {
+        const float q = a + (j ? 1 : -1) * r.r(.5f, .85f), u2 = clampf(up + r.r(-.35f, .45f), -.7f, .95f), c2 = sqrtf(1 - u2 * u2);
+        const vec3 f = ctr + vec3{cosf(q) * c2, u2, sinf(q) * c2} * E * r.r(.66f, .92f);
+        m.cyl(mid, f, R0 * .40f, R0 * .14f, 4, false);
+        tips.push_back(f);
       }
     }
-    vec3 lc = rgb(leaf);
-    vec3 ctr = p + vec3{0, h * .16f, 0};
+    // Leaves turn from the outside inwards and not on every branch at once: each clump has its own share of the green that is left.
+    const vec3 lc = rgb(leaf), green = lerp(lc, rgb(0x6d7a2e), .55f);
+    std::vector<float> turned;
+    for (size_t i = 0; i < tips.size(); i++) turned.push_back(r.r(.15f, 1.1f));
     for (int i = 0; i < leaves; i++) {
-      vec3 t = tips[r.i((int)tips.size())] + r.dir() * r.r(.05f, h * .13f);
-      vec3 n = norm(norm(t - ctr) + r.dir() * .7f), u = norm(cross(n, r.dir())), w = cross(n, u);
-      float s = r.r(.16f, .30f) * (leaves < 500 ? 1.2f : 1);
-      float k = r.r(.7f, 1.15f);
-      m.st = S(vec3{lc.x * k, lc.y * k * r.r(.9f, 1.1f), lc.z * k}, M_LEAF, .8f);
-      vec2 o{(float)r.i(9), (float)r.i(9)};
-      vec3 nn = norm(norm(t - ctr) * 1.3f + n * .4f);
-      uint32_t a = m.vert(t - u * s - w * s, nn, {o.x, o.y});
-      m.vert(t + u * s - w * s, nn, {o.x + 1, o.y});
-      m.vert(t + u * s + w * s, nn, {o.x + 1, o.y + 1});
-      m.vert(t - u * s + w * s, nn, {o.x, o.y + 1});
-      m.tri(a, a + 1, a + 2);
-      m.tri(a, a + 2, a + 3);
+      const size_t c = i % tips.size();
+      const vec3 clump = tips[c], w = norm(r.dir() + norm(clump - ctr) * .55f + vec3{0, .15f, 0}), at = clump - w * (h * .02f) + r.dir() * (h * .022f);
+      const float L = std::min(1.12f, h * r.r(.105f, .150f));
+      const vec3 far_ = at + w * (L * .6f), q = far_ - ctr, face_ = norm(norm(q) + norm(far_ - clump) * .7f + vec3{0, .25f, 0});
+      const float deep = sat(len(vec3{q.x / E.x, q.y / E.y, q.z / E.z})), k = lerp(.50f, 1.10f, deep) * lerp(.80f, 1.08f, sat(w.y * .6f + .5f)) * r.r(.88f, 1.1f);
+      m.st = S(lerp(green, lc, sat(turned[c] * lerp(.5f, 1.15f, deep) + r.r(-.15f, .15f))) * k, M_LEAF, .8f);
+      m.bough(at, w, face_, L, .10f, r.i(13));
     }
     solid(SOL_CYL, {x, 0, z}, {.16f, 0, .16f}, 0, 0, by + 3, by + 3, SF_WOOD, true);
   }
@@ -14005,13 +14071,13 @@ struct Kit {
         bench(0, 0, 0);
         break;
       case PR_TREE_A:
-        tree(0, 0, 7.5f, 0xb7a52a, 31, true, 430);
+        tree(0, 0, 7.5f, 0xb99c30, 31, true, 290);
         break;
       case PR_TREE_B:
-        tree(0, 0, 7, 0xd99a1e, 32, true, 430);
+        tree(0, 0, 7, 0xd99a1e, 32, true, 290);
         break;
       case PR_TREE_C:
-        tree(0, 0, 8.2f, 0xc8761c, 33, true, 430);
+        tree(0, 0, 8.2f, 0xc8761c, 33, true, 290);
         break;
       case PR_DUMPSTER:
         dumpster(0, 0, 0, 0x24553a, 1);
@@ -21413,39 +21479,47 @@ struct Kit {
           m.cyl(b + vec3{0, h * .1f, 0}, b + vec3{0, h, 0}, R0, .1f, 5, false);
           return;
         }
-        m.st = S(0x51443a, M_WOOD, .95f, 0, 1);
+        m.st = S(0x51493f, M_WOOD, .95f, 0, 1);
         m.cyl(b, b + vec3{0, h * .5f, 0}, h * .03f, h * .02f, 3, false);
         m.crown(c, e, rgb(leaf), (float)seed);
         return;
       }
-      m.st = S(kind == 2 ? 0x4a3424 : 0x51443a, M_WOOD, .95f, 0, 1);
+      m.st = S(kind == 2 ? 0x4a3424 : 0x51493f, M_WOOD, .95f, 0, 1);
       float rt = h * .027f;
       vec3 lean{r.r(-.05f, .05f) * h, 0, r.r(-.05f, .05f) * h}, t1 = b + vec3{0, h * .38f, 0} + lean;
       m.cyl(b - vec3{0, .3f, 0}, b + vec3{0, .5f, 0} + lean * .05f, rt * 1.7f, rt * 1.05f, 8, false);
       m.cyl(b + vec3{0, .5f, 0} + lean * .05f, t1, rt * 1.05f, rt * .8f, 8, false);
       if (kind == 2) {
         m.cyl(t1, b + vec3{0, h * .98f, 0}, rt * .8f, .02f, 5, false);
-        for (int i = 0; i < 8; i++) {
-          float t = i / 8.f, w = R0 * (1 - t) * r.r(.92f, 1.1f) + .25f;
-          vec3 q = b + vec3{0, h * (.13f + .80f * t), 0};
-          m.st = S(rgb(leaf) * r.r(.75f, 1.15f), M_LEAF, .9f, 0, 1);
-          uint32_t v0 = (uint32_t)m.out->v.size();
-          m.cyl(q, q + vec3{0, h * .20f, 0}, w, .10f, 9, false);
-          m.cyl(q + vec3{0, h * .02f, 0}, q + vec3{0, h * .17f, 0}, w * .8f, .06f, 9, false);
-          for (size_t v = v0; v < m.out->v.size(); v++) m.out->v[v].uv = m.out->v[v].uv * 1.7f;
+        // whorls of boughs, the lower ones long and hanging, the upper ones short and rising
+        for (int i = 0; i < 17; i++) {
+          const float t = i / 17.f, w = (R0 * 1.15f * powf(1 - t, .85f) + .42f) * r.r(.86f, 1.08f);
+          const int n = 8 - i / 4;
+          for (int j = 0; j < n; j++) {
+            const float a = TAU * (j + .5f * (i & 1)) / n + r.r(-.2f, .2f), y = h * (.12f + .84f * t) + r.r(-.02f, .02f) * h, L = w * r.r(.85f, 1.1f);
+            const vec3 o{cosf(a), 0, sinf(a)};
+            m.st = S(rgb(leaf) * (r.r(.80f, 1.15f) * lerp(.85f, 1.12f, t)), M_LEAF, .9f, 0, .375f);
+            m.bough(b + lean * std::min(1.f, y / (h * .38f)) * (1 - t) + vec3{0, y, 0}, norm(o + vec3{0, lerp(-.10f, .55f, t), 0}), norm(o + vec3{0, .55f, 0}), L, lerp(.34f, .05f, t), r.i(13));
+          }
         }
-        leaves(b + vec3{0, h * .35f, 0}, {R0 * .85f, h * .22f, R0 * .85f}, 22, .5f, leaf, r);
       } else {
-        int n = kind == 1 ? 6 : 5;
+        const int n = 7;
+        std::vector<vec3> tips{c + vec3{0, e.y * .72f, 0}, c + vec3{0, e.y * .2f, 0}};
+        m.cyl(t1, c + vec3{0, e.y * .55f, 0}, rt * .62f, rt * .10f, 5, false);
         for (int i = 0; i < n; i++) {
-          float a = TAU * i / n + r.r(-.4f, .4f), q = r.r(.45f, .75f);
-          vec3 t2 = lerp(t1, c, r.r(.2f, .5f)) + vec3{cosf(a) * R0 * q * .6f, 0, sinf(a) * R0 * q * .6f},
-               t3 = c + vec3{cosf(a) * R0 * q, e.y * r.r(.0f, .5f), sinf(a) * R0 * q};
-          m.cyl(t1 - vec3{0, h * .04f * (i & 1), 0}, t2, rt * .5f, rt * .32f, 5, false);
-          m.cyl(t2, t3, rt * .32f, rt * .1f, 4, false);
+          float a = 2.4f * i + r.r(-.3f, .3f), q = r.r(.62f, .84f), up = lerp(-.42f, .50f, i / (n - 1.f)) + r.r(-.1f, .1f);
+          vec3 t2 = lerp(t1, c, r.r(.2f, .5f)) + vec3{cosf(a) * R0 * q * .5f, 0, sinf(a) * R0 * q * .5f}, t3 = c + vec3{cosf(a) * R0 * q, e.y * up, sinf(a) * R0 * q};
+          m.cyl(t1 - vec3{0, h * .04f * (i & 1), 0}, t2, rt * .42f, rt * .26f, 5, false);
+          m.cyl(t2, t3, rt * .26f, rt * .06f, 4, false);
+          tips.push_back(t3);
+          for (float s : {-1.f, 1.f}) {  // two smaller limbs fork off, one higher and one lower
+            const float b = a + s * r.r(.4f, .75f), u = clampf(up + s * r.r(.2f, .5f), -.6f, .8f), g = R0 * r.r(.70f, .95f) * sqrtf(1 - u * u);
+            const vec3 t4 = c + vec3{cosf(b) * g, e.y * u, sinf(b) * g};
+            m.cyl(t2, t4, rt * .17f, rt * .05f, 3, false);
+            tips.push_back(t4);
+          }
         }
-        leaves(c, e, 92, h * .066f, leaf, r);
-        leaves(c + vec3{0, e.y * .1f, 0}, e * .70f, 34, h * .075f, leaf, r);
+        m.foliage(c, e, 125, h * .170f, rgb(leaf), r, &tips);
       }
       k.solid(SOL_CYL, b, {rt * 1.15f, 0, rt * 1.15f}, 0, b.y - .5f, b.y + h * .5f, b.y + h * .5f, SF_WOOD);
       if (kind != 2 && r.chance(.75f)) litter(x + r.r(-1.5f, 1.5f), z + r.r(-1.5f, 1.5f), R0 * .85f, leaf, r);
@@ -23686,19 +23760,7 @@ struct Kit {
       float a = TAU * b / 4 + r.r(0, 1);
       m.cyl({x, y + h * r.r(.3f, .45f), z}, {x + cosf(a) * h * .16f, y + h * .66f, z + sinf(a) * h * .16f}, h * .012f, h * .006f, 5, false);
     }
-    for (int i = 0; i < 130; i++) {
-      vec3 d = r.dir(), t = c + vec3{d.x * h * .27f, d.y * h * .34f, d.z * h * .27f} * r.r(.32f, 1.05f), n = norm(d + r.dir() * .7f),
-           u = norm(cross(n, r.dir())), w = cross(n, u);
-      float s = h * r.r(.055f, .090f);
-      m.st = S(lc * r.r(.65f, 1.2f), M_LEAF, .85f);
-      vec2 o{(float)r.i(9), (float)r.i(9)};
-      uint32_t k = m.vert(t - u * s - w * s, d, o);
-      m.vert(t + u * s - w * s, d, {o.x + 1, o.y});
-      m.vert(t + u * s + w * s, d, {o.x + 1, o.y + 1});
-      m.vert(t - u * s + w * s, d, {o.x, o.y + 1});
-      m.tri(k, k + 1, k + 2);
-      m.tri(k, k + 2, k + 3);
-    }
+    m.foliage(c, {h * .27f, h * .34f, h * .27f}, 78, h * .185f, lc, r);
     solid(SOL_CYL, {x, 0, z}, {.2f, 0, .2f}, 0, y - .5f, y + 3, y + 3, SF_WOOD, true);
   }
   static unsigned fall(Rng &r) {
