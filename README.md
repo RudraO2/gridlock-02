@@ -7,7 +7,11 @@ New York City, fall 2002. Skate through Hell’s Kitchen, take a cab through Mid
   <a href="midtown.jpg"><img src="midtown.jpg" width="49%" alt="Driving a yellow cab through Midtown at dusk"></a>
 </p>
 
-This is the game from Bijan Bowen’s Claude Opus 5.6 test. The entire game lives in [`gridlock.cpp`](gridlock.cpp). It generates the streets, vehicles, people, sound effects and music at startup.
+The original game is by Bijan Bowen: [OminousIndustries/gridlock-02](https://github.com/OminousIndustries/gridlock-02). This fork grows it into a full GTA-style open-world game in C++: better graphics that still run fast, a Windows port, recorded voices, and next Android, more weapons and missions. Skating stays.
+
+State of the work: [docs/STATUS.md](docs/STATUS.md). How to work on it: [AGENTS.md](AGENTS.md).
+
+The entire game lives in [`gridlock.cpp`](gridlock.cpp). It generates the streets, vehicles, people, music and most sound effects at startup; recorded voices and effects are CC0, see `voices/CREDITS.md` and `sounds/CREDITS.md`.
 
 ## Run it on macOS
 
@@ -55,3 +59,5 @@ Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land 
 | Esc | Pause |
 
 On macOS, progress is saved in `~/Library/Application Support/GRIDLOCK 02/save.txt`.
+
+The original game has no licence file, so its code remains the property of its author. The name GTA only describes the genre; this project has no connection with its owners and uses none of its content.

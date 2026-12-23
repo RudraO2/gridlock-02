@@ -1,0 +1,22 @@
+<<<<
+hood=!base_&&!top_&&kd==2.&&(st==0||st==7); vec3 trim=mix(vec3(.50,.46,.38),vec3(.32,.20,.15),step(.6,h11(bh*7.))),body=alb;
+====
+hood=!base_&&!top_&&kd==2.&&(st==0||st==7); vec3 trim=mix(vec3(.50,.46,.38),vec3(.32,.20,.15),step(.6,h11(bh*7.)));
+>>>>
+<<<<
+        if(base_){ alb=st==1?alb*.90:mix(alb,trim,.80); rus=nf; }
+====
+        if(base_){ alb=st==1?alb*.90:mix(alb,trim,.80); rus=nf; } vec3 body=brick?desat(alb,.80)*.92:alb;
+>>>>
+<<<<
+          ao*=mix(1.,mix(.95,.40,clamp(z/(w.w*near+1e-3),0.,1.))*(top?.70:1.),jam); if(sunv>0.&&sl.z<0.) sunv*=mix(1.,inside(q+(s2+thr)*z,lo,up,vec2(.03)),jam);
+          alb=mix(alb,(!side&&!top?trim:body*.85),jam/max(1.-pane,.02)); N=normalize(mix(N,jn,jam)); brick=stone=false; }
+====
+          float k=min(jam/max(1.-pane,.01),1.); ao*=mix(1.,mix(.95,.40,clamp(z/(w.w*near+1e-3),0.,1.))*(top?.70:1.),k); if(sunv>0.&&sl.z<0.) sunv*=mix(1.,inside(q+(s2+thr)*z,lo,up,vec2(.03)),k);
+          alb=mix(alb,(!side&&!top?trim:body*.85),k); N=normalize(mix(N,jn,k)); brick=stone=false; }      // k: share of the opening's side in what is not glass, so that no pixel between the two is lit like the wall outside
+>>>>
+<<<<
+        if(jam>.01){                               // the sides of the opening: z how deep the ray has got when it meets one
+====
+        if(jam>.002){                              // the sides of the opening: z how deep the ray has got when it meets one
+>>>>

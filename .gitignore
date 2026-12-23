@@ -1,2 +1,5 @@
 build/
 gridlock.exe
+.toolchain/
+work/
+__pycache__/
