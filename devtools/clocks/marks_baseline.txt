@@ -1,0 +1,37 @@
+persp ||| mat4 P = mPersp(v.fov, (float)W / H, nearZ, farZ);
+environment ||| environment();
+lampLights ||| lampLights(v.eye);
+airLights ||| airLights(v.eye, fwd);
+gridLights ||| gridLights(v.eye);
+sortInsts ||| sortInsts();
+cascades ||| // which shadow maps need work: the sun moves in steps
+mirrorRect ||| const float plane = mirrorPlane(v.eye, fwd);
+hang ||| const Cull view(VP, true);
+pick main ||| std::vector<Batch> inMain = pick(view
+pick thin ||| for (auto &q : insts) any |= q.thin > 0;
+pick mirror ||| if (mirror) inMirror = pick(
+pick shadows ||| @3191
+upload instances ||| @3193
+upload frame ||| glBindBuffer(GL_UNIFORM_BUFFER, ubo);
+shadows ||| glEnable(GL_POLYGON_OFFSET_FILL);
+parts upload ||| if (!parts.empty()) {
+statics list ||| static std::vector<const GpuMesh *> all;
+mirror ||| if (mirror) {  // mirrored scene for the puddles
+main begin ||| // main view
+main see ||| see(view, all, v.eye, px, 0, 1e9f, &veil);
+main draws ||| opaque(scene, VP, v.eye, fw, fh, inMain);
+fades ||| if (!fades.empty()) {
+sky ||| drawSky(VP, v.eye, fw, fh);
+panes ||| see(view, glassy, v.eye, px, 0, 1e9f, &veil);
+parts ||| drawParts(VP, v.eye, fw, fh);
+resolve ||| glBindFramebuffer(GL_READ_FRAMEBUFFER, msFb);
+post ||| // post
+- ||| clockStop();
+dyn brew ||| @1892
+dyn commit ||| @1893
+none ||| @1894
+crowd list ||| @53756
+crowd near ||| @53773
+crowd far ||| @53782
+birds ||| @53806
+none ||| @53812
