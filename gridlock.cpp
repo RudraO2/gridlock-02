@@ -693,7 +693,7 @@ static const char *GLSL_COMMON = R"GLSL(
 layout(std140) uniform Frame{ mat4 uSh[4]; vec4 uPal[18],uPud[16],uRip[8]; vec4 uSunT,uSunC,uSky,uMoon,uEnvA,uEnvB,uGridP,uFog,uRainP; mat4 uRainM; };
 #define uSun uSunT.xyz
 #define uTime uSunT.w
-#define uSunCol uSunC.rgb
+#define uSunCol (uSunC.rgb*1.15)
 #define uExp uSunC.a
 #define uNight uEnvA.x
 #define uWet uEnvA.y
@@ -868,7 +868,7 @@ float bar(float x,float c,float w,float f){ return clamp((min(x+f*.5,c+w)-max(x-
 vec3 desat(vec3 c,float s){ return mix(vec3(lum(c)),c,s); }
 vec3 ambient(vec3 n,float y){                      // sky above, glow from the sun side, light bounced off sunny walls. Down in a street less sky shows, and more of what arrives has been thrown from wall to wall, which makes it warmer
   vec3 sf=normalize(vec3(uSky.x,0.,uSky.z)+1e-5); vec3 a=mix(uPal[9].rgb,uPal[8].rgb,n.y*.5+.5)+uPal[10].rgb*max(dot(n,sf),0.)+uPal[11].rgb*max(-dot(n,sf),0.); float open_=smoothstep(-.5,24.,y+n.y*4.);
-  return a*mix(vec3(1.),vec3(1.42,1.33,1.20),uPal[16].w)*mix(mix(vec3(.80),vec3(1.08,.96,.82),uPal[16].w),vec3(1.),open_); }
+  return a*mix(vec3(1.),vec3(1.10,1.05,1.0),uPal[16].w)*mix(mix(vec3(.80),vec3(.90,.79,.67),uPal[16].w),vec3(1.),open_); }
 
 // ---- standing water ----
 #if defined(P_GROUND)||defined(P_RICH)
@@ -1425,9 +1425,9 @@ void main(){ vec2 u=q; float t=uTime;
   if(uVhs>.01){ vec2 e=vec2(.0015*uVhs,0.); c.r=mix(c.r,scene(u+e).r,.8); c.b=mix(c.b,scene(u-e).b,.8); }
   c+=texture(uBloom,u).rgb*(1.+.7*uVhs)*mix(.080,.115,uNight);
   c+=min(uSunCol*vec3(.35,.34,.31),vec3(1.))*texture(uAO,u).g*.24*uSunS.z;
-  c=aces(c*uExp*texelFetch(uMeter,ivec2(0),0).r*(1.+.16*uVhs)); c=pow(c,vec3(1./2.2));
+  c*=uExp*texelFetch(uMeter,ivec2(0),0).r*(1.+.16*uVhs); c=aces(mix(c,vec3(dot(c,vec3(.33))),.12)); c=pow(max(mix(vec3(dot(c,vec3(.33))),c,1.10),0.),vec3(1./2.2));      // very bright colours run towards white as on film, instead of stopping at a flat red or yellow
   float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,uSat*mix(1.,.45+.55*smoothstep(.02,.32,l),uNight)); c=mix(c,c*c*(3.-2.*c),.24*(1.-.45*uNight)); c*=mix(mix(vec3(1.005,1.,.995),vec3(.97,1.,1.05),uNight),vec3(1.035,1.0,.945),smoothstep(.12,.80,l)); c+=vec3(.012,.008,.004)*(1.-l)*(1.-uNight);
-  vec2 vq=q-.5; c*=1.-dot(vq,vq)*(.50+.22*uVhs); 
+  vec2 vq=q-.5; c*=1.-dot(vq,vq)*(.36+.36*uVhs); 
   if(uVhs>.01){ float ln=.5+.5*sin(q.y*uRes.y*PI*.5); c*=1.-.05*uVhs*ln; c=mix(c,c*vec3(1.03,1.,.95)+vec3(.012,.010,.022),uVhs); c+=(h21(gl_FragCoord.xy+floor(t*30.)*7.)-.5)*.045*uVhs; }
   c+=(h21(gl_FragCoord.xy+fract(t)*91.)-.5)*.012; o=vec4(c*uFade,1.); }
 )GLSL";
