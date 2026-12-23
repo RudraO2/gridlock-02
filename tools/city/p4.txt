@@ -1,0 +1,42 @@
+<<<<
+        float jam=mech?0.:clamp(open-pane,0.,1.),dress=0.,nf=1.-far,lin=0.; bool b0
+====
+        float jam=mech?0.:clamp(open-pane,0.,1.),dress=0.,nf=1.-far,mf=1.-smoothstep(.12,.3,fw),lin=0.; bool b0
+>>>>
+<<<<
+        if((cb&4)!=0){ float xe=
+====
+        if((cb&4)!=0&&(id2.x<.5||id2.x>nb-1.5)){ float xe=
+>>>>
+<<<<
+        if((!off||st==4)&&fw<.3){ float str=ns(vec2(q.x*.9+r*3.,uv.y*.05)),nf=1.-smoothstep(.12,.3,fw); alb*=1.-.20*smoothstep(.45,.75,str)*step(abs(q.x),w.x+.1)*smoothstep(lo.y,lo.y-.7,q.y)*step(q.y,lo.y)*nf; }      // rain streaks under the sills
+====
+        if((!off||st==4)&&mf>0.&&q.y<lo.y&&abs(q.x)<w.x+.1) alb*=1.-.20*smoothstep(.45,.75,nsl(vec2(q.x*.9+r*3.,uv.y*.05),log2(fw*460.+1.)))*smoothstep(lo.y,lo.y-.7,q.y)*mf;      // rain streaks under the sills
+>>>>
+<<<<
+        if(fw<.3&&(st<=2||st>=6||b1)){ float nf=1.-smoothstep(.12,.3,fw); vec4 L=
+====
+        if(mf>0.&&(q0.y<1.1||q0.y>up.y-.2)&&(st<=2||st>=6||b1)){ vec4 L=
+>>>>
+<<<<
+          ao*=1.-.42*nf*ledge(q,L.x,L.y,L.z,vec2(0.,L.w),f2); if(sh>0.&&sl.z<0.) sunv*=1.-nf*ledge(q,L.x,L.y,L.z,thr*dp,f2); }      // the shade of sills, hoods and belts, by sun and by daylight
+====
+          ao*=1.-.42*mf*ledge(q,L.x,L.y,L.z,vec2(0.,L.w),f2); if(sh>0.&&sl.z<0.) sunv*=1.-mf*ledge(q,L.x,L.y,L.z,thr*dp,f2); }      // the shade of sills, hoods and belts, by sun and by daylight
+>>>>
+<<<<
+    vec2 sz=vec2(.215,.075), b=uv/sz, fb=f2/sz; float rowf=floor(b.y); b.x+=.5*mod(rowf,2.); vec2 c=vec2(floor(b.x),rowf); float far=smoothstep(.25,.9,fb.y);
+    float m=max(pline(b.y,.075,fb.y),pline(b.x,.028,fb.x)); float v=mix(h21(c),.5,far),v2=mix(h21(c+9.),.5,far);
+    alb=desat(alb,.80); vec3 bc=alb*(.70+.52*v)*mix(vec3(1.06,.96,.92),vec3(.92,1.02,1.06),v2); bc*=mix(1.,.55,step(.95,v2)*(1.-far)); vec3 mort=mix(vec3(.21,.195,.18),alb,.25);
+    alb=mix(bc,mort,m); float soot=ns(uv*vec2(.35,.035)), blot=ns(uv*.09); alb*=.80+.40*blot; alb*=mix(1.,.80,smoothstep(.48,.78,soot)); alb=mix(alb,alb*vec3(1.12,1.08,1.04)+.012,smoothstep(.62,.8,ns(uv*vec2(.22,.11)+.4))*.6);
+    rough=.92; if(hi&&fb.y<.8) { bh=v*.25*(1.-m)-m; bk=.0032*(1.-far); };
+====
+    vec2 sz=vec2(.215,.075),fb=f2/sz,v=vec2(.5); float m=.15,far=1.; alb=desat(alb,.80); vec3 bc=alb;      // from some sixty metres on no brick is seen by itself
+    if(fb.y<1.1){ vec2 b=uv/sz; float rowf=floor(b.y); b.x+=.5*mod(rowf,2.); far=smoothstep(.25,.9,fb.y); m=max(pline(b.y,.075,fb.y),pline(b.x,.028,fb.x)); if(far<1.) v=mix(h22(vec2(floor(b.x),rowf)),v,far); bc*=mix(1.,.55,step(.95,v.y)*(1.-far)); }
+    alb=mix(bc*(.70+.52*v.x)*mix(vec3(1.06,.96,.92),vec3(.92,1.02,1.06),v.y),mix(vec3(.21,.195,.18),alb,.25),m); vec4 nb=texture(uNoise,uv*vec2(.13,.09)); float soot=ns(uv*vec2(.35,.035)); alb*=.80+.40*nb.r; alb*=mix(1.,.80,smoothstep(.48,.78,soot)); alb=mix(alb,alb*vec3(1.12,1.08,1.04)+.012,smoothstep(.56,.72,nb.g)*.6);
+    rough=.92; if(hi&&fb.y<.8) { bh=v.x*.25*(1.-m)-m; bk=.0032*(1.-far); };
+>>>>
+<<<<
+float g=texture(uNoise,uv*1.1).b,l=ns(uv*.13); alb*=(.74+.20*mix(h21(floor(b)),.5,fs))*(.72+.35*l+.18*g);
+====
+float g=fw<.2?textureLod(uNoise,uv*1.1,log2(fw*563.+1.)).b:.5,l=ns(uv*.13); alb*=(.74+.20*mix(h21(floor(b)),.5,fs))*(.72+.35*l+.18*g);
+>>>>

@@ -1,0 +1,109 @@
+diff --git a/gridlock.cpp b/gridlock.cpp
+index 7f0042f..52e208a 100644
+--- a/gridlock.cpp
++++ b/gridlock.cpp
+@@ -749,10 +749,12 @@ vec2 dropRings(vec2 p,float cell,float rate){      // slope of small rings from
+   vec2 g=vec2(0.); for(int k=0;k<3;k++){ vec2 q=p/cell+float(k)*7.31; vec2 gi=floor(q); float s=h21(gi+float(k)*13.),t0=uTime*rate+s*7.,t=fract(t0); vec2 dv=(fract(q)-.5-(h22(gi+floor(t0)*3.7)-.5)*.5)*cell; float r=length(dv),x=(r-t*cell*.46)/(cell*.075);
+     g+=dv/(r+1e-3)*cos(x*2.4)*exp(-x*x*.55)*(1.-t)*(1.-t)*smoothstep(.02,.22,t); } return g;
+ }
+-// River surface: wind waves from three layers of a slope map. xy: mean slope over the pixel, z: how much the slopes inside it vary, w: height
++// River surface: wind waves from three layers of a slope map. Gusts wander over the water and ruffle it, and the tide draws out long smooth slicks along the stream; the short waves feel both, the long ones hardly.
++// xy: mean slope over the pixel, z: how much the slopes inside it vary, w: height
+ uniform sampler2D uWave;
+ vec4 river(vec2 p,float amp){ vec2 w=vec2(-.79,.61)*uTime; vec4 a=texture(uWave,(p+w*1.7)/11.),b=texture(uWave,(p.yx*vec2(1.,-1.)+w.yx*2.6)/37.+.3),c=texture(uWave,(p+w*4.1)/131.+.6); vec2 bs=vec2(-b.y,b.x);
+-  vec2 s=a.xy*.55+bs*.60+c.xy*.45; float v=max(a.z-dot(a.xy,a.xy),0.)*.30+max(b.z-dot(b.xy,b.xy),0.)*.36+max(c.z-dot(c.xy,c.xy),0.)*.20; return vec4(s*amp,v*amp*amp,a.w*.25+b.w*.4+c.w*.35); }
++  float gust=smoothstep(.32,.70,nsl((p+w*2.4)*vec2(.0023,.0014),0.)),slick=smoothstep(.54,.64,nsl(vec2(p.x*.0105+.7*nsl(p*.0014+.3,1.),p.y*.0010-uTime*.0004),0.))*(1.-.65*gust),ka=.55*mix(.22,1.30,gust)*(1.-.82*slick),kb=.60*mix(.50,1.12,gust)*(1.-.50*slick),kc=.42;
++  vec2 s=a.xy*ka+bs*kb+c.xy*kc; float v=max(a.z-dot(a.xy,a.xy),0.)*ka*ka+max(b.z-dot(b.xy,b.xy),0.)*kb*kb+max(c.z-dot(c.xy,c.xy),0.)*kc*kc; return vec4(s*amp,v*amp*amp,(a.w*.25+b.w*.4+c.w*.35)*mix(.88,1.06,gust)); }
+ )GLSL";
+ 
+ // Attributes 5..9 place an instance: rows of its matrix, paint colour (w: use it) and 1 + its row in the deformation texture. Static tiles leave them at their
+@@ -893,11 +895,11 @@ vec3 roomAt(vec3 p,vec3 d,vec3 room,float r,float lit,float office){
+ float glint(){ return 1.+1.5*uNight*smoothstep(150.,1100.,distance(vP,uCam)); }      // lit windows read brighter against the dark from afar, as they do to the eye
+ float watt(float r){ float x=h11(r*43.+1.7); x*=x; return .5+2.5*x*x; }      // how strongly a room is lit: most of them dimly, a few up to six times as much. One on average
+ // The glass of one window: q runs over the opening from lo to up (metres), id its hash, V3 the view in wall space (z inwards). Rooms up close, a flat average far away.
+-vec3 windowCol(vec2 q,vec2 lo,vec2 up,float r,vec3 d,vec3 N,vec3 V,float sh,float fw,float lit,float office,float far){
++vec3 windowCol(vec2 q,vec2 lo,vec2 up,float r,vec3 d,vec3 N,vec3 V,float sh,float fw,float lit,float office,float far,float occ){      // occ: how much of the sky the glass sees past the edges of its opening
+   vec2 cq=clamp((q-lo)/(up-lo),0.,1.),fq=fw/(up-lo),e=(cq-vec2(.2+.6*h11(r*19.),mix(.35+.6*h11(r*29.),1.,office)))*vec2(1.,1.3); float near=1.-smoothstep(.03,.09,fw),w=mix(watt(r),1.,far),pool=mix((.46+1.15*exp(-3.*dot(e,e)))*(1.+.2*office),1.,far);      // pool: a room is brightest round its lamp, an office under its ceiling
+   float hall=mix(step(.74,h11(r*83.)),.26,far)*.085*(1.-lit); vec3 b=bulb(r,office)*glint(),in_=vec3(.028,.032,.042)*uPal[16].w*(1.-lit)+b*uGain*.36*(lit*w*pool+hall);      // hall: a dark room gets a little light through its door
+   if(near>0.&&hi) in_=mix(in_,roomAt(vec3(q.x+1.6,q.y,0.),d,vec3(3.2,3.35,office>.5?7.:4.),r,lit*w+hall,office),near);
+-  float bl=h11(r*37.),ty=h11(r*61.),m; vec3 day=ambient(N,vP.y)*.36+uSunCol*max(dot(N,uSun),0.)*sh*.42,bc; vec3 back=b*uGain*(lit*w*pool+hall)*(office>.5?.20:.32);
++  float bl=h11(r*37.),ty=h11(r*61.),m; vec3 day=ambient(N,vP.y)*.36*occ+uSunCol*max(dot(N,uSun),0.)*sh*.42,bc; vec3 back=b*uGain*(lit*w*pool+hall)*(office>.5?.20:.32);
+   if(office>.5){ m=above(1.-bl*bl*.95,cq.y,fq.y)*step(.25,ty); bc=vec3(.60,.60,.56)*mix(.55+.45*smoothstep(0.,.4,abs(fract(q.y/.055)-.5)*2.),.80,smoothstep(.012,.035,fw)); }      // venetian blinds, down by different amounts
+   else if(ty>.50){                                 // curtains: none, drawn apart to either side or shut, half of them in a colour of their own
+     const vec3 K[8]=vec3[8](vec3(.52,.36,.11),vec3(.33,.075,.065),vec3(.10,.23,.14),vec3(.11,.27,.30),vec3(.34,.40,.48),vec3(.52,.29,.26),vec3(.40,.22,.10),vec3(.27,.20,.33)); float gap=bl<.26?.9:bl<.80?.15+.22*fract(bl*9.):0.;
+@@ -907,6 +909,8 @@ vec3 windowCol(vec2 q,vec2 lo,vec2 up,float r,vec3 d,vec3 N,vec3 V,float sh,floa
+   in_=mix(in_,bc*(day+back),m);
+   vec3 mean=mix(mix(vec3(.030,.034,.044)*uPal[16].w,b*uGain*.33,lit)+b*uGain*.36*hall,vec3(.5,.48,.42)*(day+back),.33); return mix(in_,mean,far);
+ }
++// Shade below a ledge that sticks out of a wall: x0..x1 its ends, y its lower edge, O how far the shade reaches and how far it slants.
++float ledge(vec2 q,float x0,float x1,float y,vec2 O,vec2 f){ float k=clamp((y-q.y)/max(O.y,1e-3),0.,1.); return bar(q.y,y-O.y*.5,O.y*.5,f.y+.004)*bar(q.x+k*O.x,(x0+x1)*.5,(x1-x0)*.5,f.x+.01); }
+ #endif
+ #ifdef P_RICH
+ // A shelf bay seen face on: groups of repeated products, shelf boards with a price strip, dark gaps.
+@@ -1020,15 +1024,17 @@ void main(){
+       bool off=st>=3&&st<=5; float lv=max(log2(fw*2.2),0.),cs=exp2(floor(lv)); vec2 lc=floor(id2/cs); float share=off?uOffice*mix(.25,1.5,h21(vec2(floor(id2.y),floor(uv.x/64.)*3.1))):uHomes; share=clamp(share,0.,.96); float lit=mix(step(1.-share,h21(lc*2.13+.7)),share,1.-1./(cs*mix(1.,2.,fract(lv))));
+       if(pane>.004){
+         float shg=sh; if(near>0.&&sh>0.&&sl.z<0.){ vec2 s3=g+sl.xy/max(-sl.z,.04)*w.w; shg*=mix(1.,inside(s3,lo,up,vec2(.03)),near); }
+-        glass=windowCol(g,lo,up,r,d,N,V,shg,fw,lit,off?1.:0.,far);
+-        vec2 e=g; float fr=1.-inside(e,lo+.05,up-.05,f2),mid=(lo.y+up.y)*.5; vec3 fc=vec3(.42,.40,.36);
+-        if(st<=1||st==3||st==7){ fr=max(fr,bar(e.y,mid,.025,f2.y)); if(st==1) fr=max(fr,bar(e.x,0.,.018,f2.x)); fc=mix(vec3(.10,.09,.08),vec3(.50,.47,.40),step(.45,h11(bh*17.))); if(st==7) fc=vec3(.07,.10,.08); }
++        float occ=mix((.40+.60*smoothstep(0.,1.,(up.y-g.y)/(w.w*2.2+.06)))*(.70+.30*smoothstep(0.,w.w+.03,min(g.x-lo.x,up.x-g.x))),.80,far); glass=windowCol(g,lo,up,r,d,N,V,shg,fw,lit,off?1.:0.,far,occ);
++        vec2 e=g; float fr=1.-inside(e,lo+.05,up-.05,f2),mid=(lo.y+up.y)*.5,sash=0.; vec3 fc=vec3(.42,.40,.36);
++        // two sashes, the upper one in front throws its shade on the lower
++        if(st<=1||st==3||st==7){ sash=step(mid,g.y); glass*=1.-.5*bar(e.y,mid-.06,.035,f2.y)*(1.-far); fr=max(fr,bar(e.y,mid,.025,f2.y)); if(st==1) fr=max(fr,bar(e.x,0.,.018,f2.x)); fc=mix(vec3(.10,.09,.08),vec3(.50,.47,.40),step(.45,h11(bh*17.))); if(st==7) fc=vec3(.07,.10,.08); }
+         else if(st==2){ fr=max(fr,max(bar(abs(e.x),.50,.03,f2.x),bar(e.y,1.45,.025,f2.y)*step(.50,abs(e.x)))); fc=vec3(.45,.46,.46); }
+         else if(st==6){ vec2 mt=(e-lo)/vec2(.433,.46); fr=max(fr,max(pline(mt.x,.035,f2.x/.433),pline(mt.y,.035,f2.y/.46))); fc=vec3(.075,.095,.09); }
+         else { fr=max(fr,max(bar(e.x,0.,.03,f2.x),st==4?bar(e.y,2.35,.03,f2.y):0.)); fc=vec3(.20,.20,.20); }
+-        fr=mix(fr,.16,far); vec2 tl=(h22(id2+bh*9.)-.5)*(.012+.02*step(3.,float(st)))*(1.-far); float wob=(nsl(g*vec2(.055,.04)+r,3.)-.5)*.03*near; vec3 n2=normalize(N+R3*(tl.x+wob)+vec3(0,1,0)*(tl.y+wob*.6)),R=reflect(-V,n2); float F=.05+.95*pow(1.-clamp(dot(N,V),0.,1.),5.); F=mix(F,1.,off?.20:.11);
+-        glass=mix(glass*mix(1.,.80,float(off)),ENV(R,mix(.14,.40,smoothstep(.03,.25,fw))),F)+uSunCol*pow(max(dot(R,uSun),0.),mix(900.,120.,far))*shg*mix(7.,1.2,far);
+-        glass=mix(glass,fc*(ambient(N,vP.y)*.8+uSunCol*max(dot(N,uSun),0.)*shg),fr);
++        fr=mix(fr,.16,far); vec2 tl=(h22(id2+bh*9.+sash*.37)-.5)*(.022+.016*step(3.,float(st)))*(1.-far); float wob=(nsl(g*vec2(.055,.04)+r,3.)-.5)*.03*near; vec3 n2=normalize(N+R3*(tl.x+wob)+vec3(0,1,0)*(tl.y+wob*.6)),R=reflect(-V,n2); float F=.05+.95*pow(1.-clamp(dot(N,V),0.,1.),5.); F=mix(F,1.,off?.20:.11);
++        float vis=mix(inside(g+vec2(dot(R,R3),R.y)*(w.w/max(dot(R,N),.06)),lo,up,f2+.05),.84,far);      // a reflection that ends on the reveal shows the wall and not the street
++        glass=mix(glass*mix(1.,.80,float(off)),mix(alb*.40*ambient(N,vP.y),ENV(R,mix(.14,.40,smoothstep(.03,.25,fw))),vis),F)+uSunCol*pow(max(dot(R,uSun),0.),mix(900.,120.,far))*shg*mix(7.,1.2,far);
++        glass=mix(glass,fc*(ambient(N,vP.y)*.8*occ+uSunCol*max(dot(N,uSun),0.)*shg),fr);
+         if((st==0||st==2||st==7)&&fract(r*13.7)<.17&&near>0.){ float ac=inside(q,vec2(-.33,lo.y-.02),vec2(.33,lo.y+.40),f2)*near; vec3 k=vec3(.42,.41,.37)*(.75+.25*smoothstep(.2,.5,abs(fract(q.y/.05)-.5)))*(ambient(N,vP.y)+uSunCol*max(dot(N,uSun),0.)*sh); glass=mix(glass,k,ac); }      // a window air conditioner
+       }
+       float jam=clamp(open-pane,0.,1.),dress=0.; brick=st==0||st==2||st==6||st==7; stone=!brick; vec3 trim=mix(vec3(.50,.46,.38),vec3(.32,.20,.15),step(.6,h11(bh*7.)));
+@@ -1040,7 +1046,12 @@ void main(){
+       if(st==5){ float jt=max(pline(uv.x/1.6,.008,f2.x/1.6),max(bar(q.y,.86,.02,f2.y),bar(q.y,3.30,.02,f2.y))); alb*=1.-.55*mix(jt,.05,far); stone=false; rough=.35; metal=.15; }
+       if(!off||st==4){ float str=ns(vec2(q.x*.9+r*3.,uv.y*.05)); alb*=1.-.20*smoothstep(.45,.75,str)*step(abs(q.x),w.x+.1)*smoothstep(lo.y,lo.y-.7,q.y)*step(q.y,lo.y)*(1.-far); }      // rain streaks under the sills
+       alb=mix(alb,trim,dress); if(dress>.5) brick=stone=false,alb*=.8+.35*ns(uv*.23);
+-      if(jam>.01){ vec3 jn=g.x>up.x?-R3:g.x<lo.x?R3:g.y>up.y?vec3(0,-1,0):vec3(0,1,0); alb=mix(alb,(g.y<lo.y?trim:alb*.85),jam/max(1.-pane,.02)); N=normalize(mix(N,jn,jam)); brick=stone=false; }
++      sunv=sh; vec2 thr=sl.xy/max(-sl.z,.10);
++      if((st<=2||st>=6)&&far<1.){ vec2 k=vec2(lo.x,up.x)+vec2(-.10,.10); float y=lo.y-.14*step(.5,abs(float(st)-2.)); ao*=1.-.42*(1.-far)*ledge(q,k.x,k.y,y,vec2(0.,.20),f2); if(sh>0.&&sl.z<0.) sunv*=1.-(1.-far)*ledge(q,k.x,k.y,y,thr*.09,f2); }      // the shade of the sill, by sun and by daylight
++      if(jam>.01){                                 // the sides of the opening: z how deep the ray has got when it meets one
++        vec2 s2=d.xy/d.z; float zx=g.x>up.x?(up.x-q.x)/s2.x:g.x<lo.x?(lo.x-q.x)/s2.x:9.,zy=g.y>up.y?(up.y-q.y)/s2.y:g.y<lo.y?(lo.y-q.y)/s2.y:9.,z=min(zx,zy); bool side=zx<zy,top=!side&&g.y>up.y; vec3 jn=side?(g.x>up.x?-R3:R3):top?vec3(0,-1,0):vec3(0,1,0);
++        ao*=mix(1.,mix(.95,.40,clamp(z/(w.w*near+1e-3),0.,1.))*(top?.70:1.),jam); if(sunv>0.&&sl.z<0.) sunv*=mix(1.,inside(q+(s2+thr)*z,lo,up,vec2(.03)),jam);
++        alb=mix(alb,(!side&&!top?trim:alb*.85),jam/max(1.-pane,.02)); N=normalize(mix(N,jn,jam)); brick=stone=false; }
+     } else {                                       // curtain wall: mullions every 1.6 m, a spandrel band at every 3.9 m floor
+       const vec3 TN[6]=vec3[6](vec3(.10,.22,.22),vec3(.20,.13,.07),vec3(.22,.24,.25),vec3(.035,.038,.045),vec3(.07,.20,.13),vec3(.09,.17,.30)); vec3 tn=TN[clamp(st,0,5)]; const vec2 P=vec2(1.6,3.9); vec2 id2=floor(uv/P),q=uv-id2*P; float far=smoothstep(.40,1.0,max(f2.x/P.x,f2.y/P.y)),near=1.-smoothstep(.05,.14,fw),ofw=smoothstep(.35,.9,f2.y/P.y);
+       float sp=mix(1.-above(.98,q.y,f2.y),.25,ofw),mu=max(pline(uv.x/P.x,.026,f2.x/P.x),max(bar(q.y,.98,.035,f2.y),bar(q.y,.03,.03,f2.y)+bar(q.y,3.9,.03,f2.y))); if(ofw>0.) mu=mix(mu,.08,ofw);
+@@ -1048,7 +1059,7 @@ void main(){
+       vec3 in_=vec3(.030,.034,.040)*day*(1.-lit)+b*uGain*.40*glint()*(w*mix(.60+.80*smoothstep(1.,3.8,q.y),1.,far)+.03*(1.-lit)); if(near>0.&&hi){ vec3 rc=roomAt(vec3(uv.x-room.x*4.8,q.y,0.),d,vec3(4.8,3.25,9.),r,w,1.); float bl=step(.45,fract(r*17.)),bd=bl*above(3.6-2.2*fract(r*41.),q.y,fw); in_=mix(in_,rc,near); in_=mix(in_,vec3(.55)*(ambient(N,vP.y)*.3+b*w*uGain*.2),bd*near); }
+       in_*=mix(vec3(.9),tn*3.2,.6); in_=mix(in_,tn*(ambient(N,vP.y)+uSunCol*max(dot(N,uSun),0.)*sh)*.55,sp);
+       vec2 tl=(h22(id2+bh*5.)-.5)*.016*(1.-far); vec2 pq=(q/P-.5)*vec2(1.,.6); vec3 n2=normalize(N+R3*(tl.x+pq.x*.010*(1.-far))+vec3(0,1,0)*(tl.y+pq.y*.010*(1.-far))),R=reflect(-V,n2); float F=.05+.95*pow(1.-clamp(dot(N,V),0.,1.),5.); F=mix(F,1.,st==2?.42:st==3?.16:.30); vec3 rt=mix(vec3(1.),tn/max(max(tn.r,tn.g),tn.b),.45);
+-      glass=mix(in_,ENV(R,mix(.10,.35,smoothstep(.03,.25,fw)))*rt,F)+uSunCol*rt*pow(max(dot(R,uSun),0.),mix(1200.,160.,far))*sh*mix(9.,1.6,far); pane=1.-clamp(mu,0.,1.); alb=st==1?vec3(.17,.12,.07):st==3?vec3(.05):vec3(.36,.37,.38); metal=.5; rough=.4; open=1.;
++      glass=mix(in_,ENV(R,mix(.10,.35,smoothstep(.03,.25,fw)))*rt,F)+uSunCol*rt*pow(max(dot(R,uSun),0.),mix(1200.,160.,far))*sh*mix(9.,1.6,far); pane=1.-clamp(mu,0.,1.); alb=st==1?vec3(.17,.12,.07):st==3?vec3(.05):vec3(.36,.37,.38); metal=.5; rough=.4; open=1.; sunv=sh;
+     }
+   }
+   if(lid){ float g=texture(uNoise,vP.xz*.9).b,l=ns(vP.xz*.031); alb=mix(vec3(.17,.155,.14),vec3(.26,.245,.22),h21(floor(vP.xz/30.)))*(.6+.5*l)*(.8+.4*g); rough=.95; }      // the flat top of a box whose walls are one of these
+@@ -1061,8 +1072,8 @@ void main(){
+   } else if(pane<.996&&stone){                     // cut stone; param = block size
+     vec2 bs=fac?vec2(1.6,.85):mix(vec2(.9,.45),vec2(2.4,1.0),par); vec2 b=uv/bs; b.x+=.5*mod(floor(b.y),2.); float fs=smoothstep(.4,1.2,fw/bs.y),j=max(pline(b.x,.007/bs.x,f2.x/bs.x),pline(b.y,.007/bs.y,f2.y/bs.y)); float g=texture(uNoise,uv*1.1).b,l=ns(uv*.13); alb*=(.74+.20*mix(h21(floor(b)),.5,fs))*(.72+.35*l+.18*g); alb*=1.-.45*j; alb*=mix(1.,.83,smoothstep(.5,.8,ns(uv*vec2(.5,.05)+.2))); rough=.85; if(hi) { bh=g*.3*close-j; bk=.003; };
+   } else if(id==4){                                // apartment glass with a room behind it, set in a modelled frame
+-    vec2 cid=floor(uv/vec2(3.1,3.3)),lq=vec2(uv.x-cid.x*3.1-1.55,uv.y-cid.y*3.3); float r=h21(cid*1.7+floor(vP.xz*.05)); vec3 R3=normalize(cross(vec3(0,1,0),N)+vec3(1e-4,0,0)); sh=shadowAt(vP,N); float share=mix(uHomes,uOffice*.6,step(.8,h21(floor(vP.xz*.02)))),far=smoothstep(.5,1.6,fw),lit=mix(step(1.-share,fract(r*7.13)),share,far);
+-    vec3 inn=windowCol(vec2(lq.x*1.05,lq.y),vec2(-.72,.9),vec2(.72,2.7),r,vec3(dot(-V,R3),-V.y,max(dot(V,N),.05)),N,V,sh,fw,lit,0.,far);
++    vec2 cid=floor(uv/vec2(3.1,3.3)),lq=vec2(uv.x-cid.x*3.1-1.55,uv.y-cid.y*3.3); float r=h21(cid*1.7+floor(vP.xz*.05)); vec3 R3=normalize(cross(vec3(0,1,0),N)+vec3(1e-4,0,0)); sh=shadowAt(vP,N); float share=mix(uHomes,uOffice*.6,step(.8,h21(floor(vP.xz*.02)))),occ=mix(.5+.5*smoothstep(2.7,2.2,lq.y),.85,smoothstep(.05,.3,fw)),far=smoothstep(.5,1.6,fw),lit=mix(step(1.-share,fract(r*7.13)),share,far);
++    vec3 inn=windowCol(vec2(lq.x*1.05,lq.y),vec2(-.72,.9),vec2(.72,2.7),r,vec3(dot(-V,R3),-V.y,max(dot(V,N),.05)),N,V,sh,fw,lit,0.,far,occ);
+     float wob=(nsl(uv*vec2(.055,.04),3.)-.5)*.05*(1.-smoothstep(.05,.3,fw)); vec3 n2=normalize(N+vec3(wob,wob*.6,-wob)),R=reflect(-V,n2); float F=.05+.95*pow(1.-clamp(dot(N,V),0.,1.),5.); F=mix(F,1.,.14);
+     vec3 c=inn*.90*(1.-F)+ENV(R,mix(.05,.4,smoothstep(.03,.25,fw)))*F; c=mix(c,vec3(.30,.27,.22)*(ambient(N,vP.y)*.4+uSunCol*sh*.2),ns(uv*vec2(.21,.33))*.025)+uSunCol*pow(max(dot(R,uSun),0.),900.)*sh*6.; vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,.25,0.,dl,sl); oC=vec4(fogged(c+dl*.04+sl*.5,vP),0.); return;
+   }
+@@ -1129,7 +1140,7 @@ void main(){
+   } else if(id==27){                               // big water: wind waves, a sun path, foam along the shore; colour = its body, param = how rough
+     vec2 p=vP.xz; float amp=.35+1.1*par+.25*uRain,sh=shadowAt(vP,vec3(0,1,0)); vec4 wv=river(p,amp); float shore=min(min(abs(p.x+478.),abs(p.x+1270.)),abs(p.x-1908.)); if(min(shore,0.)<0.) shore=0.; vec2 g=wv.xy; if(uRain>.05&&fg<.12) g+=dropRings(p,.9,1.1)*.10*uRain;
+     N=normalize(vec3(-g.x,1.,-g.y)); float nv=max(dot(N,V),.001),flat_=max(V.y,.001),F=.02+.98*pow(1.-max(nv,.06),5.); F*=1./(1.+wv.z*9.); vec3 R=reflect(-V,N); R.y=abs(R.y)+.02+wv.z*.6; R=normalize(R);
+-    vec3 body=alb*(uPal[8].rgb*.42+uSunCol*sh*.16*max(uSun.y,0.))*mix(.75,1.35,wv.w); vec3 c=body*(1.-F)+ENV(R,clamp(.12+wv.z*2.,0.,.6))*F;
++    vec3 body=alb*(uPal[8].rgb*.42+uSunCol*sh*.16*max(uSun.y,0.))*mix(.75,1.35,wv.w); vec3 c=body*(1.-F)+envOpen(R,clamp(.12+wv.z*2.,0.,.6))*F;
+     vec3 H=normalize(V+uSun); float a2=clamp(.0009+wv.z*1.1,.0009,.25); float ch=max(dot(N,H),1e-3),tn=(1.-ch*ch)/(ch*ch),D=exp(-tn/a2)/(PI*a2*ch*ch*ch*ch); c+=uSunCol*sh*min(D*.06,14.)*(.02+.98*pow(1.-max(dot(V,H),0.),5.))*max(uSun.y*2.,.12)/max(nv,.08);      // slopes inside the pixel widen the highlight, so the glitter path never sparkles
+     float fn=nsl(p*.11+uTime*vec2(.011,-.007),0.)*.6+nsl(p*.031-uTime*vec2(.004,.006),0.)*.4,lace=1.-5.*abs(nsl(p*.19+(fn-.5)*.35+uTime*vec2(.004,-.003),0.)-.5),edge=smoothstep(7.,.2,shore+(fn-.5)*7.+sin(uTime*.6+p.y*.07)*.8),fo=edge*mix(smoothstep(.35,.95,lace),.8,smoothstep(.9,.1,shore+sin(uTime*.9+p.y*.21)*.4))*smoothstep(.02,.35,lace+edge*.5); fo=max(fo,smoothstep(.70,.80,wv.w+.12*(fn-.5))*.5*par*(1.-smoothstep(.2,1.2,fg))); c=mix(c,vec3(.62,.66,.68)*(uPal[8].rgb*.55+uSunCol*sh*.35),fo*.75);
+     vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,clamp(.12+wv.z*2.,0.,.7),0.,dl,sl); c+=sl*.5+dl*alb*.3; oC=out_(c,F*(1.-fo)*(1.-hazeAmt(vP))*step(.5,float(hi))); return;
