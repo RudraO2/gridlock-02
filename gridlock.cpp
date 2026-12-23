@@ -58233,6 +58233,38 @@ struct Player {
            i);
   }
 
+  // What a crash does to whoever drives. It counts how much of his own speed is gone within a seventh of a second, not how fast the two closed in on each other:
+  // running into a parked car or meeting another one head on shakes him, a wall at 60 km/h hurts, and only a wall at more than a hundred sends him through the
+  // windscreen, if he has not put his belt on (OPTIONS). Returns true when he is out.
+  float was[17] = {}, took = 0;
+  int wasI = 0;
+  bool belt = false;
+  bool smash(Vehicle &c, float v, bool two) {
+    if (sinceMode < .3f)
+      for (float &q : was) q = v;
+    was[wasI = (wasI + 1) % 17] = v;
+    float top = 0;
+    for (float q : was) top = std::max(top, q);
+    const float lost = top - std::max(v, 0.f);
+    if (two || c.hitT > .3f) {
+      took = 0;
+      return false;
+    }
+    if (const float h = lost - 11; h > took) {
+      hero.hurt((h - took) * .0085f);
+      took = h;
+    }
+    if (belt || lost < 28 || c.s().mass > 4000 || hero.dead) return false;
+    c.broken |= 1u << VP_GLASS_F;
+    sk = headFirst(seated(c, look), c.right());
+    fx.shards(c.at({c.s().half.x * .3f, c.s().cy + c.s().half.y * .6f, 0}), c.fwd() * 6, 40);
+    snd.play(SX_GLASS, .8f);
+    thrown(c.fwd() * (top * .60f) + vec3{0, 3.4f, 0}, c.right() * -2.5f);
+    for (float &q : was) q = 0;
+    took = 0;
+    return true;
+  }
+
   // ---- at the wheel ----
   void driving(const Input &in, float dt) {
     Vehicle &c = cars.v[hero.veh];
@@ -58249,6 +58281,7 @@ struct Player {
     const bool two = c.s().cls != VC_CAR, air = !(c.contact[0] || c.contact[1] || c.contact[2] || c.contact[3]);
     VehCtl k;
     float v = c.speed(), go_ = axis(in, K_UP, K_DOWN);
+    if (smash(c, v, two)) return;
     if (wire <= 0 && !hero.dead) {
       if (go_ > 0) {
         if (v < -1.5f)
@@ -58414,14 +58447,8 @@ struct Player {
       } else if (e.type == EV_CRASH && hero.veh >= 0 && e.who == hero.veh) {
         Vehicle &c = cars.v[hero.veh];
         const float jolt = e.mag * (c.s().mass > 4000 ? .55f : 1);
-        shake = std::max(shake, sat(jolt / 16));
-        if (jolt > 8) hero.hurt((jolt - 8) * .008f);
-        if (hero.mode == PM_CAR && jolt > 27 && dot(c.local(e.p), vec3{1, 0, 0}) > 0) {
-          c.broken |= 1u << VP_GLASS_F;
-          sk = headFirst(seated(c, look), c.right());
-          fx.shards(c.at({c.s().half.x * .3f, c.s().cy + c.s().half.y * .6f, 0}), c.fwd() * 6, 40);
-          thrown(c.fwd() * (e.mag * .62f) + vec3{0, 3.6f, 0}, c.right() * -2.5f);
-        }
+        shake = std::max(shake, sat((jolt - 1.5f) / 22));
+        if (hero.mode == PM_BIKE && jolt > 8) hero.hurt((jolt - 8) * .008f);
       } else if (e.type == EV_PUNCH && e.who == PED_HERO && !hero.dead) {
         hero.hurt(e.mag * .02f);
         shake = std::max(shake, sat(e.mag * .12f));
@@ -73440,7 +73467,7 @@ struct SaveData {
   float armor = 0, hour = 17.1f, lap = 0, air = 0, top = 0, pin[2] = {};
   double secs = 0, way[4] = {};
   bool gone = false, asked = false, pinned = false;  // gone: the Vesper at the barricade has been taken; asked: Murray has rung about his cars
-  bool music = true, shake = true, invert = false, mute = false;
+  bool music = true, shake = true, invert = false, mute = false, belt = false;
   int gain = 2, sky = 0, cars = 1, view[2] = {};  // the options, which outlive a game. cars: how much traffic. mute: car radios stay off; view: the cameras
   bool begun() const { return jobs || secs >= 1; }
   // Every line of the file: written, read and compared through this one list, what matters most first.
@@ -73485,6 +73512,7 @@ struct SaveData {
     v.num("music", music, 0, 1);
     v.num("shake", shake, 0, 1);
     v.num("invert", invert, 0, 1);
+    v.num("belt", belt, 0, 1);
     v.num("mouse", gain, 0, 4);
     v.num("weather", sky, 0, 3);
     v.num("traffic", cars, 0, 3);
@@ -73875,7 +73903,7 @@ struct Front {
   bool quit = false, title = true, direct = false, asked = false;
   Tally tally;  // asked: QUIT in the middle of a game wants a second press. direct: the map was opened from the game and closes back into it
   bool shake = true, invert = false;
-  int gain = 2, sky = 0, cars = 1;
+  int gain = 2, sky = 0, cars = 1;  // the belt is player.belt
   float startHour = 17.1f;  // options
   vec2 mouse{-1, -1};
   bool moved = false, press = false, click = false;
@@ -73986,9 +74014,12 @@ struct Front {
       case 6:
         cars = (cars + d + 4) % 4;
         break;
+      case 7:
+        player.belt = !player.belt;
+        break;
     }
   }
-  static const int OPT_N = 7;
+  static const int OPT_N = 8;
   std::string optValue(int i) const {
     static const char *D[] = {"DAWN", "MORNING", "NOON", "AFTERNOON", "GOLDEN HOUR", "NIGHT", "MIDNIGHT"}, *S[] = {"AS IT COMES", "CLEAR", "RAIN", "FOG"},
                       *G[] = {"SLOW", "EASY", "NORMAL", "QUICK", "FAST"},
@@ -73999,7 +74030,9 @@ struct Front {
            : i == 3 ? G[gain]
            : i == 4 ? D[dayPart(title ? startHour : gEnv.hour)]
            : i == 5 ? S[sky]
-                    : T[cars];
+           : i == 6 ? T[cars]
+           : player.belt ? "ON, ALWAYS"
+                         : "OFF";
   }
 
   // ---- handling. Returns what the game should do ----
@@ -74314,8 +74347,8 @@ struct Front {
     Hud::list(tab, x + 26, y + 84, w - 50, h - 92, z);
   }
   void options(float x, float y, float w) {
-    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Traffic"};
-    static const int I[OPT_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_CAR};
+    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Traffic", "Seat belt"};
+    static const int I[OPT_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_CAR, IC_HEART};
     ink.text(FN_STEN, 25, x + 28, y + 32, C(Ink::CAB), "HOW YOU LIKE IT");
     ink.checkRow(x + 22, y + 56, w - 44, 3.6f, .85f);
     const float vw = 236, vx = x + w - vw - 30;
@@ -74527,6 +74560,7 @@ void Saves::keep(SaveData &d) const {
   d.music = snd.music;
   d.shake = front.shake;
   d.invert = front.invert;
+  d.belt = player.belt;
   d.gain = front.gain;
   d.sky = front.sky;
   d.cars = front.cars;
@@ -74539,6 +74573,7 @@ void Saves::options() const {
   snd.music = d.music;
   front.shake = d.shake;
   front.invert = d.invert;
+  player.belt = d.belt;
   front.gain = d.gain;
   front.sky = d.sky;
   front.cars = d.cars;
