@@ -891,16 +891,21 @@ vec3 roomAt(vec3 p,vec3 d,vec3 room,float r,float lit,float office){
 #endif
 #ifdef P_WALL
 float glint(){ return 1.+1.5*uNight*smoothstep(150.,1100.,distance(vP,uCam)); }      // lit windows read brighter against the dark from afar, as they do to the eye
+float watt(float r){ float x=h11(r*43.+1.7); x*=x; return .5+2.5*x*x; }      // how strongly a room is lit: most of them dimly, a few up to six times as much. One on average
 // The glass of one window: q runs over the opening from lo to up (metres), id its hash, V3 the view in wall space (z inwards). Rooms up close, a flat average far away.
 vec3 windowCol(vec2 q,vec2 lo,vec2 up,float r,vec3 d,vec3 N,vec3 V,float sh,float fw,float lit,float office,float far){
-  vec2 cq=clamp((q-lo)/(up-lo),0.,1.); float near=1.-smoothstep(.03,.09,fw); vec3 b=bulb(r,office)*glint(),in_=mix(vec3(.028,.032,.042)*uPal[16].w,b*uGain*.36,lit);
-  if(near>0.&&hi) in_=mix(in_,roomAt(vec3(q.x+1.6,q.y,0.),d,vec3(3.2,3.35,office>.5?7.:4.),r,lit,office),near);
-  float bl=h11(r*37.),ty=h11(r*61.),m; vec3 day=ambient(N,vP.y)*.36+uSunCol*max(dot(N,uSun),0.)*sh*.42,bc; vec3 back=b*uGain*lit*(office>.5?.20:.30);
-  if(office>.5){ m=above(1.-bl*bl*.95,cq.y,fw)*step(.25,ty); bc=vec3(.60,.60,.56)*mix(.55+.45*smoothstep(0.,.4,abs(fract(q.y/.055)-.5)*2.),.80,smoothstep(.012,.035,fw)); }      // venetian blinds, down by different amounts
-  else if(ty>.55){ m=step(.34,bl)*above(.24+.05*bl,abs(cq.x-.5),fw); bc=mix(vec3(.60,.56,.47),mix(vec3(.42,.47,.48),vec3(.36,.20,.15),step(.7,h11(r*17.))),h11(r*5.))*(.72+.28*sin(q.x*70.+sin(q.y*2.)*.6)*(1.-smoothstep(.01,.04,fw))); }      // curtains
-  else { m=step(.22,bl)*above(.92-bl*.62,cq.y,fw); bc=mix(vec3(.62,.58,.48),vec3(.50,.52,.50),h11(r*5.)); }                                                                       // roller shades
+  vec2 cq=clamp((q-lo)/(up-lo),0.,1.),fq=fw/(up-lo),e=(cq-vec2(.2+.6*h11(r*19.),mix(.35+.6*h11(r*29.),1.,office)))*vec2(1.,1.3); float near=1.-smoothstep(.03,.09,fw),w=mix(watt(r),1.,far),pool=mix((.46+1.15*exp(-3.*dot(e,e)))*(1.+.2*office),1.,far);      // pool: a room is brightest round its lamp, an office under its ceiling
+  float hall=mix(step(.74,h11(r*83.)),.26,far)*.085*(1.-lit); vec3 b=bulb(r,office)*glint(),in_=vec3(.028,.032,.042)*uPal[16].w*(1.-lit)+b*uGain*.36*(lit*w*pool+hall);      // hall: a dark room gets a little light through its door
+  if(near>0.&&hi) in_=mix(in_,roomAt(vec3(q.x+1.6,q.y,0.),d,vec3(3.2,3.35,office>.5?7.:4.),r,lit*w+hall,office),near);
+  float bl=h11(r*37.),ty=h11(r*61.),m; vec3 day=ambient(N,vP.y)*.36+uSunCol*max(dot(N,uSun),0.)*sh*.42,bc; vec3 back=b*uGain*(lit*w*pool+hall)*(office>.5?.20:.32);
+  if(office>.5){ m=above(1.-bl*bl*.95,cq.y,fq.y)*step(.25,ty); bc=vec3(.60,.60,.56)*mix(.55+.45*smoothstep(0.,.4,abs(fract(q.y/.055)-.5)*2.),.80,smoothstep(.012,.035,fw)); }      // venetian blinds, down by different amounts
+  else if(ty>.50){                                 // curtains: none, drawn apart to either side or shut, half of them in a colour of their own
+    const vec3 K[8]=vec3[8](vec3(.52,.36,.11),vec3(.33,.075,.065),vec3(.10,.23,.14),vec3(.11,.27,.30),vec3(.34,.40,.48),vec3(.52,.29,.26),vec3(.40,.22,.10),vec3(.27,.20,.33)); float gap=bl<.26?.9:bl<.80?.15+.22*fract(bl*9.):0.;
+    m=above(gap,abs(cq.x-mix(.5,step(.5,fract(bl*31.)),step(.72,fract(bl*17.))*.7)),fq.x); bc=mix(vec3(.64,.60,.52),K[int(h11(r*17.)*7.99)],step(.5,h11(r*5.)))*(.72+.28*sin(q.x*70.+sin(q.y*2.)*.6)*(1.-smoothstep(.01,.04,fw))); }
+  else { m=step(.22,bl)*above(.92-bl*.62,cq.y,fq.y); bc=mix(mix(vec3(.62,.58,.48),vec3(.50,.52,.50),h11(r*5.)),vec3(.13,.20,.13),step(.86,h11(r*7.))); }                                                                       // roller shades
+  if(near>0.&&lit>.5&&office<.5&&h11(r*97.)<.07){ vec2 p=vec2(q.x-(lo.x+up.x)*.5-(up.x-lo.x)*.24*sin(uTime*.11+r*50.),q.y-1.60); in_*=1.-.86*near*step(min(length(p/vec2(.105,.135))-1.,max(abs(p.x)-.23+.4*max(p.y+.30,0.),p.y+.15)),0.); bc*=1.-.55*near*step(min(length(p/vec2(.105,.135))-1.,max(abs(p.x)-.23+.4*max(p.y+.30,0.),p.y+.15)),0.); }      // somebody at home
   in_=mix(in_,bc*(day+back),m);
-  vec3 mean=mix(mix(vec3(.030,.034,.044)*uPal[16].w,b*uGain*.33,lit),vec3(.5,.48,.42)*(day+back),.33); return mix(in_,mean,far);
+  vec3 mean=mix(mix(vec3(.030,.034,.044)*uPal[16].w,b*uGain*.33,lit)+b*uGain*.36*hall,vec3(.5,.48,.42)*(day+back),.33); return mix(in_,mean,far);
 }
 #endif
 #ifdef P_RICH
@@ -1039,8 +1044,8 @@ void main(){
     } else {                                       // curtain wall: mullions every 1.6 m, a spandrel band at every 3.9 m floor
       const vec3 TN[6]=vec3[6](vec3(.10,.22,.22),vec3(.20,.13,.07),vec3(.22,.24,.25),vec3(.035,.038,.045),vec3(.07,.20,.13),vec3(.09,.17,.30)); vec3 tn=TN[clamp(st,0,5)]; const vec2 P=vec2(1.6,3.9); vec2 id2=floor(uv/P),q=uv-id2*P; float far=smoothstep(.40,1.0,max(f2.x/P.x,f2.y/P.y)),near=1.-smoothstep(.05,.14,fw),ofw=smoothstep(.35,.9,f2.y/P.y);
       float sp=mix(1.-above(.98,q.y,f2.y),.25,ofw),mu=max(pline(uv.x/P.x,.026,f2.x/P.x),max(bar(q.y,.98,.035,f2.y),bar(q.y,.03,.03,f2.y)+bar(q.y,3.9,.03,f2.y))); if(ofw>0.) mu=mix(mu,.08,ofw);
-      float fh=h21(vec2(id2.y,floor(uv.x/64.)*7.7)),lv=max(log2(fw*3.4),0.),cs=exp2(floor(lv)); vec2 room=vec2(floor(id2.x/3.),id2.y),lc=floor(room/cs); float share=clamp(uOffice*mix(.15,1.7,fh),0.,.97),lit=mix(step(1.-share,h21(lc*2.13+4.1)),share,1.-1./(cs*mix(1.,2.,fract(lv)))),r=h21(room+bh*31.); vec3 b=mix(vec3(1.,.90,.72),vec3(.84,.96,1.),step(.5,fract(r*7.+bh)));
-      vec3 in_=mix(vec3(.030,.034,.040)*day,b*uGain*.40*glint(),lit); if(near>0.&&hi){ vec3 rc=roomAt(vec3(uv.x-room.x*4.8,q.y,0.),d,vec3(4.8,3.25,9.),r,lit,1.); float bl=step(.45,fract(r*17.)),bd=bl*above(3.6-2.2*fract(r*41.),q.y,fw); in_=mix(in_,rc,near); in_=mix(in_,vec3(.55)*(ambient(N,vP.y)*.3+b*lit*uGain*.2),bd*near); }
+      float fh=h21(vec2(id2.y,floor(uv.x/64.)*7.7)),lv=max(log2(fw*3.4),0.),cs=exp2(floor(lv)); vec2 room=vec2(floor(id2.x/3.),id2.y),lc=floor(room/cs); float share=clamp(uOffice*mix(.15,1.7,fh),0.,.97),lit=mix(step(1.-share,h21(lc*2.13+4.1)),share,1.-1./(cs*mix(1.,2.,fract(lv)))),r=h21(room+bh*31.),w=lit*mix(watt(r),1.,far); vec3 b=mix(vec3(1.,.90,.72),vec3(.84,.96,1.),step(.5,fract(r*7.+bh)));
+      vec3 in_=vec3(.030,.034,.040)*day*(1.-lit)+b*uGain*.40*glint()*(w*mix(.60+.80*smoothstep(1.,3.8,q.y),1.,far)+.03*(1.-lit)); if(near>0.&&hi){ vec3 rc=roomAt(vec3(uv.x-room.x*4.8,q.y,0.),d,vec3(4.8,3.25,9.),r,w,1.); float bl=step(.45,fract(r*17.)),bd=bl*above(3.6-2.2*fract(r*41.),q.y,fw); in_=mix(in_,rc,near); in_=mix(in_,vec3(.55)*(ambient(N,vP.y)*.3+b*w*uGain*.2),bd*near); }
       in_*=mix(vec3(.9),tn*3.2,.6); in_=mix(in_,tn*(ambient(N,vP.y)+uSunCol*max(dot(N,uSun),0.)*sh)*.55,sp);
       vec2 tl=(h22(id2+bh*5.)-.5)*.016*(1.-far); vec2 pq=(q/P-.5)*vec2(1.,.6); vec3 n2=normalize(N+R3*(tl.x+pq.x*.010*(1.-far))+vec3(0,1,0)*(tl.y+pq.y*.010*(1.-far))),R=reflect(-V,n2); float F=.05+.95*pow(1.-clamp(dot(N,V),0.,1.),5.); F=mix(F,1.,st==2?.42:st==3?.16:.30); vec3 rt=mix(vec3(1.),tn/max(max(tn.r,tn.g),tn.b),.45);
       glass=mix(in_,ENV(R,mix(.10,.35,smoothstep(.03,.25,fw)))*rt,F)+uSunCol*rt*pow(max(dot(R,uSun),0.),mix(1200.,160.,far))*sh*mix(9.,1.6,far); pane=1.-clamp(mu,0.,1.); alb=st==1?vec3(.17,.12,.07):st==3?vec3(.05):vec3(.36,.37,.38); metal=.5; rough=.4; open=1.;
