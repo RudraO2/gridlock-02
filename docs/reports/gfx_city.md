@@ -184,3 +184,28 @@ param = style*32+min(bays,30); c[3] = bay width, 1+b*.016 m (255 unknown: 3.2 m)
 3. The three messages of 10.3, then flicker (`-f`, stay below wall 4.1 %, road 2.1, shop 7.6, skate 4.4, turtle 3.7, roof 1.0, skynight .7), then rain and night streets after merging gfx-light by hash (d854e1a or newer).
 4. C7 real relief, C8 trees (leaves far too large, crowns like balls of paper), C9 shops by day, C10 plain walls, C11 signal heads (plain yellow boxes from behind), sign lamps, C12 roofs, C13 far view, C14 street furniture. Designs in section 8.
 Tools and saved states: `tools/city` (v_c6b.cpp = 897df8d, v_c6d.cpp = 0fe4322, p_*.txt the patches). Pictures: shots/gfx-city (897df8d without the last shader patches), shots/city-try/c6a (with them, but for the last two repairs).
+
+## 11. State of 23 Dec, evening, from a machine without a graphics card. Newer than section 10 wherever they differ
+
+Everything below was looked at in pictures drawn by the processor (`tools/cloud/see.sh`: the capture tool of gfx-speed under Wine and Mesa's llvmpipe). They agree with the older pictures from the
+graphics card in every place compared. **No GPU time was measured.** All branches of the report's cost table still wait for the capture tool on the real card.
+
+| Commit | Item | Seen | Notes |
+|---|---|---|---|
+| 0fe4322 | leaner wall shader | turtle, parkave, skynight | same picture as 897df8d in all three; the dots along the glass and the orange reveals are gone. Keep it if it saves time |
+| ed1a164 | C8 trees | street, park, roof | `MB::bough` (card folded along its stem, 4 triangles), `MB::foliage` (clumps at the ends of limbs), new twig pictures in `makeLeaves`, layer 5 = fir (one layer more: 1.4 MB). Cards seen from their edge fade out. +5 % triangles at turtle, +21 % at cpark, while leaves cover a quarter less there |
+| b197338 | lawns | park by day and night, New Jersey | uses `litter()` |
+| 3e49afe | C9 shops by day | skate, shop, lofts, parkave, rain, night | the shop rooms of the skate block carry param 1 on M_PLAIN = indoors |
+| b5f515c | kerb | shopnight | a stone joint lay exactly at the foot of the kerb and showed as a dashed line |
+| bb7f187 | line across glass towers | roof | `roomAt` had a negative distance above the ceiling. In the unchanged game too |
+| a85fda0 | C12 roofs and tanks, C11 signal heads | roof, a view over the lofts, parkave | M_ROOF param 1 = flat roof, M_WOOD param .2 = staves |
+| bba066e | bars of far windows, panes that mirror sky | turtle, parkave, skynight | bars now to fw .38; flicker unchanged (4.2, 3.8, .8 %) |
+| 4239acd | C7 relief | parkave, lofts, Fifth Avenue | `relief()` after `windows()` repeats the shader's sizes: change both together. About 6 MB in all, +2 % triangles in view; the limit per near tile (.6 MB on average) was not measured tile by tile |
+
+Flicker of the lean state (llvmpipe): skate 4.8, turtle 4.2, lofts 3.1, wall 4.5, shopnight 3.9 %. The limits in 10.5 were taken on the card, so compare only within one renderer.
+
+### Next
+1. On a graphics card: capture with -f -p for turtle, parkave, midtown, skynight, river, cpark against `base`. If P_WALL is too dear at night, narrow the range of the far bars first (`nr`).
+2. The messages of 10.3 are still not sent.
+3. C10 plain walls, the rest of C11 (sign lamps are white lumps by night, neon), C13 far view, C14 street furniture.
+4. Seen on the way and belonging to gfx-light: a woven pattern in the reflections on dry asphalt at Times Square by night (this branch lacks its commit a847019).

@@ -6,7 +6,7 @@ Subject now: **graphics**. Nothing of it is merged into `main` yet. `main` is th
 | Branch | Built | Next |
 |---|---|---|
 | `gfx-light` | glow of signs, lamps and neon at night, halos, occlusion, sharpening, smooth bright edges, wet streets, cheaper lamps and shadow filter | finish the tone change of the tip (marked WIP, seen by day only), then light of shop windows on the street, clouds, reflections of the real street |
-| `gfx-city` | river, lit windows, window depth, road, pavement, house fronts | the tip is a leaner wall shader, compiled but neither seen nor measured; walls in the night skyline cost 11.95 ms against 8.19 before. Then relief, trees, shops by day, roofs |
+| `gfx-city` | river, lit windows, window depth, road, pavement, house fronts, leaner wall shader, trees, lawns, shops by day, roofs and tanks, signal heads, relief of fronts | **measure on a graphics card** (nothing since 897df8d has been timed; walls in the night skyline cost 11.95 ms before the leaner shader, 8.19 in the unchanged game). Then plain walls (C10), sign lamps and neon (C11), far view (C13), street furniture (C14). See section 11 of the report |
 | `gfx-actors` | car paint, clothes with folds and seams, people ready to be built on several processors | clothes in rain and far away, flicker; then faces (designed), vehicles, effects |
 | `gfx-speed` | capture tool, walls into the depth buffer first | see the warning below, then processor time of `hang` (1.1 to 1.4 ms), loading spikes, the quality option |
 
@@ -21,6 +21,8 @@ Valid so far: on the unchanged game the depth pass for walls saved .4 to 1.8 ms,
 4. Review each other's code.
 5. Merge everything on one branch, compare all places by day, dusk, night and rain, check the limits, then `main`.
 6. Quality tiers Low, Medium, High; Low tested on built-in graphics.
+
+**Pictures without a graphics card:** `bash tools/cloud/setup.sh`, then `bash tools/cloud/see.sh -k turtle,skynight` draws the real game with the processor (Wine and Mesa). Good for judging looks and flicker, useless for times.
 
 ## Waiting for their turn
 | Subject | State | Report |

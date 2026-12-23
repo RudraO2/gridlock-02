@@ -27,7 +27,7 @@ A full GTA-style game with original content that looks great and still runs well
 - `bash tools/check.sh` must pass before every commit. Shaders: `python tools/shaders/glsl_check.py gridlock.cpp` (needs `glslc`).
 
 ## Without a graphics card (cloud machines)
-The game cannot run there, so nothing can be looked at or timed. Good work for such a machine: code, shaders checked offline, extracted logic tests, reviews, dialogue, the Android code. Mark every visual commit "not seen" in its message and in STATUS.md. Pictures of the unchanged game and of earlier states are on the branch `pictures`.
+Nothing can be timed there, but pictures can be taken: `bash tools/cloud/setup.sh` once, then `bash tools/cloud/see.sh -k <places>` draws the game with the processor, some 5 to 15 seconds a picture. Say in every visual commit what was seen that way and that its time was not measured; mark what was not looked at "not seen". Pictures of the unchanged game and of earlier states are on the branch `pictures`.
 
 ## Branches
 | Branch | Holds |
