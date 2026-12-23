@@ -1212,7 +1212,7 @@ void main(){
   vec3 c=dcol*(uSunCol*dif+amb+ld)+uSunCol*F*min(D*G*.25,16.)*nl*sn+ls*mix(vec3(1.),alb*14.,metal);
   vec3 R=reflect(-V,N); vec3 Fe=F0+(max(vec3(1.-rough),F0)-F0)*pow(1.-nv,5.);
 #ifdef P_GROUND
-  if(film.x>0.&&Ng.y>.6){ mw=(.04+.96*pow(1.-clamp(dot(normalize(mix(N,vec3(0,1,0),film.y)),V),0.,1.),mix(3.6,5.,film.y)))*mix(film.x*.95,1.,film.y)*(1.-wet.y); c*=1.-.35*film.y*film.z; } else if(hi&&uNight>.01&&Ng.y>.6) mw=uNight*(id==2||id==19?.62:.20)*pow(1.-max(V.y,0.),3.)*(1.-wet.y)*(.55+.9*ns(vP.xz*.05));      // the reflection itself is added by the screen-space pass
+  if(film.x>0.&&Ng.y>.6){ mw=(.04+.96*pow(1.-clamp(dot(normalize(mix(N,vec3(0,1,0),film.y)),V),0.,1.),mix(3.6,5.,film.y)))*mix(film.x*.95,1.,film.y)*(1.-wet.y); c*=1.-.35*film.y*film.z; } else if(hi&&uNight>.01&&Ng.y>.6) mw=uNight*(id==2||id==19?.36:.14)*pow(1.-max(V.y,0.),3.)*(1.-wet.y)*(.55+.9*ns(vP.xz*.05));      // the reflection itself is added by the screen-space pass
   if(!hi||mw==0.||film.x<=0.)
 #endif
   if(rough<.86||metal>.3) c+=ENV(R,rough)*Fe*(mix(.55,1.,metal)*(1.-rough*.55)*mix(.3,1.,ao));
@@ -1325,7 +1325,7 @@ vec3 at(vec2 u,float z){ return uCam+(uFwd+uRight*(u.x*2.-1.)+uUp*(u.y*2.-1.))*z
 void main(){ float m=texelFetch(uTex,ivec2(gl_FragCoord.xy),0).a; if(m<.004){ o=vec4(0.); return; } float z=texelFetch(uZ,ivec2(gl_FragCoord.xy),0).r; vec3 p=at(q,z),V=normalize(uCam-p); float d=length(uCam-p); ivec2 t4=ivec2(gl_FragCoord.xy)&3; int b4=(t4.x^t4.y)&1,c4=t4.y&1,d4=((t4.x^t4.y)>>1)&1,e4=t4.y>>1; vec2 r=(vec2(b4*8+c4*4+d4*2+e4,e4*8+d4*4+c4*2+b4)+h21(gl_FragCoord.xy+7.))/16.;      // sixteen directions in every 4 x 4 pixels, which the pass that adds the reflections averages
   vec3 n; float rg;
   if(p.y<-1.2){ vec4 w=river(p.xz,.55+.25*uRain); n=normalize(vec3(-w.x,1.,-w.y)); rg=sqrt(w.z)*.8; }      // open water
-  else { vec3 k=pools(p.xz); float g=nsl(p.xz*1.7,0.); vec2 b=(vec2(texture(uNoise,p.xz*2.3).b,texture(uNoise,p.zx*2.3+.4).b)-.5)*.16*(1.-k.y)/(1.+d*.05); if(uRain>.02) b+=dropRings(p.xz,.42,1.7)*.07*uRain*k.y/(1.+d*.12); n=normalize(vec3(b.x,1.,b.y)); rg=mix(mix(.20,.10+.05*g,min(k.x*1.6,1.)),.006,k.y); }
+  else { vec3 k=pools(p.xz); float g=nsl(p.xz*1.7,0.); vec2 b=(vec2(texture(uNoise,p.xz*2.3).b,texture(uNoise,p.zx*2.3+.4).b)-.5)*.16*(1.-k.y)/(1.+d*.05); if(uRain>.02) b+=dropRings(p.xz,.42,1.7)*.07*uRain*k.y/(1.+d*.12); n=normalize(vec3(b.x,1.,b.y)); rg=mix(mix(.34,.10+.05*g,min(k.x*1.6,1.)),.006,k.y); }
   vec3 f=normalize(vec3(-V.x,0.,-V.z)+1e-5); n=normalize(n+f*(r.x-.5)*rg*1.2+cross(f,vec3(0,1,0))*(r.y-.5)*rg*.22);                   // roughness smears along the line of sight, which is what draws lamps out into long streaks
   vec3 R=reflect(-V,n); if(R.y<.01) R=normalize(vec3(R.x,.01,R.z)); vec3 c=p.y<-1.2?envOpen(R,.12):envAt(R,.12,p+vec3(0.,1.,0.)); float t=.12+z*.012,s0=0.,L=0.; bool hit=false,hid=false; float grow=uGrow+.06*r.x;
   for(int i=0;i<uSteps;i++){ vec3 w=p+R*t; vec4 h=uVP*vec4(w,1.); if(h.w<.1) break; vec2 u=h.xy/h.w*.5+.5; if(min(u.x,u.y)<0.||max(u.x,u.y)>1.) break; float zz=textureLod(uZ,u,0.).r,dz=h.w-zz; if(dz>0.&&dz<.6+(t-s0)*1.5){ hit=true; L=t; break; } hid=hid||dz>0.; s0=t; t=t*grow+.10; if(t>900.) break; }
@@ -1343,7 +1343,8 @@ static const char *FS_SSRAVG = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex,uSsr,uZ; void main(){ o=vec4(0.); if(textureLod(uTex,q,2.).a<5e-4) return; ivec2 p=ivec2(gl_FragCoord.xy),M=textureSize(uSsr,0)-1; float z=texelFetch(uZ,p,0).r; vec4 s=vec4(0.); for(int y=-1;y<3;y++)for(int x=-1;x<3;x++){ ivec2 i=clamp(p+ivec2(x,y),ivec2(0),M); vec4 t=texelFetch(uSsr,i,0); s+=t*(step(.004,t.a)/((1.+abs(texelFetch(uZ,i,0).r-z)*.6)*(1.+lum(t.rgb)*uExp*.35))); } o=vec4(s.rgb/max(s.a,1e-4),1.); }
 )GLSL";
 static const char *FS_SSRMIX = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uSsr; void main(){ vec3 c=textureLod(uSsr,q-.5/vec2(textureSize(uSsr,0)),0.).rgb; if(c.r+c.g+c.b<=0.) discard; o=vec4(c,0.); }      // the mean lies half a point off; the strength is already in the picture and multiplies this
+in vec2 q; out vec4 o; uniform sampler2D uSsr;      // four reads round the point turn the squares of the mean into a soft spot, higher than wide like the streaks themselves; what lies beside the ground is empty and does not count. The strength is already in the picture and multiplies this
+void main(){ const vec2 K[4]=vec2[4](vec2(-1.4,-2.3),vec2(.4,-1.3),vec2(-1.4,.3),vec2(.4,1.3)); vec2 e=1./vec2(textureSize(uSsr,0)); vec4 s=vec4(0.); for(int i=0;i<4;i++){ vec3 c=textureLod(uSsr,q+K[i]*e,0.).rgb; s+=vec4(c,1.)*step(1e-6,c.g); } if(s.a<.5) discard; o=vec4(s.rgb/s.a,0.); }      // the mean lies half a point off
 )GLSL";
 // Light scattered by the air between the eye and what it sees, half size: halos around lamps and the beams of headlights. uL: place and beam (cosine of its
 // half angle, 0 all round), colour, direction of each of the strongest lights in view.
