@@ -876,6 +876,12 @@ vec3 puddle(vec2 p){                               // the skate block's own pudd
   L+=(nsl(p*.13,3.)-.5)*.75+(nsl(p*.43+.3,2.)-.5)*.34-.08;
   return vec3(smoothstep(-.42,.02,L)*(.75+.5*nsl(p*.9,2.)),smoothstep(.0,.11,L),clamp(L*2.2,0.,1.));
 }
+// Leaves lying about: in some of the cells one, turned any way. rgb: its colour, a: its cover. Too far away to be seen one by one they leave their mean tone.
+vec4 litter(vec2 p,float many,float f){
+  const vec3 K[4]=vec3[4](vec3(.33,.20,.045),vec3(.44,.31,.05),vec3(.15,.085,.04),vec3(.25,.085,.03)); if(many<=0.) return vec4(0.);
+  vec2 q=p/.16,i=floor(q),o=h22(i+5.),d=fract(q)-.5-(o-.5)*.46; float r=o.x*41.,h=h21(i+1.),e=max(f/.16,.03),wd=.09+.06*h21(i+3.); d=mat2(cos(r),sin(r),-sin(r),cos(r))*d;
+  float c=clamp(.5-(abs(d.y)-wd*(1.-d.x*d.x*(14.+8.*o.y)))/e,0.,1.)*step(h,many),far=smoothstep(.25,.9,e); return vec4(mix(K[int(o.y*3.99)]*(.75+.5*h21(i+7.))*mix(.72,1.,smoothstep(.0,.02+e,abs(d.y))),vec3(.27,.165,.04),far),mix(c,many*.08,far));
+}
 vec2 waves(vec2 p,float k0){                       // slope of a few crossing wavelets
   vec2 g=vec2(0.); float ph=nsl(p*.21,3.)*9.; for(int i=0;i<5;i++){ float f=float(i),a=f*2.4+.7,k=k0*(1.+f*.62); vec2 d=vec2(cos(a),sin(a)); g+=d*cos(dot(p,d)*k+uTime*sqrt(9.8*k)*.55+ph)/(1.+f*.35); } return g;
 }
@@ -1090,25 +1096,38 @@ void main(){
 
 #ifdef P_GROUND
   if(id==2||id==19){                               // asphalt, and paint worn into it
-    vec2 p=vP.xz; float g=texture(uNoise,p*1.7,1.2).b, l=ns(p*.045), q=ns(p*.23+.4); vec4 w1=texture(uWear,p/12.); vec3 a; float ck=0.,seal=0.,oil=0.; bool block=abs(p.x)<88.&&abs(p.y)<6.&&vP.y<3.;
+    vec2 p=vP.xz; vec4 n0=texture(uNoise,p*.045),n1=texture(uNoise,mat2(.8,.6,-.6,.8)*p*.23+.4),nb=texture(uNoise,p*.0137+.4),w1=texture(uWear,p/12.); float g=texture(uNoise,p*1.7,1.2).b,l=n0.r,q=n1.r,ck=0.,seal=0.,oil=0.,cut=0.; vec3 a; bool block=abs(p.x)<88.&&abs(p.y)<6.&&vP.y<3.;
+    // Where in the grid of streets this is: s runs along the roadway, t across it from its middle, hw is half its width, go the way to the next crossing, e the way past the kerb (negative on the
+    // road). The middles of the lanes lie w apart, the first one o from the middle; ln is the way to the nearest, li tells the lanes apart. fd: size of the pixel along and across
+    bool isl=p.x>-478.&&p.x<1908.&&vP.y<2.,deck=!isl&&vP.y>3.&&abs(p.y+760.)<10.; float ai=floor((p.x+528.)/176.),zi=floor((p.y+38.)/76.),ax=p.x+440.-176.*ai,sz=p.y-76.*zi,bt=(p.x-432.96-.185263*p.y)*.98327,ha=ai==0.?13.:ai==9.?11.:8.,hs=zi==13.||zi==5.||zi==-10.||zi==-12.?9.:6.;
+    bool bw=isl&&abs(bt)<7.&&p.y>-912.&&p.y<988.,av=isl&&abs(ax)<ha,st=isl&&!av&&!bw&&abs(sz)<hs,road=av||bw||st;
+    float s=av||bw?p.y:p.x,t=av?ax:bw?bt:st||deck?sz:99.,hw=av?ha:bw?7.:st?hs:10.,w=av?3.5:hs>7.&&!bw?3.3:3.6,o=av?(ha>8.?3.1:0.):hw>6.?1.9:1.8,lm=(abs(t)-o)/w,li=o>0.?(floor(lm+.5)+.5)*sign(t):floor(t/w+.5),ln=abs(fract(lm+.5)-.5)*w,go=st?abs(ax)-ha:abs(sz)-hs,e=road&&go>0.&&!(av&&bw)?abs(t)-hw:-9.;
+    vec2 blk=av?vec2(ai,floor((p.y+38.)/152.)):bw?vec2(77.,floor((p.y+38.)/152.)):st?vec2(floor((p.x+440.)/176.)+31.,zi):floor(p/90.)+200.,fd=(av||bw?fp.yx:fp.xy)+.003,lw=texture(uNoise,vec2(s*.013,li*.217+.6)).rg; float age=block?1.:h21(blk);
     if(block){                                     // the skate block keeps its own well-worn street
-      vec4 w2=texture(uWear,mat2(.8,.6,-.6,.8)*p/17.+.37); a=vec3(.097,.095,.092)*(.72+.38*l+.24*q)*(.72+.56*g); a+=.05*smoothstep(.80,.95,g)*close;                     // aggregate showing through
-      float ln=abs(abs(p.y)-2.); a*=1.+.10*smoothstep(.45,.15,abs(ln-.78)); a*=1.-.24*smoothstep(.55,.05,ln+(q-.5)*.5)*smoothstep(.25,.7,ns(vec2(p.x*.05,3.7))); a*=1.-.42*smoothstep(4.9,6.,abs(p.y)+(q-.5)*.8);      // wheel tracks, drip line, gutter grime
-      vec2 cs=vec2(11.,5.2),pc=floor((p+vec2(3.,.8))/cs),pf=(fract((p+vec2(3.,.8))/cs)-.5)*cs; float hp=h21(pc); if(hp>.60){ vec2 hs=vec2(.6+4.*h21(pc+3.),.45+1.6*h21(pc+5.)); vec2 e=abs(pf-(h22(pc+8.)-.5)*(cs-hs*2.)*.9)-hs; float bd=max(e.x,e.y)+(q-.5)*.05; float in_=smoothstep(.012+fg,-.012,bd); a=mix(a,mix(vec3(.066,.066,.068),vec3(.150,.144,.135),step(.86,hp))*(.7+.35*l+.6*(g-.5)),in_*.9); seal=smoothstep(.034+fg,.02,abs(bd)); w1*=1.-in_; w2*=1.-in_*.8; }  // utility cuts
-      float al=w1.b*smoothstep(.60,.72,ns(p*.052+.23)); ck=max(max(w1.r*smoothstep(.36,.50,l),w2.r*smoothstep(.56,.68,ns(p*.031+.6))),al); seal=max(seal,max(w1.g*smoothstep(.40,.46,ns(p*.027+.1)),smoothstep(.030+fg,.012,abs(p.y+.10*(ns(p*.05)-.5)-.42)))); a*=1.-.30*smoothstep(.62,.72,ns(p*.052+.23)); oil=max(smoothstep(.70,.82,ns(p*.13+.7)),w2.a);
-    } else {                                       // the rest of the city: lanes worn along the grid, blocks resurfaced at different times, the odd trench
-      bool isl=p.x>-478.&&p.x<1908.&&vP.y<2.; float ax=mod(p.x+528.,176.)-88.,sz=mod(p.y+38.,76.)-38.; bool av=isl&&abs(ax)<13.; float s=av?p.y:p.x,t=av?ax:sz,e=isl?(av?abs(ax)-8.:abs(sz)-6.):-9.; if(isl&&e>4.) t=p.x*.96-p.y*.19,s=p.y,e=-9.; vec2 blk=isl?floor(vec2((p.x+(av?528.:440.))/176.,(p.y+38.)/(av?152.:76.))):floor(p/90.); float age=h21(blk+(av?31.:0.)),big=ns(p*.0063+.2),mid=ns(p*.017+.7);
-      a=mix(vec3(.040,.041,.044),vec3(.063,.062,.061),age*.7+.3*big)*(.82+.24*mid+.14*l+.10*q)*(.76+.48*g); a+=.028*smoothstep(.80,.95,g)*close*age;
-      float ln=isl||vP.y>3.?(av?abs(fract(t/3.5+.5)-.5)*3.5:abs(abs(t)-1.8)):9.; a*=1.+.09*smoothstep(.50,.10,abs(ln-.78)); a*=1.-.20*smoothstep(.60,.05,ln+(q-.5)*.6)*smoothstep(.30,.75,ns(vec2(s*.031,floor(t/3.5+.5)*.13+.3)));      // polished wheel tracks, a darker drip line between them
-      a*=1.-.38*smoothstep(-1.3,.1,e+(q-.5)*1.2)*step(e,3.);
-      vec2 cs=vec2(37.,3.3),k=vec2(s+11.*h11(floor(t/cs.y)+3.),t)/cs,pc=floor(k),pf=(k-pc-.5)*cs; float hp=h21(pc+blk*3.); if(hp>.80&&isl){ vec2 hs=vec2(1.2+15.*h21(pc+3.)*h21(pc+4.),.30+1.0*h21(pc+5.)); vec2 e2=abs(pf-(h22(pc+8.)-.5)*(cs-hs*2.)*.9)-hs; float bd=max(e2.x,e2.y)+(q-.5)*.10+(l-.5)*.2,in_=smoothstep(.03+fg,-.03,bd),nw=h21(pc+9.); a=mix(a,mix(vec3(.052,.053,.056),vec3(.104,.102,.098),nw)*(.75+.35*l+.5*(g-.5)),in_*.75); seal=.6*smoothstep(.05+fg,.02,abs(bd))*(1.-smoothstep(.05,.3,fg)); w1*=1.-in_; }
-      float m1=smoothstep(.54,.70,ns(p*.0137+.4))*age; ck=max(w1.r*m1,w1.b*smoothstep(.70,.78,ns(p*.0191+.23))*step(.4,age)*.8); seal=max(seal,w1.g*smoothstep(.55,.62,ns(p*.0113+.1))*.8); 
+      vec4 w2=texture(uWear,mat2(.8,.6,-.6,.8)*p/17.+.37); a=vec3(.092,.0925,.094)*(.72+.38*l+.24*q);
+      vec2 cs=vec2(11.,5.2),pc=floor((p+vec2(3.,.8))/cs),pf=(fract((p+vec2(3.,.8))/cs)-.5)*cs; float hp=h21(pc); if(hp>.60){ vec2 h=vec2(.6+4.*h21(pc+3.),.45+1.6*h21(pc+5.)),c=pf-(h22(pc+8.)-.5)*(cs-h*2.)*.9+(q-.5)*.03; cut=inside(c,-h,h,fd); seal=inside(c,-h-.022,h+.022,fd)-inside(c,-h+.022,h-.022,fd); a=mix(a,mix(vec3(.056,.057,.060),vec3(.136,.134,.127),step(.86,hp))*(.78+.40*l),cut*.92); w1*=1.-cut; w2*=1.-cut*.8; }  // utility cuts
+      float al=w1.b*smoothstep(.60,.72,ns(p*.052+.23)); ck=max(max(w1.r*smoothstep(.36,.50,l),w2.r*smoothstep(.56,.68,ns(p*.031+.6))),al); seal=max(seal,max(w1.g*smoothstep(.40,.46,ns(p*.027+.1)),bar(p.y+.10*(ns(p*.05)-.5),sign(p.y)*.42,.018,fd.y))); a*=1.-.30*smoothstep(.62,.72,ns(p*.052+.23)); oil=max(smoothstep(.70,.82,ns(p*.13+.7)),w2.a);
+    } else {                                       // the rest of the city: blocks resurfaced at different times
+      a=mix(vec3(.043,.044,.047),vec3(.094,.093,.090),age*.7+.3*nb.a)*(.80+.26*nb.g+.16*l+.12*q); if(id==2){ float y=max(lum(alb),1e-3); a*=alb/y*clamp(pow(y/.0423,.4),.75,1.7); }
+      if(road||deck){                              // every lane was rolled by itself, so there are seams, some of them closed with tar
+        a*=1.+.18*(h21(blk+li*3.+.5)-.5); float jd=abs(abs(fract(lm)-.5)*w-.20+(q-.5)*.05),sealed=smoothstep(.50,.56,ns(vec2(s*.011+.3,li*.31))); seal=bar(jd,0.,.020,fd.y)*sealed*.9; a*=1.-.42*bar(jd,0.,.007,fd.y)*(1.-sealed);
+        // pipes were dug up and the holes closed: long ones in a lane, narrow ones from the middle of the road to a house
+        vec2 cs=vec2(31.,3.4),k=vec2(s+17.*h11(floor(t/3.4)+ai*5.+zi),t)/cs,pc=floor(k),wb=(n1.rg-.5)*.045; float hp=h21(pc+blk*3.),on=step(.70,hp); vec2 h=vec2(1.+11.*h21(pc+3.)*h21(pc+4.),.40+h21(pc+5.)),c=(k-pc-.5)*cs-(h22(pc+8.)-.5)*(cs-h*2.)*.9+wb;
+        float i1=inside(c,-h,h,fd)*on,r1=(inside(c,-h-.02,h+.02,fd)-inside(c,-h+.02,h-.02,fd))*on; a=mix(a,mix(vec3(.038,.039,.042),vec3(.114,.112,.107),step(.76,h21(pc+9.)))*(.80+.36*l),i1*.92);
+        float k2=s/23.+h21(blk+4.)*7.,c2=floor(k2),h2=h21(vec2(c2,blk.x*7.+blk.y)); on=st?step(.60,h2):0.; h=vec2(.28+.40*h11(c2+9.1),hw+1.); c=vec2((k2-c2-.5)*23.-(h11(c2+.3)-.5)*19.,t*(h2>.8?1.:-1.))+wb; vec2 lo=vec2(-h.x,-.3);
+        float i2=inside(c,lo,h,fd)*on,r2=(inside(c,lo-.02,h+.02,fd)-inside(c,lo+.02,h-.02,fd))*on; a=mix(a,mix(vec3(.040,.041,.044),vec3(.108,.106,.102),step(.7,h11(c2+5.7)))*(.80+.36*l),i2*.92); cut=max(i1,i2); seal=max(seal*(1.-cut),max(r1*(1.-i2),r2)*.8); w1*=1.-cut; }
+      ck=max(w1.r*smoothstep(.50,.66,nb.r)*age,w1.b*smoothstep(.66,.76,n0.a)*step(.45,age)*.8); seal=max(seal,w1.g*smoothstep(.52,.60,nb.g)*.85);
       if(isl&&h21(floor(p/7.)+3.)>.9875){ vec2 mc=fract(p/7.)*7.-3.5-2.*(h22(floor(p/7.))-.5),mk=abs(fract(mc/.075)-.5); float mr=length(mc),st=mix(smoothstep(.34,.24,max(mk.x,mk.y)),.4,smoothstep(.015,.05,fg)); a=mix(a,mix(vec3(.026,.025,.024),vec3(.085,.080,.074),mr>.345?smoothstep(.006+fg,.0,abs(mr-.352))*-.8+.8:st),smoothstep(.41+fg,.40,mr)); }      // cast iron covers: a waffle of studs in a ring
-      vec2 r2=mat2(.8,.6,-.6,.8)*p; oil=max(smoothstep(.60,.74,ns(r2*.057+.7)*.55+ns(p*.0127+.2)*.45),texture(uWear,r2/23.+.2).a*smoothstep(.55,.70,ns(p*.0091+.5)))*.7;
+      vec2 r2=mat2(.8,.6,-.6,.8)*p; oil=max(smoothstep(.60,.74,ns(r2*.057+.7)*.55+nb.a*.45),texture(uWear,r2/23.+.2).a*smoothstep(.50,.66,n0.g))*.7;
     }
-    a*=1.-.80*ck; a=mix(a,vec3(.020,.020,.022),seal*.88); a*=1.-.36*oil; rough=.94-.20*oil-.14*seal;
-    if(id==19){ float w=smoothstep(.26,.50,texture(uNoise,p*.9+.3).r*.6+ns(p*.17)*.55); w*=1.-.85*ck; a=mix(a,desat(alb,.82)*(.55+.30*q+.16*g),mix(w*.90,.72,smoothstep(.05,.3,fg))); rough=.75; }
-    alb=a; if(vP.y<3.&&p.y>-7.) wet=puddle(p); film=pools(p); if(hi&&fg<.05) { bh=g*.55*close*(1.-seal)*(1.-smoothstep(.0012,.006,fg))+l*.3; bk=.0042*(1.-smoothstep(.01,.05,fg)); };
+    // Wheels polish two tracks into a lane and leave them paler; between them it is dark with oil, most of all where cars wait for the light
+    float lane=road||deck?1.:0.,trk=lane*smoothstep(.46,.10,abs(ln-.78)+(q-.5)*.16)*smoothstep(hw-1.8,hw-2.6,abs(t))*(.45+lw.x)*(.35+.65*age),drip=lane*smoothstep(.56,.06,ln+(q-.5)*.5)*smoothstep(.22,.70,lw.y)*(1.+.7*smoothstep(26.,6.,go)*smoothstep(1.,3.,go));
+    a*=(1.+.16*trk)*(1.-.24*drip); a*=(.76+.48*g)*(.78+.44*n1.b)*(.85+.30*n0.b);      // stones of three sizes, each as far as the picture resolves them
+    a*=1.-.80*ck; a=mix(a,vec3(.020,.020,.022),seal*.88); a*=1.-.36*oil; rough=.94-.16*trk-.16*oil-.26*seal;
+    float gut=smoothstep(-1.2,-.05,e+(q-.5)*.9),dust=smoothstep(-.62,-.12,e+(q-.5)*.5+(n1.b-.5)*.12)*(1.-uWet); a*=1.-.34*gut; a=mix(a,vec3(.112,.100,.082)*(.6+.8*l),dust*.42); vec4 lf=litter(p,smoothstep(-.8,-.15,e+(q-.5)*.6)*smoothstep(.46,.66,lw.x*.6+n0.g*.4)*.62,fg); a=mix(a,lf.rgb,lf.a);      // what lies along the kerb
+    if(id==19){ float k=smoothstep(.26,.50,texture(uNoise,p*.9+.3).r*.6+ns(p*.17)*.55)*(1.-.85*ck)*(1.-.35*trk); a=mix(a,desat(alb,.82)*(.55+.30*q+.16*g)*(.90+.20*n1.b),mix(k*.90,.72*(1.-.35*trk),smoothstep(.05,.3,fg))); rough=.75; }
+    alb=a; if(vP.y<3.&&p.y>-7.) wet=puddle(p); film=pools(p); if(film.x>0.){ float r=smoothstep(-.75,-.25,e+(q-.5)*.7)*smoothstep(.35,.85,uWet)*step(-8.,e); film.y=max(film.y,r); film.z=max(film.z,r*.4); }      // rain runs off along the kerb
+    if(hi&&fg<.05) { bh=(g*.55*(1.-smoothstep(.0012,.006,fg))+n1.b*.55*(1.-smoothstep(.003,.0085,min(fp.x,fp.y))))*(1.-seal)+l*.3-ck*.6+seal*.3-cut*.35; bk=.0042*(1.-smoothstep(.01,.05,fg)); };
   } else if(id==3){                                // sidewalk flags with joints, gum, stains and the odd hairline crack
     vec2 p=vP.xz; vec2 c=p/1.52; float j=max(pline(c.x,.0065,fp.x/1.52),pline(c.y,.0065,fp.y/1.52)),ff=smoothstep(.4,1.1,fg/1.52); vec2 ci=floor(c); float t=mix(h21(ci),.5,ff);
     float g=texture(uNoise,p*1.3,1.2).b,l=ns(p*.07),q=ns(p*.31); alb*=(.60+.20*t)*(.68+.36*l+.24*q)*(.84+.32*g)*mix(vec3(1.02,1.,.96),vec3(.96,1.,1.04),mix(h21(ci+2.),.5,ff));
