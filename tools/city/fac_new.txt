@@ -1,0 +1,62 @@
+    if(fac){
+      const vec4 WR[8]=vec4[8](vec4(.62,.90,2.75,.15),vec4(.74,.85,2.85,.24),vec4(1.34,.95,2.45,.07),vec4(.72,.72,2.92,.34),vec4(1.34,.62,3.04,.50),vec4(1.46,.98,3.18,.06),vec4(1.30,.72,3.02,.20),vec4(.70,.90,2.80,.20));      // half width, sill, head, depth of the reveal
+      // How the front is put together comes in the bytes a wall has no other use for, see compose() in the generator: style and number of bays (nb), width of a bay, number of the top floor, floors of
+      // a stone base (sb), what crowns the wall (cr, cf floors high), stones up the corners, narrow windows, and a kind (kd) that every style reads its own way. fl, ft: floors above the shops and below the top
+      int pb=int(par*255.+.5)+1,cb=(vId>>16)&255,pq=(vId>>24)&255,tf=int(rough*255.+.5); st=pb>>5; bool kn=pq<255; rough=.9; bh=h11(floor(uv.x/(kn?128.:64.))*1.7+3.);
+      vec2 P=vec2(kn?1.+float(pq)*.016:3.2,3.4),uq=vec2(kn?uv.x-128.*floor(uv.x/128.):uv.x,uv.y),id2=floor(uq/P),q=uq-id2*P-vec2(P.x*.5,0.),q0=q; vec4 w=WR[st];
+      float nb=float((pb&31)-1),kd=float(cb>>6),cr=float((cb>>3)&3),sb=float(cb&3),fl=id2.y-2.,ft=tf<128?float(tf)-id2.y:99.,sy=min(id2.x,nb-1.-id2.x),cf=cr>2.5?2.:min(cr,1.),rise=0.;
+      bool old=st<2||st>5,base_=fl<sb,top_=ft<cf,mech=top_&&st>2&&st<6,iron=st==6&&kd==2.; if(st==0||st==7){ if(P.x<2.65) w=vec4(.56,.85,2.70,.15); } else w.x*=min(P.x/3.2,1.2);
+      if(cb>0){
+        if((cb&32)!=0&&nb>2.5&&mod(sy,3.)==1.) w.x*=.56,w.y+=.42;                                       // stairs and bathrooms
+        else if(st==1&&kd==2.&&mod(sy,2.)<.5) w.x=min(1.16,P.x*.5-.3);                                    // three sashes side by side
+        else if((st==1||st==2)&&kd==1.&&sy*2.+1.!=nb) q.x-=((mod(sy,2.)<.5)==(id2.x*2.<nb-1.)?1.:-1.)*max(P.x*.5-w.x-.20,0.)*.75;      // in pairs
+        if(top_&&cr>1.5&&old){ w.z=min(w.z+.18,3.06); if(ft<.5) rise=min(w.x,.62); }                      // arches under the cornice
+        else if(kd==1.&&old&&st!=1) rise=.17;                                                           // or flat ones of brick everywhere
+        if(st==5&&kd==1.) w.x=P.x*.5+.1;                                                                // one band of glass from end to end
+        if(base_&&old) w.x*=1.06,w.w+=.06;
+      }
+      vec2 lo=vec2(-w.x,w.y),up=vec2(w.x,w.z); float r=h21(id2*1.37+7.3+bh*91.),far=smoothstep(.40,1.0,max(f2.x/P.x,f2.y/P.y)),near=1.-smoothstep(.05,.14,fw),mean=(min(up.x-lo.x,P.x))*(up.y-lo.y)/(P.x*P.y);
+      vec2 g=q+d.xy/d.z*w.w*near; open=opening(q,lo,up,rise,f2); pane=mech?0.:open*opening(g,lo,up,rise,f2); open=mix(open,mean,far); pane=mix(pane,mech?0.:mean*.93,far);
+      bool off=st>=3&&st<=5; float lv=max(log2(fw*2.2),0.),cs=exp2(floor(lv)); vec2 lc=floor(id2/cs); float share=off?uOffice*mix(.25,1.5,h21(vec2(id2.y,bh*97.))):uHomes; share=clamp(share,0.,.96); float lit=mix(step(1.-share,h21(lc*2.13+.7+bh*57.)),share,1.-1./(cs*mix(1.,2.,fract(lv))));
+      if(pane>.004){
+        float shg=sh; if(near>0.&&sh>0.&&sl.z<0.){ vec2 s3=g+sl.xy/max(-sl.z,.04)*w.w; shg*=mix(1.,inside(s3,lo,up,vec2(.03)),near); }
+        float occ=mix((.40+.60*smoothstep(0.,1.,(up.y-g.y)/(w.w*2.2+.06)))*(.70+.30*smoothstep(0.,w.w+.03,min(g.x-lo.x,up.x-g.x))),.80,far); glass=windowCol(g,lo,up,r,d,N,V,shg,fw,lit,off?1.:0.,far,occ);
+        vec2 e=g; float fr=1.-opening(e,lo+.05,up-.05,rise,f2),mid=(lo.y+up.y)*.5,sash=0.; vec3 fc=vec3(.42,.40,.36);
+        // two sashes, the upper one in front throws its shade on the lower
+        if(st<=1||st==3||st==7){ sash=step(mid,g.y); glass*=1.-.5*bar(e.y,mid-.06,.035,f2.y)*(1.-far); fr=max(fr,bar(e.y,mid,.025,f2.y)); if(st==1) fr=max(fr,w.x>1.?bar(abs(e.x),w.x*.36,.055,f2.x):bar(e.x,0.,.018,f2.x)); fc=mix(vec3(.10,.09,.08),vec3(.50,.47,.40),step(.45,h11(bh*17.))); if(st==7) fc=vec3(.07,.10,.08); }
+        else if(st==2){ fr=max(fr,max(bar(abs(e.x),w.x*.37,.03,f2.x),bar(e.y,1.45,.025,f2.y)*step(w.x*.37,abs(e.x)))); fc=vec3(.45,.46,.46); }
+        else if(st==6){ vec2 mt=(e-lo)/vec2(w.x/3.,.46); fr=max(fr,max(pline(mt.x,.035,f2.x/.433),pline(mt.y,.035,f2.y/.46))); fc=iron?vec3(.16,.15,.13):vec3(.075,.095,.09); }
+        else { fr=max(fr,max(max(bar(e.x,0.,.03,f2.x),bar(abs(q.x),P.x*.5,.04,f2.x)),st==4?bar(e.y,2.35,.03,f2.y):0.)); fc=vec3(.20,.20,.20); }
+        fr=mix(fr,.16,far); vec2 tl=(fract(r*vec2(71.3,137.9)+sash*.37)-.5)*(.022+.016*step(3.,float(st)))*(1.-far); if(near>0.) tl+=(nsl(g*vec2(.055,.04)+r,3.)-.5)*near*vec2(.03,.018); vec3 n2=normalize(N+R3*tl.x+vec3(0,1,0)*tl.y),R=reflect(-V,n2); float F=.05+.95*pow(1.-clamp(dot(N,V),0.,1.),5.); F=mix(F,1.,off?.20:.11);
+        float vis=near>0.?mix(.84,inside(g+vec2(dot(R,R3),R.y)*(w.w/max(dot(R,N),.06)),lo,up,f2+.05),near):.84;      // a reflection that ends on the reveal shows the wall and not the street
+        glass=mix(glass*mix(1.,.80,float(off)),mix(alb*.40*ambient(N,vP.y),ENV(R,mix(.14,.40,smoothstep(.03,.25,fw))),vis),F)+uSunCol*pow(max(dot(R,uSun),0.),mix(900.,120.,far))*shg*mix(7.,1.2,far);
+        glass=mix(glass,fc*(ambient(N,vP.y)*.8*occ+uSunCol*max(dot(N,uSun),0.)*shg),fr);
+        if((st==0||st==2||st==7)&&fract(r*13.7)<.17&&near>0.&&w.x>.45&&kd!=2.){ float ac=inside(q,vec2(-.33,lo.y-.02),vec2(.33,lo.y+.40),f2)*near; vec3 k=vec3(.42,.41,.37)*(.75+.25*smoothstep(.2,.5,abs(fract(q.y/.05)-.5)))*(ambient(N,vP.y)+uSunCol*max(dot(N,uSun),0.)*sh); glass=mix(glass,k,ac); }      // a window air conditioner
+      }
+      if(pane<.996){                               // the wall round it
+        float jam=mech?0.:clamp(open-pane,0.,1.),dress=0.,nf=1.-far,lin=0.; bool b0=sb>0.&&fl==sb||cf>0.&&ft==cf-1.,b1=sb>0.&&fl==sb-1.||cf>0.&&ft==cf,hood=!base_&&!top_&&kd==2.&&(st==0||st==7); vec3 trim=mix(vec3(.50,.46,.38),vec3(.32,.20,.15),step(.6,h11(bh*7.))),body=alb;
+        brick=(st==0||st==2||st==7||st==6&&!iron)&&!base_; stone=!brick&&!iron;
+        if(st==2) alb=mix(alb,vec3(.50),.25); if(st==6) trim=mix(trim,vec3(.34,.32,.29),.7); if(st==1) trim=alb*1.10; if(iron) alb=mix(vec3(.44,.42,.36),vec3(.13,.19,.17),step(.5,fract(bh*11.)))*(.86+.25*ns(uv*.21)),trim=alb,rough=.62;
+        if(base_){ alb=st==1?alb*.90:mix(alb,trim,.80); rus=nf; }
+        if(old&&!iron){                              // sills, lintels and surrounds
+          float sill=inside(q,vec2(lo.x-.10,lo.y-.14),vec2(up.x+.10,lo.y),f2); if(st!=1&&!base_) lin=rise>0.?opening(q,vec2(lo.x-.20,up.y-rise-.10),up+vec2(.20,.24),rise+.10,f2)*(1.-open):inside(q,vec2(lo.x-.13,up.y),vec2(up.x+.13,up.y+.22),f2);
+          bool brk=kd==1.&&!top_||kd==3.; dress=max(sill,brk?0.:lin); if(brk) alb*=1.-.26*lin*nf; if(hood) dress=max(dress,inside(q,vec2(lo.x-.24,up.y+.22),vec2(up.x+.24,up.y+.34),f2)); if(st==7&&(kd==0.||kd==2.)&&!base_) dress=max(dress,inside(q,vec2(lo.x-.14,lo.y),vec2(up.x+.14,up.y),f2)-open); dress=mix(dress,.07,far); }
+        if(!kn&&(st==7||st==1)) dress=max(dress,pline((uv.y+.35)/(3.4*4.),.018,f2.y/13.6));
+        if(b0||b1){ float bl=b0?bar(q0.y,.08,.18,f2.y):bar(q0.y,3.36,.06,f2.y); dress=max(dress,bl); trim=mix(trim,trim*(b0&&q0.y>.12?1.16:.88),bl*nf); }      // the belts that part base, middle and top
+        if((cb&4)!=0){ float xe=min(uq.x,nb*P.x-uq.x),up2=step(.5,fract(uv.y/.84)),cw=st==0||st==1||st==7?mix(.34,.60,up2):.52; dress=max(dress,(1.-above(cw,xe,f2.x))*(1.-.55*pline(uv.y/.42,.022,f2.y/.42)*nf)); }
+        if(st==3){ float hx=P.x*.5-.48,rib=1.-step(hx,abs(q0.x)); vec3 sp=kd<.5?alb*.62:kd<1.5?vec3(.115,.080,.045):kd<2.5?vec3(.085,.125,.105):alb*.86; if(!mech&&!base_) alb=mix(alb,mix(sp,sp*(.80+.35*smoothstep(.04,.07,abs(abs(q0.x)-hx*.55))),nf),rib*mix(1.,.45,far)); N=normalize(N+R3*(.5*bar(q0.x,-hx,.05,f2.x)-.5*bar(q0.x,hx,.05,f2.x))*nf); dress=b0||b1?dress:0.; }
+        if(st==1&&kd==3.&&!base_&&!top_){ float px=bar(abs(q0.x),P.x*.5,.30,f2.x),pn=bar(q.x,0.,w.x,f2.x)*(1.-open)*(1.-px); N=normalize(N+R3*(.45*bar(abs(q0.x),P.x*.5-.30,.035,f2.x)*sign(-q0.x))*nf); alb*=mix(1.,.74+.22*smoothstep(.03,.06,abs(abs(q.x)-w.x*.72)),pn*nf); }      // tall pilasters, and panels between the windows of one bay
+        if(st==4){ float jt=max(pline(uq.x/P.x,.004,f2.x/3.2),pline(uv.y/3.4,.004,f2.y/3.4)); alb*=1.-.4*jt; }
+        if(st==5){ float jt=max(pline(uq.x/(P.x*.5),.008,f2.x/1.6),max(bar(q.y,.86,.02,f2.y),bar(q.y,3.30,.02,f2.y))); alb*=1.-.55*mix(jt,.05,far); stone=false; rough=.35; metal=.15; }
+        if(st==2&&kd>1.5&&w.x>.8){ float sv=inside(q0,vec2(-.34,.44),vec2(.34,.82),f2)*nf; alb=mix(alb,vec3(.13,.13,.125)*(.55+.9*mix(.5,step(.5,fract(q0.y/.05)),smoothstep(.02,.01,f2.y))),sv); if(sv>.5) brick=false; }      // sleeves for air conditioners in the wall
+        if(mech){ alb=mix(alb,vec3(.085,.088,.092)*mix(.8,.3+1.1*fract(q0.y/.17),smoothstep(.07,.03,f2.y)),open); if(open>.5) stone=false; }      // plant room behind louvres
+        if(!off||st==4){ float str=ns(vec2(q.x*.9+r*3.,uv.y*.05)); alb*=1.-.20*smoothstep(.45,.75,str)*step(abs(q.x),w.x+.1)*smoothstep(lo.y,lo.y-.7,q.y)*step(q.y,lo.y)*nf; }      // rain streaks under the sills
+        alb=mix(alb,trim,dress); if(dress>.5) brick=stone=false,alb*=.8+.35*ns(uv*.23);
+        sunv=sh; vec2 thr=sl.xy/max(-sl.z,.10);
+        if(far<1.&&(st<=2||st>=6||b1)){ vec4 L=vec4(lo.x-.10,up.x+.10,lo.y-.14*step(.5,abs(float(st)-2.)),.20); float dp=.09; if(b1&&q0.y>3.) L=vec4(-9.,9.,3.30,.34),dp=.18; else if(hood&&q.y>up.y-.2) L=vec4(lo.x-.24,up.x+.24,up.y+.22,.26),dp=.15;
+          ao*=1.-.42*nf*ledge(q,L.x,L.y,L.z,vec2(0.,L.w),f2); if(sh>0.&&sl.z<0.) sunv*=1.-nf*ledge(q,L.x,L.y,L.z,thr*dp,f2); }      // the shade of sills, hoods and belts, by sun and by daylight
+        if(jam>.01){                               // the sides of the opening: z how deep the ray has got when it meets one
+          vec2 s2=d.xy/d.z; float zx=g.x>up.x?(up.x-q.x)/s2.x:g.x<lo.x?(lo.x-q.x)/s2.x:9.,zy=g.y>up.y?(up.y-q.y)/s2.y:g.y<lo.y?(lo.y-q.y)/s2.y:9.,z=min(min(zx,zy),w.w); bool side=zx<zy,top=!side&&(g.y>up.y||rise>0.&&g.y>lo.y); vec3 jn=side?(g.x>up.x?-R3:R3):top?vec3(0,-1,0):vec3(0,1,0);
+          ao*=mix(1.,mix(.95,.40,clamp(z/(w.w*near+1e-3),0.,1.))*(top?.70:1.),jam); if(sunv>0.&&sl.z<0.) sunv*=mix(1.,inside(q+(s2+thr)*z,lo,up,vec2(.03)),jam);
+          alb=mix(alb,(!side&&!top?trim:body*.85),jam/max(1.-pane,.02)); N=normalize(mix(N,jn,jam)); brick=stone=false; }
+      }

@@ -1,0 +1,48 @@
+<<<<
+float g=texture(uNoise,p*1.7,1.2).b,l=n0.r,q=n1.r,ck=0.,seal=0.,oil=0.,cut=0.; vec3 a; bool block=abs(p.x)<88.&&abs(p.y)<6.&&vP.y<3.;
+====
+float g=texture(uNoise,p*.67).b,l=n0.r,q=n1.r,ck=0.,seal=0.,oil=0.,cut=0.; vec3 a; bool block=abs(p.x)<88.&&abs(p.y)<6.&&vP.y<3.;
+>>>>
+<<<<
+fd=(av||bw?fp.yx:fp.xy)+.003,lw=texture(uNoise,vec2(s*.013,li*.217+.6)).rg; float age=block?1.:h21(blk);
+====
+fd=(av||bw?fp.yx:fp.xy)+.003; vec4 lw=texture(uNoise,vec2(s*.013,li*.217+.6)); float age=block?1.:h21(blk);
+>>>>
+<<<<
+        a*=1.+.18*(h21(blk+li*3.+.5)-.5); float jd=abs(abs(fract(lm)-.5)*w-.20+(q-.5)*.05),sealed=smoothstep(.50,.56,ns(vec2(s*.011+.3,li*.31))); seal=bar(jd,0.,.020,fd.y)*sealed*.9; a*=1.-.42*bar(jd,0.,.007,fd.y)*(1.-sealed);
+        // pipes were dug up and the holes closed: long ones in a lane, narrow ones from the middle of the road to a house
+        vec2 cs=vec2(31.,3.4),k=vec2(s+17.*h11(floor(t/3.4)+ai*5.+zi),t)/cs,pc=floor(k),wb=(n1.rg-.5)*.045; float hp=h21(pc+blk*3.),on=step(.70,hp); vec2 h=vec2(1.+11.*h21(pc+3.)*h21(pc+4.),.40+h21(pc+5.)),c=(k-pc-.5)*cs-(h22(pc+8.)-.5)*(cs-h*2.)*.9+wb;
+        float i1=inside(c,-h,h,fd)*on,r1=(inside(c,-h-.02,h+.02,fd)-inside(c,-h+.02,h-.02,fd))*on; a=mix(a,mix(vec3(.038,.039,.042),vec3(.114,.112,.107),step(.76,h21(pc+9.)))*(.80+.36*l),i1*.92);
+        float k2=s/23.+h21(blk+4.)*7.,c2=floor(k2),h2=h21(vec2(c2,blk.x*7.+blk.y)); on=st?step(.60,h2):0.; h=vec2(.28+.40*h11(c2+9.1),hw+1.); c=vec2((k2-c2-.5)*23.-(h11(c2+.3)-.5)*19.,t*(h2>.8?1.:-1.))+wb; vec2 lo=vec2(-h.x,-.3);
+        float i2=inside(c,lo,h,fd)*on,r2=(inside(c,lo-.02,h+.02,fd)-inside(c,lo+.02,h-.02,fd))*on; a=mix(a,mix(vec3(.040,.041,.044),vec3(.108,.106,.102),step(.7,h11(c2+5.7)))*(.80+.36*l),i2*.92); cut=max(i1,i2); seal=max(seal*(1.-cut),max(r1*(1.-i2),r2)*.8); w1*=1.-cut; }
+      ck=max(w1.r*smoothstep(.50,.66,nb.r)*age,w1.b*smoothstep(.66,.76,n0.a)*step(.45,age)*.8); seal=max(seal,w1.g*smoothstep(.52,.60,nb.g)*.85);
+      if(isl&&h21(floor(p/7.)+3.)>.9875){
+====
+        a*=1.+.18*(h21(blk+li*3.+.5)-.5); float jd=abs(abs(fract(lm)-.5)*w-.20+(q-.5)*.05),sealed=smoothstep(.50,.56,lw.a); seal=bar(jd,0.,.020,fd.y)*sealed*.9; a*=1.-.42*bar(jd,0.,.007,fd.y)*(1.-sealed);
+        // pipes were dug up and the holes closed: long ones in a lane, narrow ones from the middle of the road to a house
+        vec2 cs=vec2(31.,3.4),k=vec2(s+17.*h11(floor(t/3.4)+ai*5.+zi),t)/cs,pc=floor(k),wb=(n1.rg-.5)*.045; float hp=h21(pc+blk*3.),k2=s/23.+age*7.,c2=floor(k2),h2=st?h21(vec2(c2,blk.x*7.+blk.y)):0.;
+        if(hp>.70){ vec4 u=fract(hp*vec4(37.13,91.71,173.37,311.93)); vec2 h=vec2(1.+11.*u.x*u.y,.40+u.z),c=(k-pc-.5)*cs-(vec2(u.w,fract(hp*523.7))-.5)*(cs-h*2.)*.9+wb;
+          cut=inside(c,-h,h,fd); seal=max(seal*(1.-cut),(inside(c,-h-.02,h+.02,fd)-inside(c,-h+.02,h-.02,fd))*.8); a=mix(a,mix(vec3(.038,.039,.042),vec3(.100,.100,.098),step(.76,fract(hp*811.3)))*(.80+.36*l),cut*.92); }
+        if(h2>.60){ vec3 u=fract(h2*vec3(57.31,131.7,211.9)); vec2 h=vec2(.28+.40*u.x,hw+1.),lo=vec2(-h.x,-.3),c=vec2((k2-c2-.5)*23.-(u.y-.5)*19.,t*(h2>.8?1.:-1.))+wb;
+          float i=inside(c,lo,h,fd); seal=max(seal*(1.-i),(inside(c,lo-.02,h+.02,fd)-inside(c,lo+.02,h-.02,fd))*.8); a=mix(a,mix(vec3(.040,.041,.044),vec3(.096,.096,.094),step(.7,u.z))*(.80+.36*l),i*.92); cut=max(cut,i); }
+        w1*=1.-cut; }
+      ck=max(w1.r*smoothstep(.50,.66,nb.r)*age,w1.b*smoothstep(.66,.76,n0.a)*step(.45,age)*.8); seal=max(seal,w1.g*smoothstep(.52,.60,nb.g)*.85);
+      if(isl&&fg<.4&&h21(floor(p/7.)+3.)>.9875){
+>>>>
+<<<<
+      vec2 r2=mat2(.8,.6,-.6,.8)*p; oil=max(smoothstep(.60,.74,ns(r2*.057+.7)*.55+nb.a*.45),texture(uWear,r2/23.+.2).a*smoothstep(.50,.66,n0.g))*.7;
+====
+      oil=max(smoothstep(.60,.74,n0.a*.55+nb.a*.45),w1.a*smoothstep(.50,.66,n0.g))*.7;
+>>>>
+<<<<
+    float sw=mix(.05,.5,smoothstep(.0012,.0085,fg)),stn=smoothstep(.57-sw,.57+sw,n1.b);      // pale stones in the dark binder, sharp where they are seen one by one
+    a*=(1.+.16*trk)*(1.-.24*drip); a*=(.76+.48*g)*(.84+.38*stn)*(.85+.30*n0.b);
+====
+    float sw=mix(.07,.5,smoothstep(.0008,.0048,fg)),stn=smoothstep(.66-sw,.66+sw,g);      // pale stones in the dark binder, sharp where they are seen one by one
+    a*=(1.+.16*trk)*(1.-.24*drip); a*=(.88+.42*stn)*(.78+.44*n1.b)*(.85+.30*n0.b);
+>>>>
+<<<<
+    if(hi&&fg<.05) { bh=(g*.55*(1.-smoothstep(.0012,.006,fg))+n1.b*.55*(1.-smoothstep(.003,.0085,min(fp.x,fp.y))))*(1.-seal)
+====
+    if(hi&&fg<.05) { bh=(g*.55*(1.-smoothstep(.002,.007,fg))+n1.b*.55*(1.-smoothstep(.003,.0085,min(fp.x,fp.y))))*(1.-seal)
+>>>>

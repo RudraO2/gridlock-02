@@ -1,0 +1,453 @@
+5218	12	  bool local(float x, float z, float &u, float &v, float pad = 0) const {
+5230	18	  float top(float u, float *slope = nullptr) const {
+5248	37	  bool push(float x, float z, float r, vec2 &w) const {
+5285	49	  float hit(vec3 o, vec3 d, float best) const {
+5334	6	  void finish() {
+5340	105	  vec3 at(float s, vec3 *dir = nullptr) const {
+5445	19	  int solid(SolidType t, vec3 c, vec3 h, float yaw, float y0, float ya, float yb, int surf, bool thin = false) {
+5464	5	  int solidBox(vec3 lo, vec3 hi, int surf, bool thin = false) {
+5469	15	  int solidPoly(const Poly &p, float y0, float y1, int surf, bool thin = false) {
+5484	15	  Ground ground(float x, float z, float yMax) const {
+5499	11	  Rail &rail(std::vector<vec3> p, int surf, const char *name, bool closed = false) {
+5510	16	  void edges() {  // work out which rails are the edge of a ledge, and how wide its top is
+5526	28	  void settle() {
+5554	1	  MB mb() { return MB(&mesh); }
+5555	7	  void slab(vec3 lo, vec3 hi, Finish s, int surf, bool thin = false) {
+5562	17	  void ledge(vec3 lo, vec3 hi, Finish s, int surf, const char *name, Finish cap, bool capMetal = true) {
+5579	23	  void pipeRail(vec3 a, vec3 b, float r, Finish s, const char *name, float postEvery, bool square = false) {
+5602	7	  void sign(vec3 a, vec3 r, vec3 u, vec4 uv, float emis = 0, vec3 tint = {1, 1, 1}, bool opaque = false) {
+5609	13	  void prop(int kind, vec3 p, float yaw = 0) {
+5622	17	  static void patch(MB &m, int nu, int nv, const Fuv &f, vec4 r = {0, 0, 1, 1}) {
+5639	27	  static void lathe(MB &m, vec3 c, vec3 d, const std::vector<vec2> &p, int seg) {
+5666	4	  static void decal(MB &m, vec3 a, vec3 r, vec3 u, vec4 uv, float emis = 0, vec3 tint = {1, 1, 1}) {
+5670	11	  static float tab(const std::vector<vec2> &t, float x) {
+5681	11	  static unsigned hex(vec3 c) { return (unsigned)(sat(c.x) * 255) << 16 | (unsigned)(sat(c.y) * 255) << 8 | (unsigned)(sat(c.z) * 255); }
+5692	9	  static void star(Paint &p, unsigned c, float x, float y, float r, int n = 5, float in = .42f, float rot = PI / 2) {
+5701	85	  static void weather(Paint &p, int nx, int ny, int seed, float amt) {
+5786	17	  void pack(void (Kit::*paint)(Sheet &)) {
+5803	1	  void paintProps() { pack(&Kit::props_); }
+5804	524	  void props_(Sheet &A) {
+6328	18	  void lamp(float x, float z, float yaw) {
+6346	18	  void hydrant(float x, float z, float yaw) {
+6364	16	  void mailbox(float x, float z, float yaw) {
+6380	11	  void newsbox(float x, float z, float yaw, int k) {
+6391	27	  void trash(float x, float z) {
+6418	32	  void payphone(float x, float z, float yaw) {
+6450	22	  void bench(float x, float z, float yaw, const char *name = "Park Bench") {
+6472	26	  void picnic(float x, float z, float yaw) {
+6498	59	  void tree(float x, float z, float h, unsigned leaf, int seed, bool pit = true, int leaves = 620) {
+6557	14	  void planter(vec3 lo, vec3 hi, const char *name, int seed) {
+6571	11	  void cone(float x, float z) {
+6582	17	  void sawhorse(float x, float z, float yaw) {
+6599	22	  void jersey(float x, float z, float yaw, float L, unsigned col, int tag) {
+6621	59	  void kicker(float x, float z, float yaw, float L, float w, float h, float by = 0) {  // plywood launch ramp on cinder blocks, rises along +x
+6680	18	  void fence(vec3 a, vec3 b, float h) {
+6698	22	  void busShelter(float x, float z, float yaw) {
+6720	13	  static void cartWheel(MB &m, vec3 h, float q) {  // pressed steel disc with holes and a red hub cap, on the outer face of a tyre; q is the side
+6733	35	  void hotdog(float x, float z, float yaw) {
+6768	23	  void dumpster(float x, float z, float yaw, unsigned c, int tag) {  // low two-yard container, both long rims can be ground
+6791	10	  void manhole(float x, float z, bool steam) {
+6801	13	  void steamStack(float x, float z) {
+6814	77	  void subway(float x0, float x1, float z0, float z1) {  // stair opening runs along x, entered from the west end
+6891	28	  void boombox(vec3 p, float yaw) {
+6919	5	  void wire(const std::vector<vec3> &p, float r, unsigned c = 0x15161a) {
+6924	13	  void stringLights(vec3 a, vec3 b, float drop) {
+6937	19	  void pennants(vec3 a, vec3 b, float drop, int seed) {
+6956	14	  void banner(vec3 a, vec3 r, float h, vec4 uv) {
+6970	21	  void sneakers(vec3 p, unsigned c, int seed) {
+6991	13	  void meter(float x, float z, float yaw) {
+7004	28	  void garbage(float x, float z, int n, int seed, float r0 = .55f) {  // black bags heaped at the kerb, plus a broken-down box
+7032	35	  void crate(MB &m, vec3 p, float yaw, unsigned c, int fill = 0) {  // milk crate; fill 1 records, 2 fruit
+7067	59	  void bikeRack(float x, float z, float yaw, int bikes) {
+7126	10	  void signPost() {
+7136	22	  void shedBay() {
+7158	38	  void newsstand() {  // kiosk facing +x with a wall of magazines under a raised shutter
+7196	36	  void foodCart() {  // coffee and doughnuts out of a steel box on wheels; the hatch is on -z
+7232	8	  void roundPlanter() {
+7240	11	  void vent(vec3 p, float yaw) {
+7251	59	  void station(vec3 p, float yaw) {
+7310	68	  void djSet(float x, float z, float yaw) {
+7378	29	  void popTent(float x, float z, float yaw) {  // party canopy
+7407	15	  void roadSign(float x, float z, float yaw) {
+7422	30	  void sidewalkSale(float x, float z, float yaw) {  // folding table of bootleg CDs and sunglasses. Front = local +z
+7452	24	  void couch(float x, float z, float yaw) {  // free to a good home; seat front edge grinds
+7476	11	  void aFrame(float x, float z, float yaw, vec4 uv) {
+7487	25	  void fruitStand(float x, float z, float w) {  // tiered produce boxes against the deli front (north side, faces +z)
+7512	24	  void gumball(float x, float z, unsigned c) {
+7536	10	  void polePennant(float x, float z, float y, float side, int k) {  // festival banner on a lamp post, facing up and down the street
+7546	39	  void laundry(vec3 a, vec3 b, int seed) {
+7585	9	  void groundArt(vec3 c, vec3 r, vec3 u, vec4 uv, float y = .006f) {
+7594	56	  static const CarSpec &carSpec(int kind) {
+7650	383	  void car(MB &m, int kind, MB *pane = nullptr, unsigned tint = 0) {  // 0 cab, 1 sedan, 2 police, 3 van, 4 box truck
+8033	9	  static void gapRear(MB &m, float x0, bool sd) {
+8042	38	  void truckBody(MB &m) {  // cargo box, roll door, rails, step bumper and lamps
+8080	44	  void parked(float x, float z, float yaw, int kind, unsigned tint = 0) {  // collision follows the hood, screens, roof and trunk
+8124	26	  static const std::vector<Shop> &shops() {
+8150	1	  static int shopArt(int k) { return k == 21 ? 15 : k == 22 ? 21 : k; }
+8151	1	  void paintShops() { pack(&Kit::shops_); }
+8152	21	  void shops_(Sheet &A) {
+8173	397	  void paintWindows(Sheet &A) {
+8570	59	  MB facade(vec3 o, vec3 r, vec3 n) {
+8629	9	  static void acUnit(MB &m, float cx, float y, float zb) {
+8638	10	  static void foliage(MB &m, vec3 c, vec3 h, int n, Rng &r, float size, float flower = 0) {
+8648	31	  static void vine(MB &m, float x, float y, float w, float h, int n, int seed) {
+8679	28	  void band(MB &m, float xa, float xb, float y, float F, float sill, float wh, const std::vector<Op> &ops, unsigned trim, int kind, Rng &r, int hash) 
+8707	5	  void gateTags(MB &m, float x, float y, float w, float h, float z, int k) {
+8712	6	  static void downpipe(MB &m, float x, float y0, float y1) {
+8718	64	  void fireEscape(MB &m, float x, float w, float base, int floors, float fh, int seed = 1) {
+8782	10	  static void dish(MB &m, vec3 p, float r, float a) {
+8792	26	  void waterTower(vec3 p, float s) {
+8818	13	  void bladeSign(MB &m, float x, float y, float w, float h, vec4 uv, unsigned edge) {
+8831	19	  static void racks(MB &m, vec3 o, vec3 u, vec3 n, float L, float H, float iw, float step, const unsigned *pal, int np, Rng &r) {
+8850	269	  static void shopRoom(MB &m, float a, float b, int si, Rng &r, int open) {
+9119	76	  void stoop(MB &m, vec3 o, float x0, float w, float h, const BStyle &b, Rng &r) {
+9195	97	  void building(vec3 o, vec3 r, vec3 n, float w, BStyle b, std::vector<int> shopIdx, int seed, float depth = 16, int skip = 0) {
+9292	30	  void partyWall(MB &m, float w, unsigned col, const std::vector<const char *> &rows, int seed) {
+9322	10	  void steelDoor(MB &m, float x, float y0) {
+9332	7	  void rollGate(MB &m, float x, float y0, float w, float h, vec4 uv, int tag = -1) {
+9339	12	  void barWindow(MB &m, float x, float y, float w, float h, int k) {
+9351	12	  void meters(MB &m, float x, float y) {
+9363	26	  void billboard(vec3 c, float w, float h, float yaw, int ad, float leg = 2.f) {  // rooftop billboard facing local +z; c is on the roof
+9389	38	  void scaffold(float x0, float x1, float z0, float z1) {  // sidewalk shed
+9427	6	  void line(float x0, float z0, float x1, float z1, float w, unsigned c, float y = .004f) {
+9433	1	  void put(int kind, float x, float z, float yaw = 0, float y = CURB) { prop(kind, {x, y, z}, yaw); }
+9434	41	  void ground_() {
+9475	148	  void plaza() {
+9623	71	  void park() {
+9694	13	  void streetPad(float x0, float x1, float z0, float z1) {
+9707	13	  void puddles() {
+9720	149	  void street() {
+9869	54	  void city() {
+9923	33	  void flanks() {
+9956	11	  static void floods(MB &m, float a, float b, float y, int n) {
+9967	78	  void backs() {
+10045	97	  static const std::vector<Fascia> &fascias() {
+10142	16	  static const std::vector<Show> &shows() {
+10158	6	  static const std::vector<Inn> &inns() {
+10164	8	  static const char *face(int k) {
+10172	1	  void paintCity() { pack(&Kit::city_); }
+10173	314	  void city_(Sheet &A) {
+10487	13	  static int dealShop(const char *trades, int &hand, int salt) {
+10500	29	  void padPoly(const Poly &p, float y, Finish top, Finish side, float drop) {
+10529	4	  static Poly wound(Poly p) {
+10533	7	  static Poly tidy(const Poly &p) {
+10540	27	  static std::vector<Side> sides(const Poly &pad) {
+10567	19	  static float walkDepth(vec2 n) { return fabsf(n.x) > .995f ? WALK_AV : fabsf(n.y) > .995f ? WALK_ST : BWAY_WALK; }
+10586	77	  static std::vector<Corner> corners(const Block &b) {
+10663	42	  static void signalHeads(int node, std::vector<SignalHead> &out) {
+10705	25	  static void housing(MB &m, vec3 c, float yaw, bool walk) {  // yellow three-lamp signal, or a WALK box, facing yaw
+10730	23	  void mastArm(bool mirror) {  // pole with an arm over the avenue along +x; the heads look toward +z, or -z when mirrored
+10753	13	  void shortSignal() {
+10766	42	  void cornerLamp(const Corner &c) {
+10808	16	  static int clampi(int v, int a, int b) { return v < a ? a : v > b ? b : v; }
+10824	41	  static bool stationAt(int av, int n) {
+10865	4	  static float centre(float x, float z) {
+10869	6	  static int useOf(char c) {
+10875	31	  static const char *avenueMix(int a, int n) {
+10906	32	  static const char *middleMix(int i, int n) {
+10938	220	  static Lot makeLot(const Poly &raw, int use, const std::vector<Side> &yard, Rng &r) {
+11158	4	  static float usual(int use) {
+11162	130	  static std::vector<Lot> plan(const Block &b) {
+11292	16	  static void expose(std::vector<Lot> &out) {  // walls that no neighbour covers look over a yard and get windows
+11308	15	  static bool inside(const Poly &p, vec2 q) {
+11323	1	  static bool drives(int k) { return k == MD_GARAGE || k == MD_GATE || k == MD_FIRE; }  // needs a lowered kerb
+11324	11	  static const char *tradesAt(vec2 c, bool ave) {                                       // what is sold around here
+11335	180	  static std::vector<Module> modules(const Lot &l, size_t e, int salt) {
+11515	6	  void hold(const MB &m, vec3 lo, vec3 hi, int surf, bool thin = true) {
+11521	3	  void edgeRail(const MB &m, vec3 a, vec3 b, int surf, const char *name) {
+11524	3	  static void flatWall(MB &m, float x0, float x1, float y0, float y1, float z = 0) {
+11527	4	  static Finish wallOf(const Lot &l, float shade = 1) {
+11531	7	  static void windows(MB &m, const Lot &l, float W, float x0, float x1, float y0, float y1, float z = 0) {
+11538	109	  void shopLite(MB &m, float x0, float w, float G, int k, unsigned trim, int seed) {
+11647	31	  void groundWall(MB &m, float x0, float w, const Lot &l, int seed) {
+11678	25	  void tenementDoor(MB &m, float x0, float w, const Lot &l, int seed) {
+11703	103	  void lobby(MB &m, float x0, float w, const Lot &l, int art) {
+11806	38	  void canopyDoor(MB &m, float x0, float w, const Lot &l, int seed, float walk) {
+11844	11	  void flagpole(MB &m, float x, float y, int k) {
+11855	26	  void hotelDoor(MB &m, float x0, float w, const Lot &l, int k) {
+11881	36	  void dock(MB &m, float x0, float w, const Lot &l, int seed) {
+11917	27	  void gates(MB &m, float x0, float w, const Lot &l, int seed, bool sign) {
+11944	56	  void garageDoor(MB &m, float x0, float w, const Lot &l) {
+12000	68	  void theatre(MB &m, float x0, float w, const Lot &l, int k) {
+12068	48	  void bank(MB &m, float x0, float w, const Lot &l) {
+12116	18	  void fireHouse(MB &m, float x0, float w, const Lot &l) {
+12134	61	  void module(MB &m, const Lot &l, const Module &q, int seed, float walk) {
+12195	53	  void escapeLite(MB &m, float x, float w, float base, int floors, float F, int seed) {
+12248	15	  void waterTankFar(vec3 p, float s) {
+12263	132	  void roof(const Lot &l, const Tier &t, bool top) {
+12395	13	  static int garageBay(const Lot &q, int salt, float &a, float &b) {
+12408	14	  void carveBay(const Poly &p, int e, float a, float b, float top) {
+12422	88	  void raise(const Lot &l, int salt) {  // one building
+12510	24	  void hoarding(vec2 a, vec2 b, float y, float w, int k) {  // rooftop billboard over the front of a building
+12534	3	  void granite(vec3 lo, vec3 hi, unsigned c, const char *name) {
+12537	41	  void plazaFurniture(const Lot &l, const Tier &t) {  // ledges and planters on the open strip in front of a slab
+12578	75	  void pocket(const Lot &l) {
+12653	38	  void parkingLot(const Lot &l, int salt) {
+12691	19	  static std::vector<Spot> stalls(const Lot &l) {  // two rows of cars nose to the side walls
+12710	1	  static Finish yelRail() { return S(0xe0a818, M_METAL, .5f); }
+12711	210	  void site(const Lot &l) {
+12921	1	  static float yawTo(vec2 f) { return atan2f(f.y, f.x); }                                 // yaw whose +x looks along f
+12922	2	  static float faceTo(vec2 f) { return atan2f(f.x, -f.y); }                               // yaw whose -z looks along f: benches and shelters
+12924	211	  static Street furnish(const Block &b, const std::vector<Lot> &lots) {
+13135	2	  static int newsKind(int k) { return k & 3 ? PR_NEWS2 + (k & 3) - 1 : PR_NEWSBOX; }
+13137	11	  static void kerbSpots(const Block &b, std::vector<Spot> &out) {
+13148	116	  void pavement(const Poly &pad, const std::vector<std::vector<Cut>> &cuts, size_t first, bool solidToo) {
+13264	11	  void walks(const Block &b, bool solidToo) {
+13275	146	  void roads(float x0, float x1, float z0, float z1) {
+13421	32	  void median(vec3 c, float hl, float w) {  // Park Avenue's planted strip
+13453	56	  static std::vector<Lot> skateOld(int n) {
+13509	37	  static std::vector<Lot> skateLots(int n) {
+13546	7	  static std::vector<Spot> skateCars() {
+13553	31	  void dress(vec3 o, vec3 r, float w, float H, unsigned wall, unsigned trim, int style, int seed) {
+13584	19	  void skateEdges(int n) {
+13603	28	  void keepHalf(bool north) {
+13631	12	  void skateNear(const Block &b) {
+13643	31	  void skateFar(const Block &b) {
+13674	119	  void protoProp(int k) {  // prototypes stand on y = 0 and face +x
+13793	7	  void farTree(vec3 p, unsigned leaf) {
+13800	27	  void sidewalkLife(const Block &b, const std::vector<Lot> &lots) {
+13827	9	  void posts(const Block &b) {
+13836	8	  void openGround(const Lot &l, int salt) {
+13844	15	  void cityBlock(const Block &b) {
+13859	35	  void yards(const Block &b, const std::vector<Lot> &lots) {
+13894	11	  void blockNear(const Block &b) {
+13905	11	  void blockFar(const Block &b) {
+13916	14	  static Block beyond(bool north, int i) {
+13930	26	  void riverEnd(bool west, float x0, float x1, float z0, float z1) {
+13956	36	  void edge(bool north, int i, float x0, float x1, float z0, float z1) {
+13992	1	  void edgeNear(bool north, int i, float x0, float x1, float z0, float z1) { edge(north, i, x0, x1, z0, z1); }
+13993	13	  void edgeFar(bool north, int i, float x0, float x1, float z0, float z1) {
+14006	1	  static Poly wRect(float x0, float x1, float z0, float z1) { return {{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}}; }
+14007	3	  static Poly wCut(const Poly &p, float x0, float x1, float z0, float z1) {
+14010	3	  static Poly wIn(const Poly &p, float d) {
+14013	3	  static Poly wLine(const Poly &pad) {
+14016	8	  static bool wHas(const Poly &p, vec2 q) {
+14024	6	  static WWall wSide(vec2 a, vec2 b, float y = CURB) {
+14030	10	  static std::vector<WWall> wWalls(const Poly &p, float y = CURB) {
+14040	12	  static WWall wFace(const Poly &p, vec2 n) {
+14052	2	  MB wAt(const WWall &w) { return facade(w.o, w.r, w.n); }
+14054	4	  static Finish wStyle(int st, unsigned c) {
+14058	8	  void wSkin(const WWall &w, float y0, float y1, Finish f, int seed, float x0 = 0, float x1 = -1) {
+14066	10	  void wPiers(const WWall &w, float y0, float y1, float bay, float half, float d, Finish f, float x0 = 0, float x1 = -1) {
+14076	8	  void wBelt(const WWall &w, float y, float h, float d, Finish f) {
+14084	32	  void wMass(const Poly &p, float y0, float y1, Finish f, int seed, bool nr, int k = 0, unsigned trim = 0xb0a894, vec3 shops = {0, 0, 0}) {
+14116	27	  void wRoof(const Poly &p, float y, int seed, bool nr, bool tank = false) {
+14143	31	  static Finish wVideo(int ch, float em = .30f) { return S(0xffffff, M_SCREEN, .5f, em, (ch & 15) / 16.f); }
+14174	35	  void wSigns(const WWall &w, float x0, float x1, float y0, float y1, int seed, bool nr, float maxW = 15) {
+14209	23	  void wName(const WWall &w, float cx, float y, float h, vec4 uv, float em, float z = .12f) {
+14232	11	  static void wBulbs(MB &m, vec3 a, vec3 b, vec3 up, float step, float s = .07f) {
+14243	47	  void wMarquee(const WWall &w, float cx, float W, int show, bool nr, float D = 4.1f) {
+14290	34	  void wGlass(const WWall &w, float x0, float x1, int kind, bool nr, float h = 4.3f, unsigned trim = 0x2c3034, bool posh = false) {
+14324	14	  void wShops(const WWall &w, float x0, float x1, int seed, bool nr, int open = 0) {
+14338	4	  void wLamp(vec3 p, vec3 c, float r) { lights.push_back({p, c, r, {0, 0, 0}, 0}); }
+14342	32	  static void wArch(MB &m, float cx, float y, float w, float h, Finish glass, Finish trim, float d, float uSeed = 0, int bars = 2) {
+14374	47	  static void wColumn(MB &m, vec3 p, float r, float h, Finish f, int seg = 14) {  // base mouldings, tapered shaft, leafy capital, abacus
+14421	25	  static void wFigure(MB &m, vec3 p, float yaw, float h, Finish f, int pose = 0) {  // draped stone or bronze figure, front along +x
+14446	16	  void wSteps(vec3 p, float yaw, int n, float rise, float tread, float hw, Finish f, bool nose = true) {
+14462	25	  void wHubba(vec3 a, vec3 b, float hw, float lift, Finish f, const char *nm = "Hubba Ledge") {
+14487	18	  void wSlope(vec3 a, vec3 b, float hw, Finish top, Finish side, int surf, bool nr, float thick = -1) {
+14505	6	  void wBeam(MB &m, vec3 a, vec3 b, float w, float h) {
+14511	23	  void wFlag(vec3 p, float h, int seed) {
+14534	35	  void wKerb(const Block &b, bool trees = false) {
+14569	9	  void wStreet(const Block &b, bool nr, bool trees = false) {
+14578	3	  static void wGrad(Paint &p, unsigned lo, unsigned hi, float x, float y, float w, float h, int n = 48) {
+14581	12	  static void wCity(Paint &p, unsigned c, unsigned lit, float y, float h, int seed) {
+14593	17	  static void wBottle(Paint &p, float x, float y, float s, unsigned c, unsigned lab) {
+14610	14	  static void wShoe(Paint &p, float x, float y, float s, unsigned a, unsigned b) {
+14624	16	  static void wFace(Paint &p, float x, float y, float s, unsigned skin, unsigned hair, unsigned lip) {
+14640	537	  void paintWest() {
+15177	61	  static const std::vector<WLot> &timesLots(int i, int n) {
+15238	59	  void theatre(const Poly &p, float side, float H, int show, int seed, bool stone, bool nr) {
+15297	58	  void oldBlock(const Poly &p, const WLot &l, int seed, float ave, bool nr) {
+15355	22	  void wPlaza(float x0, float x1, float z0, float z1, int seed) {
+15377	220	  void timesLot(const Block &b, const Poly &in, const WLot &l, int seed, float ave, float sq, bool nr) {
+15597	5	  static Poly tickerPoly() {
+15602	76	  void tickerTower(bool nr) {
+15678	97	  void timesIsland(const Poly &pad, int n, bool nr) {
+15775	27	  void timesBlock(const Block &b, bool nr) {
+15802	34	  static void westLive(MB &b, vec3 eye) {
+15836	7	  static const std::vector<WStage> &empireStages() {
+15843	63	  static void wCrown(MB &m, bool glow) {
+15906	83	  void empire(const Block &b, bool nr) {
+15989	133	  void herald(const Block &b, bool nr) {
+16122	8	  void wOvalSolid(float x, float z, float a, float b, float y0, float y1) {
+16130	139	  void arena(const Block &b, bool nr) {
+16269	239	  void postOffice(const Block &b, bool nr) {
+16508	23	  void wTruss(const WWall &w, float x0, float x1, float y0, float y1, float bay, bool nr, float out = .9f) {
+16531	31	  void wCoach(vec3 p, float yaw, unsigned stripe) {  // a motor coach laid up for the night, nose along +x
+16562	245	  void busTerminal(const Block &b, bool nr) {
+16807	43	  void wLion(vec3 p, float yaw, Finish f) {  // couchant, head up, paws out in front
+16850	14	  static void wChair(MB &m, vec3 p, float yaw) {  // folding green bistro chair
+16864	22	  void wTable(float x, float z, float y, int seed, bool open) {  // round table, three or four chairs, sometimes an umbrella
+16886	30	  void wKiosk(float x, float z, float y, int k) {  // little pavilion with a copper roof
+16916	47	  void wCarousel(float x, float z, float y) {
+16963	206	  void library(bool nr) {
+17169	139	  void bryant(const Block &b0, bool nr) {
+17308	32	  void wLattice(const WWall &w, float y0, float y1, float cell, bool nr) {  // the space frame behind the glass, drawn as light tubes on it
+17340	190	  void convention(const Block &b, bool nr) {
+17530	1	  bool westNear(const Block &b) { return west(b, true); }
+17531	1	  bool westFar(const Block &b) { return west(b, false); }
+17532	4823	  bool west(const Block &b, bool nr) {
+22355	1	  void paintEast() { East::paint(); }
+22356	1	  bool eastNear(const Block &b) { return East(*this, true).block(b); }
+22357	1	  bool eastFar(const Block &b) { return East(*this, false).block(b); }
+22358	1	  void parkNear(float x0, float x1, float z0, float z1) { East(*this, true).park({x0, x1, z0, z1}); }
+22359	1	  void parkFar(float x0, float x1, float z0, float z1) { East(*this, false).park({x0, x1, z0, z1}); }
+22360	4	  static int parkSurf(float x, float z) {
+22364	17	  void hills(float x0, float x1, float z0, float z1, float step) {
+22381	13	  bool specialNear(const Block &b) {
+22394	46	  bool specialFar(const Block &b) { return b.special != BK_CITY && (westFar(b) || eastFar(b)); }
+22440	13	  static void strut(MB &m, vec3 a, vec3 b, float w, float h, bool caps = false) {
+22453	5	  static void strip(MB &m, vec3 a, vec3 b, vec3 n, float w) {
+22458	11	  int slope(vec3 a, vec3 b, float hw, float down, float up, int surf, bool thin = false, float grow = 0) {
+22469	6	  void ribbon(const Way &w, size_t i0, size_t i1, float a, float b, float y, Finish f) {
+22475	12	  void wall(const Way &w, size_t i0, size_t i1, float o, float th, float y0, float y1, Finish f, Finish cap) {
+22487	19	  void stripe(const Way &w, float s0, float s1, float o, float wd, unsigned c, float dash = 0, float gap = 0, float y = .016f) {
+22506	10	  static void plate(MB &m, vec3 a, vec3 b, vec3 c, vec3 d, float th) {
+22516	15	  void panes(vec3 o, vec3 r, vec3 n, float w, int nx, int ny, float ww, float wh, float y0, float fh, int seed, unsigned trim = 0) {
+22531	16	  static void hull(MB &m, float L, float B, float yd, float rake, Finish paint, unsigned boot, int n, float full = .66f, float sheer = 0, float stern 
+22547	11	  static void deckTop(MB &m, float L, float B, float y, float full, float stern, float sheer, int n) {
+22558	12	  void hullSolid(vec3 p, float yaw, float L, float B, float y1, int surf = SF_METAL) {
+22570	10	  static float cableY(float x) {  // centre of the main cables
+22580	4	  static float cableZ(float x) {
+22584	1	  static bool mouth(float s, float x) { return s > 0 ? x > -559 && x < -535 : x > -566 && x < -550; }  // where a ramp breaks through the side of the 
+22585	1	  static bool merge(float s, float x) { return s < 0 && x > -590 && x <= -566; }  // no kerb here: cars from the ramp swing wide into the slow lane
+22586	1	  static float trussDepth(float x) { return x > BR_X1 ? 0.f : x > BR_TOWER_E ? 2.4f : 5.6f; }
+22587	13	  Way deckWay(float x0, float x1) const {  // the deck from x1 west to x0, cut finely where it curves and at the ramps
+22600	123	  void tower(float tx, bool fine) {
+22723	17	  void ladder(vec3 p, float yaw, float h) {
+22740	15	  void roadSignBoard(vec3 a, vec3 r, float h, vec4 uv, float depth = .10f) {
+22755	31	  void gantry(float x, float y, float z0, float z1, const std::vector<std::pair<vec2, vec4>> &west, const std::vector<std::pair<vec2, vec4>> &east) {
+22786	127	  void bridgeNear(float x0, float x1) {
+22913	102	  void under(float x0, float x1, bool fine) {
+23015	59	  void cables(float x0, float x1, bool fine) {
+23074	84	  void anchorages(float x0, float x1, bool fine) {
+23158	26	  void bridgeFar(float x0, float x1) {
+23184	131	  void ramps(float z0, float z1, bool fine) {
+23315	2	  static float bikeX(float z) { return lerp(-457.4f, -466.5f, smooth(58, 26, fabsf(z - BR_Z))); }  // the bike path swings through the arch of the anc
+23317	39	  void pier(float x0, float x1, float z0, float z1, bool fine, Finish top, float y = CURB, bool curb = true) {
+23356	15	  void stumps(float x0, float x1, float z0, float z1, int seed, bool fine) {
+23371	33	  void shed(float x0, float x1, float z0, float z1, float y, float h, unsigned wall, unsigned roof, bool fine, bool flat_ = false) {
+23404	10	  void docks(vec3 o, vec3 r, vec3 n, float w, int k, float dw, float dh, int tag = -1) {
+23414	1	  void say(int k, vec3 a, vec3 r, float h, float emis = .05f) { sign(a, r, {0, h, 0}, tSay[k], emis); }
+23415	6	  void lawn(float x0, float x1, float z0, float z1, float y) {
+23421	29	  void grove(float x, float y, float z, float h, unsigned leaf, int seed, bool fine) {
+23450	5	  static unsigned fall(Rng &r) {
+23455	44	  void jet(vec3 p, float yaw, int kind, bool fine) {
+23499	29	  void helicopter(vec3 p, float yaw, unsigned c, unsigned trim, bool fine) {
+23528	54	  void tourBoat(vec3 p, float yaw, float L, float B, int decks, unsigned hullC, unsigned band_, int name, bool fine) {
+23582	14	  void container(MB &m, vec3 lo, bool alongX, unsigned c, int tag, float L = 12.2f) {
+23596	126	  void carrier(bool fine) {
+23722	21	  void submarine(vec3 p, bool fine) {
+23743	32	  void airliner(vec3 p, float yaw, bool fine) {
+23775	67	  void liner(bool fine) {
+23842	36	  void landing(float x1, float zc, float L, bool fine) {
+23878	73	  void terminal(bool fine) {
+23951	5	  static unsigned carTint(Rng &r) {
+23956	11	  void parkedAt(vec3 p, float yaw, int kind, unsigned tint) {
+23967	68	  void drivingRange(bool fine) {
+24035	3	  void lamps(float x, float z0, float z1, float step, float yaw = 0) {
+24038	43	  void heliport(bool fine) {
+24081	23	  void ventTower(vec3 c, bool fine) {
+24104	293	  void piers(int n, bool fine) {
+24397	121	  void shore(int n, bool fine) {
+24518	1	  void shoreNear(int n) { shore(n, true); }
+24519	32	  void shoreFar(int n) { shore(n, false); }
+24551	6	  static Finish earth(vec3 p, vec3 n) {
+24557	7	  static Finish dirt(vec3 p, vec3 n) {
+24564	11	  void grass(float x0, float x1, float z0, float z1, float y, unsigned c = 0x687a40) {
+24575	11	  void floor_(const Rect &t, const Rect &r, float y, Finish f) {
+24586	11	  void board(vec3 a, vec3 r, vec3 u, vec4 uv, float emis) {
+24597	22	  void slabIn(const Rect &t, float x0, float x1, float z0, float z1, float y, Finish top, bool fine, const Rect *bed = nullptr, Finish soil = Finish()
+24619	52	  void street_(const Rect &t, vec3 a, vec3 b, float hw, const std::vector<float> &gaps, bool fine) {
+24671	23	  void utility(vec3 p, float yaw, bool lampOn, int seed) {
+24694	28	  void poleLine(const Rect &t, vec3 a, vec3 b, float yaw, int seed, const std::vector<float> &gaps) {
+24722	43	  void columns(const Rect &t, bool fine) {
+24765	1	  static float cliffFace(float z) { return fabsf(terrainY(brink(z) + 4.2f, z) - NJ_Y); }  // how far the land has fallen just east of the brink
+24766	5	  static bool hitsRoad(float x, float z, float r) {
+24771	181	  void bank(const Rect &t, bool fine) {
+24952	20	  void woods(const Rect &t, float x0, float x1, float z0, float z1, float y, float gap, bool fine) {
+24972	86	  void quarry(const Rect &t, bool fine) {
+25058	18	  void digger(vec3 p, float yaw) {
+25076	7	  void blk(vec3 lo, vec3 hi, Finish f, bool fine, int surf = SF_CONCRETE, int skip = 4) {
+25083	103	  void tinCar(vec3 p, float yaw, int kind, unsigned tint, bool fine) {
+25186	29	  void clap(vec3 o, vec3 r, vec3 n, float w, float y0, float y1, unsigned c, bool fine, float gable = 0) {
+25215	158	  void house(vec3 p, float yaw, int seed, bool fine) {
+25373	80	  void lot(vec3 p, float yaw, float w, float D, int seed, bool fine) {
+25453	22	  void homes(const Rect &t, Rect b, int id, bool fine, int faces = 15) {
+25475	19	  void carPark(const Rect &t, Rect b, float y, float full, int seed, bool fine, std::vector<float> rowsZ) {
+25494	17	  void poleSign(vec3 p, float yaw, float w, float h, vec4 uv, float up, bool fine) {
+25511	80	  void tollPlaza(const Rect &t, bool fine) {
+25591	13	  void tollArm() {
+25604	54	  void gasStation(const Rect &t, vec3 c, bool fine) {  // canopy, four pumps, a small shop; the forecourt opens to the south and east
+25658	78	  void motel(const Rect &t, vec3 c, bool fine) {  // two storeys of doors round a pool, and a sign that can be read from the bridge
+25736	65	  void diner(const Rect &t, vec3 c, bool fine) {  // stainless steel railway-car diner with neon bands
+25801	32	  void carWash(const Rect &t, vec3 c, bool fine) {  // a tunnel one can really drive through, along x
+25833	39	  void stripMall(const Rect &t, vec3 c, float w, bool fine) {
+25872	59	  void mainStreet(const Rect &t, vec3 o, vec3 r, vec3 n, float L, int seed, bool fine) {
+25931	59	  void church(const Rect &t, vec3 c, bool fine) {  // brown stone, a square tower with a green spire on the street side
+25990	44	  void townTower(vec3 c, bool fine) {  // municipal water tower with the town's name
+26034	21	  void fireHouse(const Rect &t, vec3 c, bool fine) {
+26055	66	  void skatePark(const Rect &t, vec3 c, bool fine) {
+26121	67	  void ballPark(const Rect &t, Rect b, bool fine) {
+26188	28	  void bodyShop(const Rect &t, Rect b, bool fine) {  // repair garages, a used car lot under bunting, junked cars behind
+26216	57	  void overpass(const Rect &t, bool fine) {
+26273	39	  void site(const Rect &t, bool fine) {
+26312	55	  void lookout(const Rect &t, bool fine) {
+26367	16	  void greenGantry(const Rect &t, bool fine) {
+26383	298	  void jersey(const Rect &t, bool fine) {
+26681	1	  void jerseyNear(float x0, float x1, float z0, float z1) { jersey({x0, x1, z0, z1}, true); }
+26682	2	  void jerseyFar(float x0, float x1, float z0, float z1) { jersey({x0, x1, z0, z1}, false); }
+26684	44	  void sailBoat(vec3 p, float yaw, float L, int seed, bool fine) {
+26728	36	  void crane(vec3 p, float H, float reach, bool fine) {  // ship-to-shore gantry; its boom points along +x
+26764	134	  void yard(const Rect &t, bool fine) {
+26898	173	  void lowBank(const Rect &t, bool fine) {
+27071	15	  void boxcar(vec3 p, unsigned c, int name) {
+27086	17	  void gabled(MB &m, Rng &r, vec3 p) {
+27103	48	  void noiseWall(const Rect &t, bool fine) {
+27151	169	  void horizon() {
+27320	92	  void east(int n, bool fine) {
+27412	66	  void council(int n, bool fine) {
+27478	16	  void fountainAt(vec3 c) {
+27494	1	  void eastNear(int n) { east(n, true); }
+27495	4	  void eastFar(int n) { east(n, false); }
+27499	15	  static void highway(Paint &p, unsigned bg, std::vector<std::pair<const char *, float>> lines, const char *foot = nullptr) {
+27514	6	  static void arrow(Paint &p, unsigned c, float x, float y, float s, float a) {
+27520	207	  void paintJersey() {
+27727	29	  void waterFar() {
+27756	9	  float dist(vec3 p) const {
+27765	13	  int take(int n) {
+27778	41	  void give(int a, int n) {
+27819	1	  static int cx(float x) { return std::max(0, std::min(GX - 1, (int)floorf((x + 2060) / GC))); }
+27820	3	  static int cz(float z) { return std::max(0, std::min(GZ - 1, (int)floorf((z + 1480) / GC))); }
+27823	17	  void near(float x, float z, float r, F &&fn) const {
+27840	11	  void railsNear(float x, float z, float r, F &&fn) const {  // fn(index, rail)
+27851	8	  std::vector<int> list(vec3 p, float r) const {
+27859	6	  std::vector<int> railList(vec3 p, float r) const {
+27865	16	  Ground ground(float x, float z, float yMax) const {
+27881	4	  bool cone(const Solid &s) const {
+27885	53	  bool collide(vec3 &p, float r, float step, float height, vec3 &nOut, int ignore = -1, int *who = nullptr) const {
+27938	9	  float sight(vec3 o, vec3 d, float maxT, bool all = false) const {
+27947	8	  bool clear(vec3 a, vec3 b) const {
+27955	39	  void breakProp(int i) {
+27994	12	  void addTile(TileKind k, int a, int b, float x0, float x1, float z0, float z1) {
+28006	22	  void listTiles() {
+28028	30	  static void buildNear(const Tile &t, Kit &k) {
+28058	30	  static void buildFar(const Tile &t, Kit &k) {
+28088	16	  Kit *assemble(const Tile &t) const {
+28104	9	  void prepare(Tile &t) const {
+28113	49	  void commit(Tile &t) {
+28162	11	  static void eachCellOf(const Rail &r, std::vector<std::vector<int>> &g, F &&f) {
+28173	3	  void eachCell(const Rail &r, F &&f) {
+28176	28	  void drop(Tile &t) {
+28204	14	  void relist() {
+28218	13	  void run() {
+28231	11	  void shut() {
+28242	11	  static void parallel(int n, F &&f) {
+28253	43	  void init(const std::function<void(float)> &show) {  // show: told now and then how far it has come
+28296	52	  void stream(vec3 p, vec3 v, bool block = false) {
+28348	72	  void draw(vec3 eye, vec3 fwd) {
+28420	3	  void push(int t, vec3 p, float mag = 0, int who = -1, int by = -1) {
+28423	17	  void flip() {
+28440	1	  std::partial_sort(v.begin(), v.begin() + n, v.end(), [](auto &a, auto &b) { return a.first < b.first; });
+28441	3	  for (size_t i = 0; i < n; i++) R.light(v[i].second, vec3{1.f, .80f, .52f} * (2.2f * smooth(75, 55, v[i].first)), 13);
