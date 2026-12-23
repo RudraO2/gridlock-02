@@ -1128,12 +1128,14 @@ void main(){
     if(id==19){ float k=smoothstep(.26,.50,texture(uNoise,p*.9+.3).r*.6+ns(p*.17)*.55)*(1.-.85*ck)*(1.-.35*trk); a=mix(a,desat(alb,.82)*(.55+.30*q+.16*g)*(.90+.20*n1.b),mix(k*.90,.72*(1.-.35*trk),smoothstep(.05,.3,fg))); rough=.75; }
     alb=a; if(vP.y<3.&&p.y>-7.) wet=puddle(p); film=pools(p); if(film.x>0.){ float r=smoothstep(-.75,-.25,e+(q-.5)*.7)*smoothstep(.35,.85,uWet)*step(-8.,e); film.y=max(film.y,r); film.z=max(film.z,r*.4); }      // rain runs off along the kerb
     if(hi&&fg<.05) { bh=(g*.55*(1.-smoothstep(.0012,.006,fg))+n1.b*.55*(1.-smoothstep(.003,.0085,min(fp.x,fp.y))))*(1.-seal)+l*.3-ck*.6+seal*.3-cut*.35; bk=.0042*(1.-smoothstep(.01,.05,fg)); };
-  } else if(id==3){                                // sidewalk flags with joints, gum, stains and the odd hairline crack
-    vec2 p=vP.xz; vec2 c=p/1.52; float j=max(pline(c.x,.0065,fp.x/1.52),pline(c.y,.0065,fp.y/1.52)),ff=smoothstep(.4,1.1,fg/1.52); vec2 ci=floor(c); float t=mix(h21(ci),.5,ff);
-    float g=texture(uNoise,p*1.3,1.2).b,l=ns(p*.07),q=ns(p*.31); alb*=(.60+.20*t)*(.68+.36*l+.24*q)*(.84+.32*g)*mix(vec3(1.02,1.,.96),vec3(.96,1.,1.04),mix(h21(ci+2.),.5,ff));
-    vec2 gc=p*2.3; vec2 gi=floor(gc); vec2 go=h22(gi); float gz=h21(gi+4.),gum=smoothstep(.30,.75,ns(p*.043+.6))*step(.74,gz)*smoothstep(.02+fg*2.,-.01,length((fract(gc)-.15-.7*go)*vec2(1.,.8+.5*go.x))-.045-.3*(gz-.74)); alb=mix(alb,vec3(.055),gum*.7);
-    float ck=texture(uWear,p/9.+h22(ci)).r*step(.78,h21(ci+6.))*(1.-ff); alb*=1.-.7*ck; alb*=1.-.60*j; alb*=1.-.30*smoothstep(.58,.78,ns(p*.11+.3)); alb*=1.-.45*texture(uWear,p/10.).a;
-    wet=puddle(p); film=pools(p)*vec3(1.,.55,1.); rough=.90; if(hi&&fg<.05) { bh=g*.4*close*(1.-smoothstep(.0012,.006,fg))-j; bk=.0035*(1.-smoothstep(.01,.05,fg)); };
+  } else if(id==3){                                // sidewalk flags: a brushed middle in a border smoothed with the trowel, joints, gum, stains, a hairline crack here and a new flag there
+    vec2 p=vP.xz,c=p/1.52,ci=floor(c); float ff=smoothstep(.4,1.1,fg/1.52),j=max(pline(c.x,.0065,fp.x/1.52),pline(c.y,.0065,fp.y/1.52)),bd=max(pline(c.x,.036,fp.x/1.52),pline(c.y,.036,fp.y/1.52)),t=mix(h21(ci),.5,ff),nw=step(.93,h21(ci+11.))*(1.-ff);
+    vec4 n0=texture(uNoise,p*.07),n1=texture(uNoise,p*.31); float g=texture(uNoise,p*1.3,1.2).b,l=n0.r,q=n1.r; alb*=mix((.57+.26*t)*(.66+.40*l+.26*q),.84+.10*q,nw)*(.84+.32*g)*(.85+.30*n1.b)*(1.+.08*bd)*mix(vec3(1.03,1.,.95),vec3(.95,1.,1.05),mix(h21(ci+2.),.5,ff));
+    vec2 gc=p*2.3; vec2 gi=floor(gc); vec2 go=h22(gi); float gz=h21(gi+4.),gum=smoothstep(.30,.75,ns(p*.043+.6))*step(.74,gz)*smoothstep(.02+fg*2.,-.01,length((fract(gc)-.15-.7*go)*vec2(1.,.8+.5*go.x))-.045-.3*(gz-.74))*(1.-nw); alb=mix(alb,vec3(.055),gum*.7);
+    float ck=texture(uWear,p/9.+h22(ci)).r*step(.78,h21(ci+6.))*(1.-ff)*(1.-nw); alb*=1.-.7*ck; alb*=1.-.66*j; alb*=1.-(1.-nw)*(.30*smoothstep(.56,.76,n0.g*.6+n1.g*.4)+.45*texture(uWear,p/10.).a);
+    if(par>.5){ float k=smoothstep(1.3,.0,uv.y+(q-.5)*1.1),f=smoothstep(.22,.02,uv.y+(n1.g-.5)*.2); alb*=1.-.30*k*k-.26*f; }      // the strip along the houses, uv.y metres from the wall: what the broom never gets
+    vec4 lf=litter(p,.13*smoothstep(.54,.70,n0.a),fg); alb=mix(alb,lf.rgb,lf.a);
+    wet=puddle(p); film=pools(p)*vec3(1.,.55,1.); rough=.90-.06*bd; if(hi&&fg<.05) { bh=(g*.4*close*(1.-smoothstep(.0012,.006,fg))+n1.b*.5*(1.-smoothstep(.002,.006,min(fp.x,fp.y))))*(1.-.7*bd)-j-.5*ck; bk=.0035*(1.-smoothstep(.01,.05,fg)); };
   } else if(id==15){                               // hexagonal plaza pavers
     vec2 p=vP.xz/.32; const vec2 s=vec2(1.,1.7320508); vec4 hc=floor(vec4(p,p-vec2(.5,1.))/s.xyxy)+.5; vec4 h=vec4(p-hc.xy*s,p-(hc.zw+.5)*s); vec4 z=dot(h.xy,h.xy)<dot(h.zw,h.zw)?vec4(h.xy,hc.xy):vec4(h.zw,hc.zw+.5);
     vec2 a=abs(z.xy); float d=.5-max(dot(a,s*.5),a.x); float k=fg/.32; float j=mix(clamp((.034-d)/max(k,.02)+.5,0.,1.),.13,smoothstep(.12,.45,k)); float fd=1.-smoothstep(.2,.7,k),l=ns(vP.xz*.06),g=texture(uNoise,vP.xz*1.4,1.2).b,q=ns(vP.xz*.27+.1),t=mix(.5,h21(z.zw),fd);
@@ -1819,6 +1821,7 @@ static Cooked cook(const Mesh &m, float grain, bool lod = true) {
   o.i.reserve(nt * 6);
   auto near_ = [&](uint32_t a, uint32_t b) {  // two house fronts share a corner but not their windows: there the texture coordinates have to agree too
     const uint8_t k = m.v[a].m[0];
+    if (k == M_SIDEWALK) return m.v[a].m[3] == m.v[b].m[3];  // the strip along the houses knows how far its wall is
     if (k != M_FACADE && k != M_CURTAIN && k != M_WINDOW && k != M_SHOPWIN && k != M_SCREEN) return true;
     vec2 d = m.v[a].uv - m.v[b].uv;
     const float t = k == M_SCREEN ? .01f : .8f;
@@ -9546,7 +9549,7 @@ struct Kit {
   void put(int kind, float x, float z, float yaw = 0, float y = CURB) { prop(kind, {x, y, z}, yaw); }
   void ground_() {
     MB m = mb();
-    Finish sw = S(0xb4aca0, M_SIDEWALK, .9f), cb = S(0xa09a92, M_STONE, .8f, 0, 1);
+    Finish sw = S(0xa8a49e, M_SIDEWALK, .9f), cb = S(0x8a8c8f, M_STONE, .8f, 0, 1);
     auto walk = [&](vec3 a, vec3 b, bool col = true) {
       m.st = sw;
       m.quad({a.x, CURB, b.z}, {b.x, CURB, b.z}, {b.x, CURB, a.z}, {a.x, CURB, a.z});
@@ -13258,8 +13261,9 @@ struct Kit {
 
   // ---- pavement ----
   // Sidewalk slab with rounded corners, a granite kerb and lowered stretches. The solids follow: ramps really are ramps.
-  void pavement(const Poly &pad, const std::vector<std::vector<Cut>> &cuts, size_t first, bool solidToo) {
-    const Finish top = S(0xb4aca0, M_SIDEWALK, .9f), kerb = S(0xa09a92, M_STONE, .8f, 0, 1);
+  // houses: they stand all along the pad, so its flags get dirtier towards their walls.
+  void pavement(const Poly &pad, const std::vector<std::vector<Cut>> &cuts, size_t first, bool solidToo, bool houses = false) {
+    const Finish top = S(0xa8a49e, M_SIDEWALK, .9f), kerb = S(0x8a8c8f, M_STONE, .8f, 0, 1);
     if (farView) {
       padPoly(pad, CURB, top, kerb, CURB);
       return;
@@ -13273,10 +13277,32 @@ struct Kit {
       if (solidToo) solidPoly(pad, 0, CURB, SF_CONCRETE);
       return;
     }
-    padPoly(in, CURB, top, Finish(), 0);
-    if (solidToo) solidPoly(in, 0, CURB, SF_CONCRETE, true);
     MB m = mb();
     auto P = [&](vec2 q, float y) { return vec3{q.x, y, q.y}; };
+    Poly to, wall;
+    if (houses) {
+      to = wound(insetPoly(pad, [](vec2 n) { return walkDepth(n) - 1.35f; }));
+      wall = wound(insetPoly(pad, [](vec2 n) { return walkDepth(n) + .05f; }));
+    }
+    if (n > 2 && in.size() == n && to.size() == n && wall.size() == n) {
+      auto ring = [&](const Poly &a, const Poly &b, float va, float vb) {  // between two outlines of the same shape, a round b
+        for (size_t i = 0; i < n; i++) {
+          vec2 d = norm(b[(i + 1) % n] - b[i]);
+          for (size_t j = 0; j < n; j++)
+            if (dot(norm(a[(j + 1) % n] - a[j]), d) > .9999f) {
+              m.quadUV(P(a[j], CURB), P(a[(j + 1) % n], CURB), P(b[(i + 1) % n], CURB), P(b[i], CURB), {0, va, 1, vb});
+              break;
+            }
+        }
+      };
+      m.st = top;
+      ring(in, to, 0, 1);
+      m.st.param = 1;
+      ring(to, wall, 1.4f, 0);
+      padPoly(wall, CURB, top, Finish(), 0);
+    } else
+      padPoly(in, CURB, top, Finish(), 0);
+    if (solidToo) solidPoly(in, 0, CURB, SF_CONCRETE, true);
     std::vector<float> cut0(n), cut1(n);
     struct Arc {
       vec2 c;
@@ -13349,7 +13375,7 @@ struct Kit {
         if (b - a < .5f) continue;
         level(at, a);
         const float lo = .015f, fl = .28f;
-        m.st = S(0xa49c90, M_SIDEWALK, .9f);
+        m.st = S(0x98958f, M_SIDEWALK, .9f);
         m.quad(P(Q(a + fl, 0), lo), P(Q(b - fl, 0), lo), P(Q(b, rim), CURB), P(Q(a, rim), CURB));
         m.st = top;
         for (int k = 0; k < 2; k++) {
@@ -13921,7 +13947,7 @@ struct Kit {
     if (b.special == BK_CITY) {
       size_t k = 0;
       for (auto &p : b.pad) {
-        pavement(p, st.cut, k, true);
+        pavement(p, st.cut, k, true, true);
         k += sides(p).size();
       }
     }
@@ -14044,7 +14070,7 @@ struct Kit {
     const float a = west ? x0 : avX(A1) + 8, b = west ? avX(A12) - 13 : x1, q = west ? x0 : x1, s = west ? 1.f : -1.f;
     MB m = mb();
     Rng r((int)(x0 + z0));
-    padPoly({{a, z0}, {b, z0}, {b, z1}, {a, z1}}, CURB, S(0xb4aca0, M_SIDEWALK, .9f), S(0xa09a92, M_STONE, .8f, 0, 1), CURB);
+    padPoly({{a, z0}, {b, z0}, {b, z1}, {a, z1}}, CURB, S(0xa8a49e, M_SIDEWALK, .9f), S(0x8a8c8f, M_STONE, .8f, 0, 1), CURB);
     if (!farView) solidBox({a, -.5f, z0}, {b, CURB, z1}, SF_CONCRETE);
     lawn(std::min(q + s * 5, west ? b - 3.4f : a + 3.4f), std::max(q + s * 5, west ? b - 3.4f : a + 3.4f), z0, z1, CURB + .02f);
     m.st = S(0x7c766a, M_STONE, .95f, 0, .6f);
@@ -22184,7 +22210,7 @@ struct Kit {
     void border() {
       float x0 = cell.x, x1 = cell.y, z0 = cell.z, z1 = cell.w;
       const bool W0 = x0 < 270, E0 = x1 > 785, S0 = z1 > -915;
-      Finish hex = S(0x8f897e, M_PAVER, .85f), kerb = S(0xa09a92, M_STONE, .8f, 0, 1);
+      Finish hex = S(0x8f897e, M_PAVER, .85f), kerb = S(0x8a8c8f, M_STONE, .8f, 0, 1);
       auto walk = [&](float a, float b, float c, float d) {
         box({a, 0, c}, {b, C, d}, kerb, SF_CONCRETE, false, 12);
         paving(a, b, c, d, C, hex);
@@ -24527,7 +24553,7 @@ struct Kit {
     auto pad = [&](float a, float b) {
       if (b - a < .1f) return;
       Poly q = {{SHORE_W, a}, {xk, a}, {xk, b}, {SHORE_W, b}};
-      padPoly(q, CURB, S(0xb4aca0, M_SIDEWALK, .9f), S(0xa09a92, M_STONE, .8f, 0, 1), CURB);
+      padPoly(q, CURB, S(0xa8a49e, M_SIDEWALK, .9f), S(0x8a8c8f, M_STONE, .8f, 0, 1), CURB);
       if (fine) solidBox({SHORE_W, RIVERBED, a}, {xk, CURB, b}, SF_CONCRETE);
       m.st = S(0x7c766a, M_STONE, .95f, 0, .6f);
       m.quad({SHORE_W, RIVERBED, a}, {SHORE_W, RIVERBED, b}, {SHORE_W, CURB, b}, {SHORE_W, CURB, a});
@@ -27441,8 +27467,8 @@ struct Kit {
     float a = za + (cross_(n + 1) ? stHW(n + 1) : 0), b = zb - (cross_(n) ? stHW(n) : 0);
     if (cross_(n + 1)) m.quad({xk, 0, a}, {xd, 0, a}, {xd, 0, za}, {xk, 0, za});
     if (cross_(n)) m.quad({xk, 0, zb}, {xd, 0, zb}, {xd, 0, b}, {xk, 0, b});
-    padPoly({{xk, a}, {xd - .02f, a}, {xd - .02f, b}, {xk, b}}, CURB, S(0xb4aca0, M_SIDEWALK, .9f), S(0xa09a92, M_STONE, .8f, 0, 1), CURB);
-    padPoly({{xe, za}, {SHORE_E, za}, {SHORE_E, zb}, {xe, zb}}, CURB, S(0xb4aca0, M_SIDEWALK, .9f), S(0xa09a92, M_STONE, .8f, 0, 1), CURB);
+    padPoly({{xk, a}, {xd - .02f, a}, {xd - .02f, b}, {xk, b}}, CURB, S(0xa8a49e, M_SIDEWALK, .9f), S(0x8a8c8f, M_STONE, .8f, 0, 1), CURB);
+    padPoly({{xe, za}, {SHORE_E, za}, {SHORE_E, zb}, {xe, zb}}, CURB, S(0xa8a49e, M_SIDEWALK, .9f), S(0x8a8c8f, M_STONE, .8f, 0, 1), CURB);
     m.st = S(0x7c766a, M_STONE, .95f, 0, .6f);
     m.quad({SHORE_E, RIVERBED, zb}, {SHORE_E, RIVERBED, za}, {SHORE_E, CURB, za}, {SHORE_E, CURB, zb});
     const Finish conc = S(0xb8b0a0, M_STONE, .85f, 0, 1);
