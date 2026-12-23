@@ -928,7 +928,7 @@ vec3 pack(float h){                                // printed packaging: a handf
 vec3 bulb(float r,float office){ vec3 h=fract(r*vec3(157.31,263.17,419.83)),c=mix(mix(vec3(1.0,.62,.31),vec3(1.0,.80,.54),h.x),vec3(.80,.94,.98),step(1.-.22-.45*office,h.y)); if(h.z*(1.-office)>.955) c=vec3(.34,.50,.95)*(.65+.35*h11(floor(uTime*3.+r*90.)+r)); return c; }
 // A box room seen from its window at p (x, y across the opening, z into the building) along d. r: its hash, lit: 0 dark, 1 lights on.
 vec3 roomAt(vec3 p,vec3 d,vec3 room,float r,float lit,float office){
-  vec4 u=fract(r*vec4(91.7,77.9,139.3,211.1)); vec3 inv=1./(max(abs(d),vec3(1e-4))*(step(vec3(0.),d)*2.-1.)),t=max(-p*inv,(room-p)*inv); t.z=(room.z-p.z)*inv.z; float k=min(t.x,min(t.y,t.z)); vec3 h=p+d*k,c=mix(vec3(.52,.44,.34),vec3(.36,.42,.42),u.x); c=mix(c,vec3(.58,.58,.55),office); float gl=0.;
+  vec4 u=fract(r*vec4(91.7,77.9,139.3,211.1)); vec3 inv=1./(max(abs(d),vec3(1e-4))*(step(vec3(0.),d)*2.-1.)),t=max(-p*inv,(room-p)*inv); t.z=(room.z-p.z)*inv.z; float k=max(min(t.x,min(t.y,t.z)),0.); vec3 h=p+d*k,c=mix(vec3(.52,.44,.34),vec3(.36,.42,.42),u.x); c=mix(c,vec3(.58,.58,.55),office); float gl=0.;
   if(k==t.z){ c*=.85; vec2 f=abs(h.xy-vec2(room.x*(.3+.4*u.y),1.7)); if(f.x<.42&&f.y<.30&&office<.5) c=mix(vec3(.30,.13,.09),vec3(.10,.17,.24),u.z); c*=1.-.6*step(h.y,.82)*step(abs(h.x-room.x*.5),.9); if(office>.5) c*=1.-.45*step(h.y,1.35)*step(.3,fract(h.x*.62+r)); }
   else if(k==t.y){ if(h.y>1.6){ c=vec3(.66,.62,.54); if(office>.5){ vec2 g=abs(fract(vec2(h.x/1.6,h.z/1.9))-.5); gl=step(g.x,.36)*step(g.y,.07); } else gl=smoothstep(.20,.13,length(h.xz-room.xz*.5)); } else c=vec3(.20,.13,.08); }
   else c*=1.-.5*step(h.y,.75+.9*u.w)*step(abs(h.z-room.z*.55),.7);
