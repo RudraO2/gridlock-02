@@ -3,11 +3,11 @@
 
 # by day
 skate     -66  ~1.7   1     0    1   60  17   0         # the block of the title, 47th Street
-turtle    1723 ~1.7   16    0    3   62  15   0         # brownstones, Turtle Bay
+turtle    1712 ~1.7    3    0    5   62  15   0         # brownstones, Turtle Bay
 lofts     -190 ~1.7  840    0    6   64  14   0         # Garment district
-parkave   1144 ~2.2  250  -90    9   62  13   0         # slabs of Park Avenue
+parkave   1136 ~2.0  262  -90    9   62  13   0         # slabs of Park Avenue
 cpark      505 ~1.7 -1040 -70    2   62  16   0         # Central Park
-jersey   -1300 ~2.0   40    0   -1   60  18   0         # the skyline from New Jersey
+jersey   -1262 ~9    60    8   -4   58  18   0         # the skyline from New Jersey
 roof       616  60   560  -78  -11   62  16   0         # over the roofs of Midtown
 
 # evening
@@ -26,8 +26,8 @@ rainnight  611 ~2.0  330  -90    5   62  22   1
 raintimes  497 ~2.0  352  -96   10   66  21.5 1
 
 # as it is played
-drive     car=cab,792,700,-90 speed=13 run=1.5 hour=16
-drivenight car=sedan,616,640,-90 speed=13 run=1.5 hour=21.5
+drive     car=cab,796,640,-90 speed=12 run=.8 live=2 hour=16
+drivenight car=sedan,620,700,-90 speed=12 run=1.2 live=2 hour=21.5
 walk      foot=265,300,-90 run=1.5 hour=17
 board     board=-60,0,0 speed=5 run=1 hour=17
 
@@ -36,6 +36,20 @@ person     500 ~1.7  250  -90    0   40  16   0   near=person live=8
 personnight 500 ~1.7 250  -90    0   40  21.5 0   near=person live=8
 car        792 ~1.7  500  -90    0   44  16   0   near=car live=8
 carnight   792 ~1.7  500  -90    0   44  21.5 0   near=car live=8
+
+row        eye=-24,1.5,-4.6 at=-24,.95,0 fov=52 hour=15   live=1 put=people,7,-24,0,-90,.85
+rownight   eye=-24,1.5,-4.6 at=-24,.95,0 fov=52 hour=21.5 live=1 put=people,7,-24,0,-90,.85
+cars       eye=-25,1.6,-8 at=-25,.7,0 fov=62 hour=15 live=1
+  put=car,sport,b01818,-31.5,-.5,-125 put=car,cab,-,-25.5,.5,-55,bent put=car,sedan,1c2a48,-19.5,-.5,-125,head
+carsnight  eye=-25,1.6,-8 at=-25,.7,0 fov=62 hour=21.5 live=1
+  put=car,sport,b01818,-31.5,-.5,-125,head put=car,cab,-,-25.5,.5,-55,taxi put=car,sedan,1c2a48,-19.5,-.5,55,brake+left
+wall       -190 ~1.7   1   118    4   50  15   0         # brick, windows and pavement from close by
+road       -190 ~1.6   1     0  -24   60  15   0         # the road at one's feet
+shop       -58 ~1.6   1    70    2   60  14   0          # shop windows by day
+shopnight  -58 ~1.6   1    70    2   60  21.5 0
+effects    eye=-44,1.9,0 at=-30,1.6,0 fov=60 hour=16 live=1 times=1.2
+  fx=smoke,-31,.4,-5.5 fx=fire,-31,.3,-1.8 fx=steam,-31,.2,1.6 fx=tyre,-31,.1,5
+boom       eye=-44,2.2,0 at=-28,2.4,0 fov=60 hour=19.5 live=1 times=.05,.25,.7,2 fx=boom,-28,.6,0
 
 # moving: what stutters
 fly        792  3.5  900  -90    0   60  16   0   to=792,3.5,740 secs=8

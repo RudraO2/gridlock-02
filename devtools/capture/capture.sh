@@ -11,8 +11,9 @@ while [ $# -gt 0 ]; do
     -O) LEVEL="$2"; shift ;;
     -b) RUN=0 ;;
     -n) BUILD=no ;;
+    -x) BUILD=no; EXE="$2"; shift ;;
     -g) REST+=(-g "$(cygpath -m "$2")"); shift ;;
-    -p) REST+=(-p) ;;
+    -p|-f) REST+=("$1") ;;
     -k|-a|-t|-z) REST+=("$1" "$2"); shift ;;
     *) echo "unknown switch $1, see $T/README.txt"; exit 2 ;;
   esac
@@ -23,7 +24,11 @@ B="$W/build/capture"; mkdir -p "$B" "$O"
 w() { cygpath -m "$1"; }
 # One compile or picture run at a time on this laptop, shared with build.sh.
 while ! mkdir "$L" 2>/dev/null; do [ -n "$(find "$L" -maxdepth 0 -mmin +15 2>/dev/null)" ] && rmdir "$L" 2>/dev/null; sleep 2; done
-trap 'rmdir "$L" 2>/dev/null' EXIT
+ID=$(stat -c %i "$L")
+release() {  # the folder cannot be removed while somebody else looks at it: try again, but only as long as it is still ours
+  local i; for i in $(seq 50); do [ "$(stat -c %i "$L" 2>/dev/null)" = "$ID" ] || return; rmdir "$L" 2>/dev/null && return; sleep .1; done
+}
+trap release EXIT
 
 E="$B/capture.exe"
 if [ $BUILD != no ]; then
@@ -56,8 +61,12 @@ if [ $BUILD != no ]; then
   fi
 fi
 [ $RUN = 1 ] || { echo "$E is ready"; exit 0; }
+[ -n "$EXE" ] && E="$(cd "$(dirname "$EXE")" && pwd)/$(basename "$EXE")"
+[ -x "$E" ] || { echo "$E is missing, build it first"; exit 1; }
+O="$(cd "$O" && pwd)"; S="$(cd "$(dirname "$S")" && pwd)/$(basename "$S")"
 cd "$B" || exit 1
-"$E" -s "$(w "$S")" -o "$(w "$O")" "${REST[@]}" 2>&1 | tee "$O/log.txt"
+echo "== $(date '+%d %b %H:%M:%S') $(git -C "$W" log -1 --format='%h %s' 2>/dev/null | cut -c1-90)$(git -C "$W" diff --quiet HEAD -- gridlock.cpp 2>/dev/null || echo ' + changes') : ${REST[*]}" | tee -a "$O/log.txt"
+"$E" -s "$(w "$S")" -o "$(w "$O")" "${REST[@]}" 2>&1 | tee -a "$O/log.txt"
 R=${PIPESTATUS[0]}
 echo "pictures and times.csv in $(w "$O")"
 exit $R

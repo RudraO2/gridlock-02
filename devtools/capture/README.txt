@@ -11,10 +11,12 @@ shots.txt. PNG files, times.csv and log.txt go to <agents>/shots/<name of the wo
   -s FILE      another list of places
   -o DIR       another folder for the pictures
   -g FILE      shader texts from this gridlock.cpp instead of the built one: a change of a shader is seen in seconds, nothing is compiled
-  -p           time, triangles and calls of every pass (passes.csv)
+  -p           time, triangles, calls and cover of every pass (passes.csv); cover: how many times the target is painted over, 1 = once
+  -f           flicker of every picture: the share of points that change when the eye moves on by 2 cm
   -z 1688x950  size of the pictures
   -n           do not build, take the tool as it is
   -b           build only
+  -x FILE      take this capture.exe, for instance one kept from an earlier state, to measure both within the same minute
   -O 3         optimise as the released game does (default 2)
   -t SEC       time limit, at most 90
 
@@ -39,8 +41,12 @@ A place is one line: a name, then numbers in this order, then words with values.
   to=x,y,z secs=8                            a flight at 60 pictures a second with the city loading as in play: middle, 95 %, 99 % and worst times
 Kinds: cab sedan compact sport muscle suv limo police van truck bus sportbike chopper scooter bmx
 
+Every place starts from the city as it was right after the start, so a picture does not depend on which others were taken before it: the same place shows the
+same cars and people in every run, and two runs of the same program differ in no point.
+
+A picture taken again replaces its rows in times.csv and passes.csv, the others stay; `when` is the start of the run. log.txt grows.
 times.csv: gpu, gpu90 (middle and 90 % of 60 pictures, ms), mhz (clock of the graphics card meanwhile: compare times only at the same clock, compare.py
 does), cpu (processor time of drawing), tick (one step of the city; there are two per picture), triangles and calls of all passes, seen (triangles of
-the main picture), people, cars, flicker, parts (processor time by part).
+the main picture), people, cars, flicker, parts (processor time by part; after "render:" the time inside Renderer::render by the picture it works for).
 The card waits for every picture here, so the processor times are those of the game's own work, not of waiting.
 Middle values wander by about 0.1 ms from run to run.

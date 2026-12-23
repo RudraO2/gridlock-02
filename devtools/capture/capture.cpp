@@ -1,8 +1,11 @@
 // Takes pictures of the city and measures what they cost: no window, no sound, no input, no saved game. README.txt beside this file says how to call it.
 // The game file is taken as it is, whichever worktree it lies in; nothing here is ever part of the game.
 #define main game_main
+#include <functional>
+#include <memory>
 #include CAPTURE_GAME
 #undef main
+#include <ctime>
 #include <map>
 
 bool capOpen(std::string &chip);
@@ -36,10 +39,10 @@ static float mid(std::vector<float> v, float share = .5f) {
 // ============================================================================
 struct Probe {
   struct Sum {
-    double ms = 0;
+    double ms = 0, px = 0;  // px: samples that passed the depth test
     long tris = 0, calls = 0;
   };
-  bool on = false, split = false;
+  bool on = false, split = false, count = false;
   GLuint fbo = 0, prog = 0;
   std::map<GLuint, std::string> stage, name;
   std::map<GLuint, bool> frag;
@@ -66,13 +69,53 @@ struct Probe {
     s.tris += tris;
     s.calls++;
   }
-  void begin(bool times) {
+  std::vector<GLuint> sq;
+  std::vector<std::pair<GLuint, GLuint>> sat;
+  size_t sused = 0;
+  template <class F>
+  void draw(long tris, F &&f) {
+    if (!on) return f();
+    draw(tris);
+    if (!count) return f();
+    if (sused == sq.size()) {
+      sq.resize(sq.size() + 256);
+      glGenQueries(256, &sq[sq.size() - 256]);
+      sat.resize(sq.size());
+    }
+    sat[sused] = {fbo, prog};
+    glBeginQuery(GL_SAMPLES_PASSED, sq[sused++]);
+    f();
+    glEndQuery(GL_SAMPLES_PASSED);
+  }
+  // The processor's time in Renderer::render by the picture it is working for.
+  enum : GLuint { NOBODY = ~0u, PREPARE = ~1u };
+  std::map<GLuint, double> cpu;
+  GLuint cpuAt = NOBODY;
+  double cpuT = 0;
+  void turn(GLuint f) {
+    if (cpuAt == NOBODY && f != PREPARE) return;
+    const double t = gwNow();
+    if (cpuAt != NOBODY) cpu[cpuAt] += t - cpuT;
+    cpuAt = f;
+    cpuT = t;
+  }
+  void begin(bool times, bool samples = false) {
     on = true;
     split = times;
-    used = 0;
+    count = samples;
+    used = sused = 0;
   }
   void end() {
     on = false;
+    if (count) {
+      glFinish();
+      for (size_t i = 0; i < sused; i++) {
+        GLuint64 n = 0;
+        glGetQueryObjectui64v(sq[i], GL_QUERY_RESULT, &n);
+        sum[sat[i]].px += (double)n;
+      }
+      count = false;
+    }
     if (!split) return;
     mark(0xffff);
     split = false;
@@ -143,25 +186,21 @@ static void hookGL() {
     real_glUseProgram(p);
   });
   TAKE(glBindFramebuffer, [](GLenum t, GLuint f) {
-    if (t != GL_READ_FRAMEBUFFER) probe.fbo = f;
+    if (t != GL_READ_FRAMEBUFFER) probe.fbo = f, probe.turn(f);
     real_glBindFramebuffer(t, f);
   });
   TAKE(glDrawElements, [](GLenum m, GLsizei n, GLenum t, const void *o) {
-    if (probe.on) probe.draw(n / 3);
-    real_glDrawElements(m, n, t, o);
+    probe.draw(n / 3, [&] { real_glDrawElements(m, n, t, o); });
   });
   TAKE(glDrawElementsInstanced, [](GLenum m, GLsizei n, GLenum t, const void *o, GLsizei k) {
-    if (probe.on) probe.draw((long)n / 3 * k);
-    real_glDrawElementsInstanced(m, n, t, o, k);
+    probe.draw((long)n / 3 * k, [&] { real_glDrawElementsInstanced(m, n, t, o, k); });
   });
   TAKE(glDrawArrays, [](GLenum m, GLint a, GLsizei n) {
-    if (probe.on) probe.draw(m == GL_TRIANGLE_STRIP ? n - 2 : n / 3);
-    real_glDrawArrays(m, a, n);
+    probe.draw(m == GL_TRIANGLE_STRIP ? n - 2 : n / 3, [&] { real_glDrawArrays(m, a, n); });
   });
 #ifdef CAPTURE_ARRAYS_INSTANCED
   TAKE(glDrawArraysInstanced, [](GLenum m, GLint a, GLsizei n, GLsizei k) {
-    if (probe.on) probe.draw((long)(m == GL_TRIANGLE_STRIP ? n - 2 : n / 3) * k);
-    real_glDrawArraysInstanced(m, a, n, k);
+    probe.draw((long)(m == GL_TRIANGLE_STRIP ? n - 2 : n / 3) * k, [&] { real_glDrawArraysInstanced(m, a, n, k); });
   });
 #endif
   TAKE(glClear, [](GLbitfield b) {
@@ -241,7 +280,7 @@ struct Shot {
   std::string name;
   enum How { FREE, FOOT, BOARD, CAR } how = FREE;
   vec3 eye, at, p, to;
-  bool above = false, aimed = false, still = false, hud = false, lite = false, flight = false;  // above: the height of eye counts from the ground
+  bool above = false, aimed = false, still = false, hud = false, lite = false, flight = false, nudgePic = false;  // above: the height of eye counts from the ground
   float yaw = 0, pitch = 0, fov = 1.05f, hour = 14, rain = 0, wet = -1, fog = 0, live = 4, run = 0, speed = 0, level = .4f, dist = 0, nudge = 0, secs = 8;
   int kind = VK_CAB, cam = 0, w = 1688, h = 950, frames = 60;
   std::string near;
@@ -311,7 +350,7 @@ static bool parse(const std::string &line, Shot &q, std::string &err) {
     else if (k == "level") q.level = num(0);
     else if (k == "near") q.near = v;
     else if (k == "dist") q.dist = num(0);
-    else if (k == "nudge") q.nudge = num(0);
+    else if (k == "nudge") q.nudge = num(0), q.nudgePic = true;
     else if (k == "frames") q.frames = std::max(1, (int)num(0));
     else if (k == "hud") q.hud = num(0) != 0;
     else if (k == "lite") q.lite = num(0) != 0;
@@ -396,6 +435,7 @@ static void lap(const char *what) {
   const double t = gwNow();
   if (!lapNow.empty()) lapNow.back().second += (float)(t - lapAt) * 1000;
   if (what) lapNow.push_back({what, 0});
+  probe.turn(what && !strcmp(what, "R.render") ? Probe::PREPARE : Probe::NOBODY);
   lapAt = gwNow();
 }
 // What Game::draw does, up to the point where lettering is painted over the picture; the script cuts it out of the game file and puts the marks for lap() in.
@@ -458,9 +498,56 @@ static void frame(const View &v, float &cpu, float &gpu, bool letters = false) {
 // ============================================================================
 //  Setting a scene
 // ============================================================================
-static FILE *table = nullptr, *passes = nullptr;
-static std::string outDir = ".";
+// A table on disk. A picture taken again takes the place of its old row; the rows of other runs stay.
+struct Table {
+  std::string path, head;
+  std::vector<std::pair<std::string, std::string>> row;  // name of the picture, line
+  bool open(const std::string &path_, const char *head_) {
+    path = path_;
+    head = head_;
+    if (FILE *f = fopen(path.c_str(), "rb")) {
+      std::string all;
+      char b[4096];
+      for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) all.append(b, n);
+      fclose(f);
+      size_t a = all.find('\n');
+      if (a != std::string::npos && all.compare(0, a, head) == 0)  // a table of an older kind starts afresh
+        for (a++; a < all.size();) {
+          const size_t e = std::min(all.size(), all.find('\n', a));
+          const std::string l = all.substr(a, e - a);
+          if (!l.empty()) row.push_back({l.substr(0, l.find(',')), l});
+          a = e + 1;
+        }
+    }
+    return save();
+  }
+  void drop(const std::string &name) {
+    row.erase(std::remove_if(row.begin(), row.end(), [&](auto &r) { return r.first == name; }), row.end());
+  }
+  void put(const std::string &name, const std::string &line) {
+    for (auto &r : row)
+      if (r.first == name) {
+        r.second = line;
+        save();
+        return;
+      }
+    row.push_back({name, line});
+    save();
+  }
+  bool save() const {
+    FILE *f = fopen(path.c_str(), "wb");
+    if (!f) return false;
+    fprintf(f, "%s\n", head.c_str());
+    for (auto &r : row) fprintf(f, "%s\n", r.second.c_str());
+    fclose(f);
+    return true;
+  }
+};
+static Table table, passes;
+static std::string outDir = ".", when;  // when: the hour of this run, so that one can see which rows belong together
 static bool wantSplit = false;
+static float firstMs = 0;  // the first picture after arriving: what was loaded goes to the card now
+static double spent[5];  // seconds of the tool's own time: loading, living, warming up, measuring, saving
 
 static void guard() {
   if (const char *n = capBlocked()) {
@@ -468,8 +555,34 @@ static void guard() {
     leave(3);
   }
 }
-// Everybody and everything of the scene before goes, and chance starts from the same number, so that a picture does not depend on which others were taken.
+// The city as it was right after the start. Every place begins from there, with chance at the same numbers, so that a picture does not depend on which others
+// were taken before it.
+struct Kept {
+  std::vector<std::function<void()>> back;
+  template <class T>
+  void keep(T &t) {
+    auto o = std::make_shared<T>(t);
+    back.push_back([o, &t] { t = *o; });
+  }
+};
+static Kept kept;
+static void keepAll() {
+  kept.keep(gDents);
+  kept.keep(cars);
+  kept.keep(hero);
+  kept.keep(debris);
+  kept.keep(crash);
+  kept.keep(gWardrobe);
+  kept.keep(life);
+  kept.keep(traffic);
+  kept.keep(police);
+  kept.keep(sk8);
+  kept.keep(player);
+  kept.keep(lots);
+  kept.keep(W.props);
+}
 static void clean(const Shot &q) {
+  for (auto &f : kept.back) f();
   hero.dead = hero.busted = false;
   hero.hp = 1;
   hero.heat = 0;
@@ -495,6 +608,9 @@ static void clean(const Shot &q) {
   fx.marked = 0;
   fx.spout.clear();
   fx.r = Rng(4);
+  beacons.list.clear();  // columns of light and people waiting with a job: not part of the city
+  for (auto &a : missions.act) a.on = false;
+  for (auto &a : missions.host) a.on = false;
   uint32_t k = 2166136261u;
   for (char c : q.name) k = (k ^ (uint8_t)c) * 16777619u;
   gTime = 600.f + 120 * (k % 64);  // signals, water and signs as they are at that moment, whatever else is on the list
@@ -569,7 +685,8 @@ static bool portrait(const Shot &q, const Snap &s, View &v) {
   auto tryOne = [&](vec3 p, float yaw, vec3 mark, vec3 off, float bias) {
     const vec3 f = yawDir(yaw), rt = yawDir(yaw + PI / 2), e = p + f * off.x + rt * off.z + vec3{0, off.y, 0};
     float k = len(p - s.pos) + bias;
-    if (k > best || !W.clear(e, p + mark) || W.ground(e.x, e.z, e.y).y > p.y + .5f) return;
+    const float far_ = len(p + mark - e);
+    if (k > best || W.ray(e, (p + mark - e) / far_, far_, true) < far_ - .1f || W.ground(e.x, e.z, e.y).y > p.y + .5f) return;  // posts and signs count too
     for (auto &n : s.npc)
       if (n.id >= 0 && len(n.p - p) > .3f) {
         const vec3 a = n.p + vec3{0, 1.2f, 0} - e, d = norm(p + mark - e);
@@ -614,7 +731,10 @@ static void savePasses(const std::string &name, int frames) {
   };
   std::map<std::pair<std::string, std::string>, Probe::Sum> by;
   for (auto &k : probe.sum) {
-    auto &t = by[{probe.pass(k.first.first, canvas.fb), probe.what(k.first.second)}];
+    const std::string pass = probe.pass(k.first.first, canvas.fb);
+    auto &t = by[{pass, probe.what(k.first.second)}];
+    const double area = pass == "main" ? 4.0 * canvas.w * canvas.h : pass == "mirror" ? (double)R.refl.w * R.refl.h : pass.compare(0, 6, "shadow") ? 0 : (double)Renderer::SM * Renderer::SM;
+    if (area > 0) t.px += k.second.px / area;
     t.ms += k.second.ms / frames;
     t.tris += k.second.tris / frames;
     t.calls += k.second.calls / frames;
@@ -622,13 +742,14 @@ static void savePasses(const std::string &name, int frames) {
   std::vector<Row> row;
   for (auto &k : by) row.push_back({k.first.first, k.first.second, k.second});
   std::sort(row.begin(), row.end(), [](const Row &a, const Row &b) { return a.s.ms > b.s.ms; });
-  printf("    %-16s %-14s %8s %9s %6s\n", "pass", "what", "ms", "triangles", "calls");
+  printf("    %-16s %-14s %8s %9s %6s %6s\n", "pass", "what", "ms", "triangles", "calls", "cover");
   int shown = 0;
+  passes.drop(name);
   for (auto &r : row) {
-    if (r.s.ms > .03 && shown++ < 26) printf("    %-16s %-14s %8.3f %9ld %6ld\n", r.pass.c_str(), r.what.c_str(), r.s.ms, r.s.tris, r.s.calls);
-    fprintf(passes, "%s,%s,%s,%.4f,%ld,%ld\n", name.c_str(), r.pass.c_str(), r.what.c_str(), r.s.ms, r.s.tris, r.s.calls);
+    if (r.s.ms > .03 && shown++ < 26) printf("    %-16s %-14s %8.3f %9ld %6ld %6.2f\n", r.pass.c_str(), r.what.c_str(), r.s.ms, r.s.tris, r.s.calls, r.s.px);
+    passes.row.push_back({name, fmt("%s,%s,%s,%.4f,%ld,%ld,%.3f", name.c_str(), r.pass.c_str(), r.what.c_str(), r.s.ms, r.s.tris, r.s.calls, r.s.px)});
   }
-  fflush(passes);
+  passes.save();
 }
 
 // One finished scene: warms up, measures, counts and saves.
@@ -638,13 +759,22 @@ static void picture(const Shot &q, const std::string &name, const View &v, float
   for (auto &c : R.cs) c = Renderer::Casc();
   R.roofAt = {1e9f, 0, 0};
   float c = 0, g = 0;
+  double t0 = gwNow();
+  auto part_ = [&](int k) {
+    const double t = gwNow();
+    spent[k] += t - t0;
+    t0 = t;
+  };
   for (int i = 0; i < 12; i++) {
+    if (i == 1 && firstMs < 0) firstMs = (float)msSince(t0);
     if (i < 6) R.lastEye = {1e9f, 0, 0};  // the exposure of signs and windows comes from the picture before: a few rounds until it rests
     frame(v, c, g);
   }
+  part_(2);
   std::vector<float> cpu, gpu;
   std::map<std::string, std::vector<float>> part;
   lapOn = true;
+  probe.cpu.clear();
   long mhz = 0, looks = 0;
   for (int i = 0; i < q.frames; i++) {
     if (i % 10 == 5) mhz += capClock(), looks++;
@@ -662,12 +792,25 @@ static void picture(const Shot &q, const std::string &name, const View &v, float
     frame(v, c, g);
     probe.end();
   }
+  if (wantSplit) {  // once more, counting the points that are painted; this makes no sense together with times
+    const auto keep = probe.sum;
+    probe.begin(false, true);
+    frame(v, c, g);
+    probe.end();
+    for (auto &k : probe.sum) {
+      const double px = k.second.px;
+      const auto o = keep.find(k.first);
+      k.second = o == keep.end() ? Probe::Sum() : o->second;
+      k.second.px = px;
+    }
+  }
   long tris = 0, calls = 0, main_ = 0;
   for (auto &k : probe.sum) {
     tris += k.second.tris / rounds;
     calls += k.second.calls / rounds;
     if (k.first.first == R.msFb) main_ += k.second.tris / rounds;
   }
+  part_(3);
   const auto px = canvas.read();
   const std::string path = outDir + "/" + name + ".png";
   if (!capSave(path.c_str(), px.data(), q.w, q.h)) fprintf(stderr, "capture: could not write %s\n", path.c_str());
@@ -677,6 +820,14 @@ static void picture(const Shot &q, const std::string &name, const View &v, float
   std::sort(o.rbegin(), o.rend());
   for (auto &p : o)
     if (p.first >= .02f) parts += fmt("%s%s %.2f", parts.empty() ? "" : ", ", p.second.c_str(), p.first);
+  std::map<std::string, double> in;
+  for (auto &k : probe.cpu) in[k.first == Probe::PREPARE ? "prepare" : probe.pass(k.first, canvas.fb)] += k.second * 1000 / q.frames;
+  std::vector<std::pair<double, std::string>> io;
+  for (auto &k : in) io.push_back({k.second, k.first});
+  std::sort(io.rbegin(), io.rend());
+  std::string inside;
+  for (auto &k : io)
+    if (k.first >= .02) inside += fmt("%s%s %.2f", inside.empty() ? "" : ", ", k.second.c_str(), k.first);
   float jump = 0;
   if (q.nudge > 0) {  // the same moment from a hand's breadth further on: what flickers here flickers when walking
     View u = v;
@@ -691,7 +842,7 @@ static void picture(const Shot &q, const std::string &name, const View &v, float
       bad += e > 20;
     }
     jump = 100.f * bad / (px.size() / 3);
-    capSave((outDir + "/" + name + "_2.png").c_str(), b.data(), q.w, q.h);
+    if (q.nudgePic) capSave((outDir + "/" + name + "_2.png").c_str(), b.data(), q.w, q.h);
   }
   if (q.hud) {
     frame(v, c, g, true);
@@ -703,12 +854,12 @@ static void picture(const Shot &q, const std::string &name, const View &v, float
   printf("%-22s GPU %5.2f (90%% %5.2f, %d MHz)  CPU %4.2f (90%% %4.2f) + tick %.2f  tri %.2fM, seen %.2fM  calls %ld  people %d cars %d", name.c_str(), G, G9, clock, C, C9, tickMs,
          tris * 1e-6, main_ * 1e-6, calls, peopleIn(game.shown), carsIn(game.shown));
   if (q.nudge > 0) printf("  flicker %.2f%%", jump);
-  printf("\n    [%s]\n", parts.c_str());
-  fprintf(table, "%s,%dx%d,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%ld,%ld,%ld,%d,%d,%.3f,\"%s\"\n", name.c_str(), q.w, q.h, G, G9, clock, C, C9, tickMs, tris, main_, calls, peopleIn(game.shown),
-          carsIn(game.shown), jump, parts.c_str());
-  fflush(table);
+  printf("\n    [%s]\n    [render: %s]\n", parts.c_str(), inside.c_str());
+  table.put(name, fmt("%s,%dx%d,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%ld,%ld,%ld,%d,%d,%.3f,%s,\"%s\"", name.c_str(), q.w, q.h, G, G9, clock, C, C9, tickMs, tris, main_, calls,
+                      peopleIn(game.shown), carsIn(game.shown), jump, when.c_str(), (parts + "; render: " + inside).c_str()));
   fflush(stdout);
   if (wantSplit) savePasses(name, rounds);
+  part_(4);
   if (const GLenum e = xGetError()) fprintf(stderr, "capture: OpenGL error 0x%x in %s\n", e, name.c_str());
 }
 
@@ -781,22 +932,27 @@ static void flight(Shot &q, vec3 eye) {
     const F &x = f[o[i]];
     printf("    at %5.2f s: CPU %6.2f = loading %.2f + world %.2f + drawing %.2f, GPU %.2f, tiles changed %d\n", x.at, x.all, x.stream, x.tick, x.draw, x.gpu, x.tiles);
   }
-  fprintf(table, "%s,%dx%d,%.3f,%.3f,%d,%.3f,%.3f,%.3f,0,0,0,0,0,0,\"flight: CPU 99%% %.2f worst %.2f, GPU 99%% %.2f worst %.2f, loading worst %.2f\"\n", q.name.c_str(), q.w, q.h, mid(gp),
-          mid(gp, .95f), capClock(), mid(a), mid(a, .95f), mid(col(&F::tick)), mid(a, .99f), mid(a, 1), mid(gp, .99f), mid(gp, 1), mid(st, 1));
-  fflush(table);
+  table.put(q.name, fmt("%s,%dx%d,%.3f,%.3f,%d,%.3f,%.3f,%.3f,0,0,0,0,0,0,%s,\"flight: CPU 99%% %.2f worst %.2f, GPU 99%% %.2f worst %.2f, loading worst %.2f\"", q.name.c_str(), q.w,
+                        q.h, mid(gp), mid(gp, .95f), capClock(), mid(a), mid(a, .95f), mid(col(&F::tick)), when.c_str(), mid(a, .99f), mid(a, 1), mid(gp, .99f), mid(gp, 1), mid(st, 1)));
   const auto px = canvas.read();
   capSave((outDir + "/" + q.name + ".png").c_str(), px.data(), q.w, q.h);
 }
 
 static void take(Shot &q) {
   guard();
+  firstMs = -1;
+  for (double &t : spent) t = 0;
+  double t0 = gwNow();
   clean(q);
   const bool free_ = q.how == Shot::FREE;
   vec3 eye = q.eye;
   const vec3 there = free_ ? focusOf(freeView(q, eye)) : q.p;
-  double t0 = gwNow();
+  spent[0] = gwNow() - t0;
+  t0 = gwNow();
   W.stream({there.x, terrainY(there.x, there.z), there.z}, {0, 0, 0}, true);
   const float load = (float)msSince(t0);
+  spent[0] += load / 1000;
+  t0 = gwNow();
   if (free_ && q.above) eye.y = q.eye.y + groundAt(eye.x, eye.z, terrainY(eye.x, eye.z) + 3);
   View v = freeView(q, eye);
   for (Put &o : q.put)
@@ -859,6 +1015,7 @@ static void take(Shot &q) {
     if (q.how == Shot::BOARD) sk8.vel = yawDir(q.yaw) * q.speed;
     for (int i = 0; i < (int)(q.run / DT); i++) step(true);
   }
+  spent[1] = gwNow() - t0;
   if (q.flight) {
     flight(q, eye);
     return;
@@ -883,7 +1040,9 @@ static void take(Shot &q) {
     v.fade = 1;
     picture(q, q.times.size() > 1 ? q.name + fmt("_%.1fs", q.times[k]) : q.name, v, ticks > 60 ? tickMs / (ticks - 60) : 0);
   }
-  printf("    arriving: %.0f ms of loading, %.0f ms for the first step of the city\n", load, worst);
+  printf("    arriving: %.0f ms of loading, %.0f ms for the first step of the city, %.0f ms for the first picture.  The tool: %.1f s loading, %.1f living, %.1f warming up, %.1f measuring, %.1f saving\n", load, worst,
+         firstMs, spent[0], spent[1], spent[2], spent[3], spent[4]);
+  fflush(stdout);
 }
 
 static int run(int n, char **arg) {
@@ -891,11 +1050,13 @@ static int run(int n, char **arg) {
   std::string only;
   std::vector<std::string> extra;
   double limit = 90;
+  bool flicker = false;
   int W0 = 0, H0 = 0;
   for (int i = 1; i < n; i++) {
     const std::string a = arg[i];
     const char *v = i + 1 < n ? arg[i + 1] : "";
     if (a == "-p") wantSplit = true;
+    else if (a == "-f") flicker = true;
     else if (a == "-s") shots = v, i++;
     else if (a == "-o") outDir = v, i++;
     else if (a == "-g") glsl = v, i++;
@@ -912,6 +1073,7 @@ static int run(int n, char **arg) {
     fprintf(stderr, "capture: %s is running, nothing done\n", g);
     return 3;
   }
+  const double born = gwNow();
   capLimits(std::min(limit, 90.0), 1500);
   std::vector<std::string> line;
   if (shots) {
@@ -945,6 +1107,7 @@ static int run(int n, char **arg) {
       return 2;
     }
     if (W0 > 0 && H0 > 0) q.w = W0, q.h = H0;
+    if (flicker && !q.nudge) q.nudge = .02f;
     bool yes = wanted.empty() ? i >= listed || extra.empty() : i >= listed;
     for (auto &w : wanted) yes |= w.back() == '*' ? !q.name.compare(0, w.size() - 1, w, 0, w.size() - 1) : q.name == w;
     if (yes) todo.push_back(q);
@@ -954,7 +1117,8 @@ static int run(int n, char **arg) {
     fprintf(stderr, "capture: no OpenGL 4.1 without a window\n");
     return 2;
   }
-  printf("%s\n", chip.c_str());
+  capClock();
+  printf("%s, ready after %.1f s\n", chip.c_str(), gwNow() - born);
   hookGL();
   shaderTexts(glsl);
   snd.begun = true;  // no sound is made at all
@@ -963,15 +1127,17 @@ static int run(int n, char **arg) {
   glFinish();
   printf("city ready in %.1f s, %.0f MB\n", gwNow() - t0, capMemory());
   fflush(stdout);
-  table = fopen((outDir + "/times.csv").c_str(), "wb");
-  if (!table) {
+  {
+    const time_t t = time(nullptr);
+    char b[32];
+    strftime(b, sizeof b, "%H:%M:%S", localtime(&t));
+    when = b;
+  }
+  keepAll();
+  if (!table.open(outDir + "/times.csv", "name,size,gpu,gpu90,mhz,cpu,cpu90,tick,triangles,seen,calls,people,cars,flicker,when,parts") ||
+      (wantSplit && !passes.open(outDir + "/passes.csv", "name,pass,what,ms,triangles,calls,cover"))) {
     fprintf(stderr, "capture: cannot write to %s\n", outDir.c_str());
     leave(2);
-  }
-  fprintf(table, "name,size,gpu,gpu90,mhz,cpu,cpu90,tick,triangles,seen,calls,people,cars,flicker,parts\n");
-  if (wantSplit) {
-    passes = fopen((outDir + "/passes.csv").c_str(), "wb");
-    fprintf(passes, "name,pass,what,ms,triangles,calls\n");
   }
   for (Shot &q : todo) take(q);
   printf("done in %.1f s, %.0f MB\n", gwNow() - t0, capMemory());
