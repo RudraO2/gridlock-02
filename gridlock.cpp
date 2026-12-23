@@ -725,16 +725,18 @@ vec3 envOpen(vec3 d,float rough){
   vec3 b=mix(uPal[16].rgb,hazeCol(d),.55)+vec3(.55,.36,.20)*(uGain*uHomes*.06); return mix(skyEnv(d,rough),b,(1.-smoothstep(top-e,top+e,d.y))*mix(1.,.35,smoothstep(.1,.5,rough)));
 }
 // What a shiny surface at p sees: the sky over the house fronts of its street. The fronts stand in the world, so they slide past when the eye or a car moves.
-// Windows, floors and shops fade once the reflection is too blurred to show them.
+// They are about as tall as the place they are seen from: low from a car, a tower opposite a tower. Windows, floors and shops fade once the reflection is too
+// blurred to show them. Only what the ray can meet is worked out.
+vec3 h31(float p){ vec3 q=fract(vec3(p)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.xxy+q.yzz)*q.zyx); }
 vec3 envAt(vec3 d,float rough,vec3 p){
   vec2 T=14./max(abs(d.xz),vec2(1e-4)); bool zw=T.y<T.x; float t=zw?T.y:T.x,sd=zw?sign(d.z):sign(d.x); vec3 h=p+d*t;      // where the ray meets a front, and on which side of the street
-  float s=zw?h.x:h.z,e=max(t*mix(.004,.25,rough),.03),id=floor(s/9.)+sd*(zw?31.:57.),r=h11(id+.5),top=13.+17.*h11(id+7.3),fine=1.-smoothstep(.25,1.1,e);
-  vec2 g=vec2(s/3.3,h.y/3.4),f=abs(fract(g)-.5); float win=smoothstep(.36+e*.2,.30-e*.2,max(f.x,f.y))*fine,lit=step(1.-uHomes*.45,h21(floor(g)+id));
-  float nl=-sd*(zw?uSun.z:uSun.x),sunny=max(nl,0.)*smoothstep(-4.,4.,h.y-20.+28.*uSun.y/max(nl,.05));      // low sun reaches the upper floors only
-  vec3 b=mix(vec3(.20,.13,.10),vec3(.36,.32,.27),r*r)*(uPal[8].rgb*.42+uPal[9].rgb*.30+uSunCol*(sunny*.85)); b=mix(b,vec3(.07,.09,.13)*uPal[16].w,win*.7)+vec3(.55,.36,.20)*(uGain*mix(uHomes*.10,win*lit*.5,fine));
-  float k=floor(s/6.)+sd*(zw?13.:29.); b+=mix(vec3(1.,.66,.36),.5+.5*cos(6.283*(h11(k+.7)+vec3(0.,.33,.67))),.35)*(uGain*uNight*.42*(.3+h11(k+3.1))*smoothstep(.3-e,.5+e,h.y)*(1.-smoothstep(3.1-e*.7,3.6+e,h.y)));      // the band of lit shops
-  vec3 c=mix(skyEnv(d,rough),b,1.-smoothstep(top-e,top+e,h.y));
-  return mix(c,uPal[16].rgb*.85+uPal[17].rgb*(.16*uNight),1.-smoothstep(-e,e,h.y));
+  float s=zw?h.x:h.z,e=max(t*mix(.004,.25,rough),.03),id=floor(s/9.)+sd*(zw?31.:57.); vec3 r=h31(id+.5); float top=13.+17.*r.y+min(p.y*1.1,8.+70.*r.z),sky=smoothstep(top-e,top+e,h.y),low=1.-smoothstep(-e,e,h.y); vec3 c=vec3(0.);
+  if(sky<1.&&low<1.){ float fine=1.-smoothstep(.25,1.1,e),win=0.,lit=0.; if(fine>0.){ vec2 g=vec2(s/3.3,h.y/3.4),f=abs(fract(g)-.5); win=smoothstep(.36+e*.2,.30-e*.2,max(f.x,f.y))*fine; lit=step(1.-uHomes*.6,h21(floor(g)+id)); }
+    float nl=-sd*(zw?uSun.z:uSun.x),sunny=max(nl,0.)*smoothstep(-4.,4.,h.y-20.+28.*uSun.y/max(nl,.05));      // low sun reaches the upper floors only
+    c=mix(vec3(.20,.13,.10),vec3(.36,.32,.27),r.x*r.x)*(uPal[8].rgb*.42+uPal[9].rgb*.30+uSunCol*(sunny*.85)); c=mix(c,vec3(.07,.09,.13)*uPal[16].w,win*.7)+vec3(.55,.36,.20)*(uGain*mix(uHomes*.10,win*lit*.7,fine));
+    if(uNight>.01&&h.y<3.6+e){ vec3 k=h31(floor(s/6.)+sd*(zw?13.:29.)); c+=mix(vec3(1.,.66,.36),k,.35)*(uGain*uNight*.42*(.3+k.x)*smoothstep(.3-e,.5+e,h.y)*(1.-smoothstep(3.1-e*.7,3.6+e,h.y))); } }      // the band of lit shops
+  if(sky>0.) c=mix(c,skyEnv(d,rough),sky);
+  return low>0.?mix(c,uPal[16].rgb*.85+uPal[17].rgb*(.16*uNight),low):c;
 }
 // Aerial perspective: a light, height-dependent haze. A kilometre of street stays readable; rain and fog thicken it.
 float hazeAmt(vec3 p){ vec3 v=p-uCam; float d=length(v),k=v.y/uFog.y,h=exp(-max(uCam.y,0.)/uFog.y)*(abs(k)>.001?(1.-exp(-k))/k:1.); return 1.-exp(-d*uFog.x*h-uFog.z*(1.-exp(-d/170.))*min(h,1.)); }
