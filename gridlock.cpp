@@ -36109,7 +36109,7 @@ struct Fx {
     ask(A_BOOM, p, {0, 0, 0}, power);
     mark(p, {0, 0, 0}, 0, .9f, SF_ASPHALT, 2.4f * power);
   }
-  void flash(vec3 p, vec3 d, float k = 1) { ask(A_FLASH, p, d, k); }  // gun muzzle; k: how big a gun
+  void flash(vec3 p, vec3 d, float k = 1, vec3 along = {0, 0, 0}) { ask(A_FLASH, p, d, k, 0, 0, 0, along); }  // gun muzzle; k: how big a gun, along: the speed it is carried with
   void tracer(vec3 p, vec3 d, float L) { ask(A_TRACER, p, d, L); }  // a bullet on its way
   // Burning ground. It carries its time like the marks, so a replay shows it too.
   struct Hearth {
@@ -36221,10 +36221,10 @@ struct Fx {
       }
       case A_FLASH:
         k = std::max(k, .6f);
-        add(p + v * (.07f * k), v * 2.5f, .055f, .10f * k, .17f * k, {1, .78f, .4f}, 1, FLAME, 0);
-        add(p + v * (.2f * k), v * (5.f * k), .045f, .05f * k, .10f * k, {1, .7f, .3f}, 1, FLAME, 0);
+        add(p + v * (.07f * k), q.c + v * 2.5f, .055f, .10f * k, .17f * k, {1, .78f, .4f}, 1, FLAME, 0);
+        add(p + v * (.2f * k), q.c + v * (5.f * k), .045f, .05f * k, .10f * k, {1, .7f, .3f}, 1, FLAME, 0);
         for (int i = 0; i < (int)(1.4f * k); i++)
-          add(p + v * .1f, v * (1.4f * k) + r.dir() * (.3f * (k - 1)) + vec3{0, .3f, 0}, .7f * k, .04f, .30f * k, {.75f, .74f, .72f}, .16f, VAPOUR, -.3f, 2);
+          add(p + v * .1f, q.c * .6f + v * (1.4f * k) + r.dir() * (.3f * (k - 1)) + vec3{0, .3f, 0}, .7f * k, .04f, .30f * k, {.75f, .74f, .72f}, .16f, VAPOUR, -.3f, 2);
         shine(p + v * .2f, vec3{2.4f, 1.5f, .6f} * k, 5 * sqrtf(k), .06f);
         break;
       case A_TRACER:
@@ -58172,13 +58172,17 @@ struct Player {
   float cone() const {  // how far the next shot may stray, radians
     const WeaponSpec &s = ARMS[hero.weapon];
     if (hero.weapon == WP_SNIPER) return scope > .8f ? s.spread : .05f;
+    if (hero.mode != PM_FOOT) return (s.spread + bloom) * (len(hero.v) > 18 ? 2.4f : 1.7f);  // everything shakes
     return (s.spread * (restT > .5f ? .6f : 1) + bloom) * (act == A_AIR ? 2.2f : 1 + .8f * sat(len(hv) / 2.6f)) * (sneaking ? .7f : 1);
   }
-  vec3 muzzle() const { return sk.j[J_HAR] + aimDir * ARMS[hero.weapon].tip + vec3{0, .08f, 0}; }
+  vec3 muzzle() const { return (hero.mode == PM_FOOT ? sk.j[J_HAR] : armAt()) + aimDir * ARMS[hero.weapon].tip + vec3{0, .08f, 0}; }
   vec3 pitchOf() const {  // the speed a thing leaves his hand with: where he looks, and a little above
-    return norm(camDir + vec3{0, .17f, 0}) * (hero.weapon == WP_MOLOTOV ? 15.5f : 18.f) + hv * .5f;
+    return norm((hero.mode == PM_BOARD ? aimDir : camDir) + vec3{0, .17f, 0}) * (hero.weapon == WP_MOLOTOV ? 15.5f : 18.f) + (hero.mode == PM_FOOT ? hv * .5f : hero.v);
   }
-  vec3 handUp() const { return hero.p + vec3{0, 1.78f, 0} + cross(yawDir(hero.yaw), vec3{0, 1, 0}) * .22f; }
+  vec3 handUp() const {
+    if (hero.mode == PM_CAR) return armAt() + aimDir * .4f + vec3{0, .15f, 0};
+    return hero.p + vec3{0, 1.78f, 0} + cross(yawDir(hero.yaw), vec3{0, 1, 0}) * .22f;
+  }
   // What the view turns by in this picture: up with a shot at once, and most of it back by itself.
   vec2 recoil(float dt) {
     const vec2 a = rise * (1 - expf(-38 * dt));
@@ -58187,6 +58191,136 @@ struct Player {
     const vec2 b = owed * (restT > .11f ? 1 - expf(-7.5f * dt) : 0);
     owed = owed - b;
     return a - b;
+  }
+  void clocks(float dt) {
+    const WeaponSpec &s = ARMS[hero.weapon];
+    fireT -= dt;
+    drawT += dt;
+    restT += dt;
+    cockT += dt;
+    hitT += dt;
+    holdT = std::max(0.f, holdT - dt);
+    flashT = std::max(0.f, flashT - dt);
+    kick = damp(kick, 0, 14, dt);
+    bloom = std::max(0.f, bloom - (s.most * 2.4f + bloom * 3) * dt);
+  }
+
+  // ---- from the driver's seat, the saddle or the board: one arm for it, the other one steers ----
+  float armW = 0;        // how far the arm is out
+  bool leftArm = false;  // which one
+  static bool oneHanded(int w) { return ARMS[w].kind == WK_THROW || (ARMS[w].kind == WK_GUN && (!ARMS[w].two || w == WP_SMG)); }
+  bool fits(int w) const { return oneHanded(w) && owns(w) && hero.ammo[w] > 0; }
+  vec3 armAt() const {  // where that hand goes
+    const vec3 up{0, 1, 0};
+    if (hero.mode == PM_CAR) {
+      const Vehicle &c = cars.v[hero.veh];
+      const VehSpec &s = c.s();
+      const float own = s.seat.z < 0 ? -1.f : 1.f;
+      return leftArm == (own < 0) ? c.at({s.seat.x + .30f, std::min(s.seat.y + .62f, s.cy + s.half.y * .55f), own * (s.half.z + .17f)}) : c.at({s.seat.x + .36f, std::min(s.seat.y + .50f, s.cy + s.half.y * .5f), s.seat.z - own * .52f});
+    }
+    const vec3 sh = sk.j[leftArm ? J_SHL : J_SHR];
+    return sh + aimDir * .50f + up * .02f;
+  }
+  void mounted(const Input &in, float dt) {
+    static const Key slot[] = {K_1, K_2, K_3, K_4, K_5};
+    clocks(dt);
+    const bool skating = hero.mode == PM_BOARD, able = !hero.dead && !hero.busted && wire <= 0 && !(skating && sk8.st == SK_BAIL);
+    auto next_ = [&](int d, int only) {  // the next one that fits one hand
+      int at = 0;
+      while (at < WP_N - 1 && order()[at] != hero.weapon) at++;
+      for (int k = 1; k <= WP_N; k++)
+        if (const int w = order()[((at + d * k) % WP_N + WP_N) % WP_N]; fits(w) && (!only || ARMS[w].slot == only)) {
+          choose(w);
+          return true;
+        }
+      return false;
+    };
+    if (!skating)
+      for (int k = 2; k < 5; k++)
+        if (in.hit[slot[k]]) next_(1, k + 1);
+    if (in.wheel && !wheelOn) next_(in.wheel > 0 ? -1 : 1, 0);
+    const bool down = in.down[K_FIRE] && !wheelOn, pull = in.hit[K_FIRE] && !wheelOn, want = able && (in.down[K_AIM] || down) && !wheelOn;
+    if (want && !fits(hero.weapon) && (pull || in.hit[K_AIM]) && !(fits(WP_SMG) && (choose(WP_SMG), true)) && !next_(1, 0)) return idle(dt);
+    if (!fits(hero.weapon) || !able) return idle(dt);
+    const int w = hero.weapon;
+    const WeaponSpec &s = ARMS[w];
+    const vec3 eye = hero.p + vec3{0, skating ? 1.35f : 1.1f, 0};
+    pullT = pull ? .20f : pullT - dt;
+    aiming = want || charge >= 0;
+    over = -1;
+    if (aiming || holdT > 0) {
+      vec3 at;
+      if (skating) {  // there the camera looks where he rides, so the gun finds somebody by itself
+        int n = -1, c = -1;
+        const vec3 f = norm(flat(hero.look));
+        at = eye + f * 40;
+        if (pick(eye, f, 45, .55f, n, c)) at = n >= 0 ? chestOf(n) : cars.v[c].at({0, cars.v[c].s().cy, 0}), over = n;
+      } else {
+        const vec3 o = camEye + camDir * std::max(.2f, dot(eye - camEye, camDir) + .4f);
+        const Struck h = trace(o, camDir, 130, 0, -1, hero.veh);
+        at = o + camDir * h.t;
+        over = h.fig >= 0 ? NPC_ALL : h.npc;
+      }
+      aimAt = at;
+      aimDir = norm(damp(aimDir, norm(at - eye), aimW < .1f ? 60 : 24, dt));
+      const vec3 f = hero.mode == PM_CAR ? cars.v[hero.veh].right() : cross(yawDir(hero.yaw), vec3{0, 1, 0});
+      const float side = dot(aimDir, f);
+      leftArm = leftArm ? side < .42f : side < .12f;  // the arm out of his own window for most of it, the other side only when it has to be
+    }
+    aimW = damp(aimW, aiming ? 1 : 0, aiming ? 18 : 9, dt);
+    armW = damp(armW, (aiming || holdT > 0) && loadT < 0 ? 1 : 0, 13, dt);
+    hero.aim = 0;
+    gap = damp(gap, cone(), 26, dt);
+    loading(dt);
+    if (s.kind == WK_THROW) {
+      if (charge >= 0) charge += dt;
+      if (charge < 0 && down && fireT <= 0 && drawT > .18f) charge = 0, snd.play(w == WP_GRENADE ? SX_PIN : SX_CLICK, .5f);
+      if (charge > .12f && !down) {
+        charge = -1;
+        arsenal.toss(w, handUp(), pitchOf(), 0);
+        hero.ammo[w]--;
+        fireT = s.every;
+        holdT = .4f;
+        restT = 0;
+        snd.play(SX_SWING, .5f, 0, .9f);
+      }
+      return;
+    }
+    if (loadT < 0 && hero.clip[w] <= 0 && restT > .16f && drawT > .25f) load();
+    if (in.hit[K_RESET] && canLoad() && hero.mode != PM_BOARD) load();
+    if (aiming && (s.automatic ? down : pullT > 0) && fireT <= 0 && drawT > .18f && armW > .5f) {
+      if (loadT >= 0 && hero.clip[w] > 0 && loadT > s.reload * .6f) loadT = -1;
+      if (loadT < 0 && hero.clip[w] > 0) {
+        shoot();
+        if (hero.mode == PM_CAR) {  // the pane on that side is in the way only once
+          Vehicle &c = cars.v[hero.veh];
+          const int g = leftArm ? VP_GLASS_L : VP_GLASS_RT;
+          if (c.s().cls == VC_CAR && !(c.broken >> g & 1)) {
+            c.broken |= 1u << g;
+            fx.shards(c.at({c.s().seat.x + .2f, c.s().cy + c.s().half.y * .4f, (leftArm ? -1 : 1) * c.s().half.z}), c.v + c.right() * (leftArm ? -2.f : 2.f), 18);
+            snd.play(SX_GLASS, .4f, 0, 1.2f);
+          }
+        }
+      }
+    }
+  }
+  void idle(float dt) {  // both hands back where they belong
+    aiming = false;
+    charge = -1;
+    over = -1;
+    aimW = damp(aimW, 0, 9, dt);
+    armW = damp(armW, 0, 13, dt);
+    hero.aim = 0;
+  }
+  // One arm of a finished pose reaches for something else.
+  static void stretch(Skel &k, int q, vec3 hand, float w) {
+    const int S = q ? J_SHR : J_SHL, P = q ? J_PMR : J_PML;
+    const vec3 rt = norm(k.j[J_SHR] - k.j[J_SHL]), sp = norm(k.j[J_CHEST] - k.j[J_PELVIS]), pm = k.j[P] - k.j[S + 2];
+    const float u = len(k.j[S + 1] - k.j[S]), f = len(k.j[S + 2] - k.j[S + 1]);
+    vec3 h = lerp(k.j[S + 2], hand, w);
+    k.j[S + 1] = ik2(k.j[S], h, u, f, sp * -.8f + rt * (q ? .5f : -.5f));
+    k.j[S + 2] = h;
+    k.j[P] = h + norm(lerp(norm(pm), restPalm(norm(h - k.j[S + 1]), cross(sp, rt), sp, q), w)) * std::max(len(pm), .112f * w);
   }
   void arms(const Input &in, float dt) {
     static const Key slot[] = {K_1, K_2, K_3, K_4, K_5};
@@ -58199,15 +58333,7 @@ struct Player {
     if (steady) hero.stamina = std::max(0.f, hero.stamina - dt * .32f);
     const int w = hero.weapon;
     const WeaponSpec &s = ARMS[w];
-    fireT -= dt;
-    drawT += dt;
-    restT += dt;
-    cockT += dt;
-    hitT += dt;
-    holdT = std::max(0.f, holdT - dt);
-    flashT = std::max(0.f, flashT - dt);
-    kick = damp(kick, 0, 14, dt);
-    bloom = std::max(0.f, bloom - (s.most * 2.4f + bloom * 3) * dt);
+    clocks(dt);
     const bool free = act == A_MOVE || act == A_AIR, down = (in.down[K_KICK] || in.down[K_FIRE]) && !wheelOn, pull = (in.hit[K_KICK] || in.hit[K_FIRE]) && !wheelOn;
     pullT = pull ? .20f : pullT - dt;
     vec3 eye = hero.p + vec3{0, 1.45f, 0};
@@ -58315,7 +58441,7 @@ struct Player {
   }
   int wheelPick[WHEEL_N] = {WP_FISTS, WP_PISTOL, WP_SMG, WP_RIFLE, WP_GRENADE, WP_SNIPER, WP_SHOTGUN, WP_BAT};
   void wheel(Input &in, float dt) {  // once a picture, not once a tick: the world hardly ticks meanwhile
-    wheelT = in.down[K_T] && hero.mode == PM_FOOT && !hero.dead && !hero.busted ? wheelT + dt : 0;
+    wheelT = in.down[K_T] && (hero.mode == PM_FOOT || hero.riding()) && !hero.dead && !hero.busted ? wheelT + dt : 0;
     if (!wheelOn && wheelT > .13f) {
       wheelOn = true;
       wheelV = {0, 0};
@@ -58510,14 +58636,14 @@ struct Player {
     const vec3 chest = hero.p + vec3{0, 1.42f, 0};
     vec3 m = muzzle(), d = norm(aimAt - m);
     if (dot(d, aimDir) < .5f) d = aimDir;
-    if (const vec3 e = m - chest; W.ray(chest, norm(e), len(e), true) < len(e) - .02f) m = chest;  // pressed against a wall the muzzle would be behind it
+    if (const vec3 e = m - chest; hero.mode == PM_FOOT && W.ray(chest, norm(e), len(e), true) < len(e) - .02f) m = chest;  // pressed against a wall the muzzle would be behind it
     if (scope > .8f) m = camEye + camDir * .5f, d = camDir;
     const float sp = cone();
     snd.play(gunSfx(w), .8f, 0, r.r(.96f, 1.04f));
-    fx.flash(muzzle(), d, w == WP_SHOTGUN || w == WP_SNIPER ? 1.8f : w == WP_REVOLVER ? 1.6f : w == WP_ROCKET ? 2.4f : w == WP_RIFLE ? 1.25f : 1);
+    fx.flash(muzzle(), d, w == WP_SHOTGUN || w == WP_SNIPER ? 1.8f : w == WP_REVOLVER ? 1.6f : w == WP_ROCKET ? 2.4f : w == WP_RIFLE ? 1.25f : 1, hero.v);
     gEvents.push(EV_SHOT, m, 1, -1, 0);
     shake = std::max(shake, clampf(s.climb * 5, .05f, .24f));
-    const float lift = s.climb * (sneaking ? .7f : 1) * r.r(.85f, 1.15f);
+    const float lift = s.climb * (hero.mode != PM_FOOT ? .5f : sneaking ? .7f : 1) * r.r(.85f, 1.15f);
     rise = rise + vec2{lift, lift * r.r(-.45f, .5f)};
     bloom = std::min(s.most, bloom + s.bloom);
     restT = 0;
@@ -59175,7 +59301,7 @@ struct Player {
     if (in.hit[K_HORN] && c.kind == VK_POLICE) c.siren = !c.siren;
     if (k.horn && in.hit[K_HORN]) gEvents.push(EV_HORN, c.p, 1, c.id, 0);
     k.lean = two ? (in.down[K_MANUAL] || in.down[K_X] ? 1.f : air ? -go_ : 0) : 0;
-    if (in.hit[K_RESET] && len(c.v) < 3 && c.up().y < .7f) {
+    if (in.hit[K_RESET] && len(c.v) < 3 && c.up().y < .7f) {  // else it loads, see mounted
       vec3 f = flat(c.fwd());
       if (len(f) < .1f) f = {1, 0, 0};
       c.q = qbasis(norm(f), {0, 1, 0});
@@ -59183,6 +59309,7 @@ struct Player {
       c.v = c.w = {0, 0, 0};
     }
     c.in = two ? bikeCtl(in, c) : k;
+    mounted(in, dt);
     hero.p = two ? bikePos(c) : c.p;
     hero.v = c.v;
     hero.yaw = two ? bikeHeading(c) : c.yaw();
@@ -59373,6 +59500,8 @@ struct Player {
         return;
       }
     }
+    hero.v = sk8.vel;
+    mounted(in, DT);
     if (sk8.st == SK_BAIL || sk8.fade < .5f) return;
     for (auto &c : cars.v) {
       if (c.id == sk8.tow || !carNear(c, sk8.pos, .5f)) continue;
@@ -60137,7 +60266,7 @@ struct Player {
     bool hide = false;
     if (hide || len(v.eye - s.sk.j[J_HEAD]) < .42f) return;
     drawPerson(b, s.sk, look, 0);
-    drawItem(s.sk, s.item, s.aim, s.grip);
+    drawItem(s.sk, s.item, s.aim, s.grip);  // also from a car: the arm is out of the window
     if (s.mode != PM_CAR && s.mode != PM_BIKE && s.mode != PM_SWIM) fx.feet(s.sk, len(s.pos - v.eye));
   }
   // The way a thrown thing will take, a point every twentieth of a second, as far as where it first comes down. Returns whether it comes down at all.
@@ -60152,7 +60281,7 @@ struct Player {
   }
   // Cross hairs, or brackets round whoever is locked on. Drawn over the finished picture.
   void sight(const View &v, float a = 1) const {
-    if (aimW < .3f || hero.mode != PM_FOOT || scope > .5f || wheelOn) return;
+    if (aimW < .3f || (hero.mode != PM_FOOT && hero.mode != PM_BOARD && !hero.riding()) || scope > .5f || wheelOn) return;
     vec3 f = norm(v.at - v.eye), rt = norm(cross(f, vec3{0, 1, 0})), up = cross(rt, f), d = aimAt - v.eye;
     float z = dot(d, f), k = ui.H * .5f / tanf(v.fov * .5f);
     if (z < .3f) return;
@@ -60188,8 +60317,19 @@ struct Player {
     s.mode = hero.mode;
     s.veh = hero.veh;
     s.shake = shake;
+    // the arm that shoots, over whatever the body is doing
+    auto gunArm = [&] {
+      if (armW < .02f || !fits(hero.weapon) || (ARMS[hero.weapon].kind == WK_THROW && charge < 0)) return;
+      const vec3 h = armAt();
+      stretch(s.sk, leftArm ? 0 : 1, h, smooth(0, 1, armW));
+      s.item = hero.weapon | (leftArm ? IT_LEFT : 0) | (flashT > 0 ? IT_FLASH : 0);
+      if (!isGun(hero.weapon)) return;
+      s.aim = norm(aimDir + vec3{0, .10f * kick, 0}) * armW;
+      s.grip = s.sk.j[leftArm ? J_HAL : J_HAR] + aimDir * (.055f - .03f * kick);
+    };
     if (hero.mode == PM_BOARD) {
       s.flags |= SNF_BOARD;
+      gunArm();
       return;
     }
     s.sk = sk;
@@ -60205,10 +60345,14 @@ struct Player {
     s.grip = gripAt;
     s.boardP = hero.p;
     if (carried(s.boardP, s.boardQ)) s.flags |= SNF_BOARD;
-    if (hero.mode == PM_CAR && hero.veh >= 0) s.sk = seated(cars.v[hero.veh], look);
+    if (hero.mode == PM_CAR && hero.veh >= 0) {
+      s.sk = seated(cars.v[hero.veh], look);
+      gunArm();
+    }
     if (hero.mode == PM_BIKE) {
       const Vehicle &c = cars.v[hero.veh];
       s.sk = riderSkel(bikeSnap(c), look, 0);
+      gunArm();
       s.flags |= bikeFlags(c);
     }
   }
@@ -64417,6 +64561,12 @@ struct ModeCam {
       wantFov = 1.02f + .30f * smooth(8, 48, sp);
       D *= 1 - .10f * smooth(8, 48, sp);
       if (bike) wantRoll = vs->lean * .38f;
+      if (player.aiming) {
+        freeT = std::max(freeT, 1.2f);
+        D *= .84f;
+        wantFov = .92f + .12f * smooth(8, 48, sp);
+        if (bike) wantSide = .45f;
+      }
       vy = yaw;
       if (player.lookBack) vy = s.heading + (revT > .8f ? 0 : PI);
       hood = mode == 2 && !ended;
@@ -72662,13 +72812,14 @@ static const KeySheet &keySheet(int g) {
           {"O", "Hold: no-hander"},
           {"N", "Hold: cliffhanger"},
           {"M", "Hold: lazyboy"}}},
-        {"BIKE", {{"F", "Get off"}, {"H", "Horn"}, {"V", "Look back"}}},
+        {"BIKE", {{"F", "Get off"}, {"H", "Horn"}, {"V", "Look back"}, {"CLICK", "Shoot, right: aim"}}},
         DIAL}},
       {"CAR",
        IC_CAR,
        {{"W", "Gas"}, {"S", "Brake"}, {"A D", "Steer"}, {"SPACE", "Handbrake"}, {"F", "Get out"}, {"B", "Radio"}, {"M", "Map"}, {"H", "Horn"}},
        {{"DRIVE", {{"W", "Gas"}, {"S", "Brake, reverse"}, {"A D", "Steer"}, {"SPACE", "Handbrake"}, {"V", "Look back"}, {"MOUSE", "Look around"}}},
         {"CAR", {{"F", "Get out, bail at speed"}, {"H", "Horn, siren in a patrol car"}, {"R", "Back on the wheels"}, {"C", "Chase, far, hood view"}}},
+        {"SHOOT", {{"CLICK", "Fire, right: aim"}, {"WHEEL", "Next weapon"}, {"R", "Reload"}}},
         DIAL}},
       {"IN THE WATER",
        IC_SWIM,

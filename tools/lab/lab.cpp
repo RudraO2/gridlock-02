@@ -8,7 +8,7 @@
 int main(int n, char **a) {
   const std::string what = n > 1 ? a[1] : "";
   auto num = [&](int i, float o) { return n > i ? (float)atof(a[i]) : o; };
-  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe"};
+  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride"};
   bool look = getenv("LAB_SEE");
   for (auto q : LOOK) look |= what == q;
   if (look) {
@@ -34,7 +34,8 @@ int main(int n, char **a) {
   else if (what == "hud") lab::hudParts();
   else if (what == "probe") lab::probe();
   else if (what == "blasts") lab::blasts();
-  else printf("lab drive [kind] | crash | kerb | arms | far | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts\n");
+  else if (what == "ride") lab::ride();
+  else printf("lab drive [kind] | crash | kerb | arms | far | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride\n");
   fflush(stdout);
   W.shut();
   _exit(0);

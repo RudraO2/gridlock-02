@@ -215,3 +215,43 @@ static void probe() {
   printf("ui program %u W %.0f H %.0f\n", R.ui.id, ui.W, ui.H);
 }
 }  // namespace lab
+namespace lab {
+// Shooting from a car to both sides and forward, from a motorcycle and from the board.
+static void ride() {
+  const vec3 at{796, 0, 640};
+  auto go = [&](int kind, const char *what, float turn, int w) {
+    quiet();
+    alone = true;
+    const int i = seat(kind, at, -PI / 2, 9);
+    player.board = false;
+    Vehicle &c = cars.v[i];
+    for (int q = 0; q < WP_N; q++) hero.has[q] = false, hero.ammo[q] = 0;
+    arm(w);
+    mcam.init = false;
+    hands(0, .5f);
+    play(.5f);
+    key(K_AIM, true);
+    play(.2f);
+    for (int n = 0; n < 40; n++) {
+      mcam.yaw = c.yaw() + turn;
+      mcam.pitch = .10f;
+      mcam.freeT = 1;
+      play(1 / 60.f);
+    }
+    key(K_FIRE, true);
+    play(.12f);
+    shot(fmt("ride_%s", what), 2);
+    const View keep = seen;
+    const vec3 r = c.right() * (turn > .3f ? 1.f : -1.f);
+    seen = from(c.p + c.fwd() * 2.6f + r * 2.7f + vec3{0, 1.6f, 0}, c.p + vec3{0, 1, 0}, .8f);
+    shot(fmt("ride_%s_near", what), 2);
+    seen = keep;
+    key(K_FIRE, false), key(K_AIM, false), hands(0, 0);
+    printf("%s: %d rounds left, pane %s\n", what, hero.clip[w], c.broken >> (turn > .3f ? VP_GLASS_RT : VP_GLASS_L) & 1 ? "broken" : "whole");
+  };
+  go(VK_SEDAN, "left", -1.2f, WP_SMG);
+  go(VK_SEDAN, "right", 1.3f, WP_PISTOL);
+  go(VK_SEDAN, "front", 0, WP_SMG);
+  go(VK_SPORTBIKE, "bike", -.8f, WP_SMG);
+}
+}  // namespace lab
