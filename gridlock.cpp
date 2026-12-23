@@ -57,7 +57,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #else
-#error "This build targets macOS and Windows."
+#error "This build targets macOS, Windows and Android."
 #endif
 
 #include <algorithm>
@@ -75273,6 +75273,8 @@ struct Pacer {
 
 #if defined(_WIN32) && !defined(GAME_TEST)
 #include "windows/window.inc"
+#elif defined(__ANDROID__) && !defined(GAME_TEST)
+#include "android/window.inc"
 #elif !defined(GAME_TEST)
 // ---- Cocoa, spoken through the Objective-C runtime --------------------------
 template <class Ret, class... A>
@@ -75331,8 +75333,6 @@ struct Window {
   bool full() const { return msg<unsigned long>(win, "styleMask") & (1UL << 14); }
   bool seen() const { return msg<unsigned long>(win, "occlusionState") & 2; }
   bool inside(CGPoint q, float edge) const {
-#elif defined(__ANDROID__) && !defined(GAME_TEST)
-#include "android/window.inc"
     const CGSize b = msgRect(view, "bounds").size;
     return q.x >= edge && q.y >= edge && q.x < b.width - edge && q.y < b.height;
   }
