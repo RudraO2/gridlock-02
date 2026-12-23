@@ -1182,24 +1182,23 @@ void main(){
     if(id==9){ float sc=smoothstep(.56,.72,texture(uNoise,uv*vec2(.12,1.9)).r); alb=mix(alb,alb*.58,sc*.5); alb*=1.-.35*smoothstep(.55,.8,ns(uv*.17+.2)); } }
   } else if(id==11&&((vId>>8&31)==0||(vId>>16&255)==0)){ float w=ns(uv*2.3); alb=desat(alb,.94)*(.88+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
   } else if(id==11){                               // clothes. The parameter says what they are made of (Fabric) and which part of them this is (Garb), the roughness how far they are pushed together here, the glow byte how many centimetres they measure round
-    const vec4 FB[12]=vec4[12](vec4(1.,.2,.25,.24),vec4(1.,.2,.25,.24),vec4(1.,0.,.10,.32),vec4(.55,1.2,.45,.20),vec4(.70,1.2,.55,.20),vec4(.40,.6,0.,.26),vec4(.62,.9,.40,.22),vec4(1.,0.,0.,.34),vec4(.8,.3,.25,.24),vec4(0.),vec4(.95,.1,.10,.28),vec4(1.1,.2,0.,.26));      // by fabric: how strong the folds are, how much softer than drawn, fibres on the edge, darkness of the hollows
+    const vec4 FB[12]=vec4[12](vec4(1.,.2,.25,.24),vec4(1.35,.2,.25,.24),vec4(1.15,0.,.10,.30),vec4(.75,1.2,.45,.20),vec4(.95,1.2,.55,.20),vec4(.50,.6,0.,.26),vec4(.90,.8,.40,.22),vec4(1.3,0.,0.,.32),vec4(1.,.3,.25,.24),vec4(0.),vec4(1.25,.1,.10,.26),vec4(1.4,.2,0.,.24));      // by fabric: how strong the folds are, how much softer than drawn, fibres on the edge, darkness of the hollows
     int fk=min(vId>>8&31,11),pt=vId>>13&7; vec4 fb=FB[fk]; float G=float(vId>>16&255)*.01,s=vC.a,t=uv.x,b=uv.y; vec2 f=vec2(f2.x*G,f2.y); if(pt==5){ t*=1.25; b*=.4; f*=vec2(1.25,.4); } t=fract(t); bool back=t>.5;
     float px=max(f.x,f.y),a=min(t,1.-t)*G,e=min(a,G*.5-a),h=0.,v=0.,up=0.,lp=log2(max(px,1e-5)*512.),d=.0045; vec2 q=vec2(a,b); emi=vec3(0.); wrap=.30; rough=.95; spec=.03; fuzz=fb.z;      // a: metres from the outer seam, the same over front and back; b: metres along; e: from the nearer seam
     float w=nsl(q*vec2(2.3,1.4)+.1*float(pt),lp+1.2),g=textureLod(uNoise,q*3.1,lp+1.6).b; alb=desat(alb,.94)*(.86+.16*w+.06*g);
     bool rib=pt==6||(fk==4||fk==11)&&(pt==1&&b<-.045||pt==2&&b>.525);
     if(hi&&!rib&&px<.06){
-      if(pt>=1&&pt<=3){                            // the folds of Renderer::makeCloth: those that always hang there and those of cloth pushed together
-        vec2 c=vec2(t,pt==1?(b+.15)/.72:pt==2?b/.64:b/1.02); float l=log2(max(sqrt(f.x*f.y),1e-5)*(pt==1?300.:pt==2?510.:345.))+fb.y,y=float(pt-1)*2.;
+      if(pt>=1&&pt<=4){                            // the folds of Renderer::makeCloth: those that always hang there and those of cloth pushed together
+        vec2 c=vec2(t,pt==1?(b+.15)/.72:pt==2?b/.64:pt==3?b/1.02:b/.56+1.); float l=log2(max(sqrt(f.x*f.y),1e-5)*(pt==1?300.:pt==2?510.:345.))+fb.y,y=float(pt-1)*2.;
         vec4 k=(textureLod(uCloth,vec3(c,y),l)*255.-128.)/127.; vec3 m=textureLod(uCloth,vec3(c,y+1.),l).rgb; vec2 sl=(k.xy+k.zw*s)*fb.x*vec2(G,1.); v=(m.x+m.y*s)*fb.x; up=m.z*2.-1.;
         vec3 r1=cross(Py,N),r2=cross(N,Px); float det=dot(Px,r1); N=normalize(N-(dot(sl,Ux)*r1+dot(sl,Uy)*r2)*sign(det)/max(abs(det),1e-12)); }
-      else if(pt==4) pleat(t*14.+broad(vec2(a*.50,b*.25)+.76)*1.5,14./G,px,smoothstep(.02,-.30,b),h,v);
     }
     if(rib||fk==3) pleat(t*floor(G/(pt==5?.0105:.0075)+.5),pt==5?95.:133.,px,.55,h,v);
     if(fk==2||fk==10){                             // denim and twill: flat seams down both sides, stitched pockets behind; denim wears pale where it is rubbed
       float k=min(1.,.005/px),sw=.003+px,seam=pt==3?smoothstep(sw,0.,e)*k:0.,th=pt==3?smoothstep(px+.0012,0.,abs(e-.008))*min(1.,.0014/px):0.,rub=0.;
       if(pt==3){ float x=a-G*.25; vec2 y=vec2(x/.075,(b-.12)/.075); if(back){ rub=.6*exp(-dot(y,y)); vec2 c=vec2(abs(x),b-.105); float pk=max(c.x-.060+max(c.y,0.)*.12,max(c.y-.066+c.x*.32,-c.y-.066)); seam=max(seam,smoothstep(sw,0.,abs(pk))*k); th=max(th,max(smoothstep(px+.0012,0.,abs(pk+.006)),step(pk,0.)*smoothstep(px+.0012,0.,abs(c.y+.046)))*min(1.,.0014/px)); h+=.45*smoothstep(px+.001,-px,pk); }
         else rub=exp(-y.x*y.x)*(.55*smoothstep(.05,.18,b)*smoothstep(.48,.30,b)+.8*exp(-pow((b-.47)/.055,2.))); }
-      if(fk==2){ alb*=.80+.36*nsl(q*vec2(3.7,.9),lp+1.9); rub=clamp(rub+up*.35,0.,1.)*(.55+.9*w); alb=mix(alb,alb*1.7+vec3(.018,.020,.022),rub*.62); alb=mix(alb,vec3(.34,.20,.07),th*.55*step(.25,fract(b/.0042)*step(px,.002)+step(.002,px))); } else alb*=1.+.25*th;
+      if(fk==2){ alb*=.80+.36*nsl(q*vec2(3.7,.9),lp+1.9); rub=clamp(rub+up*.22,0.,1.)*(.55+.9*w); alb=mix(alb,alb*1.7+vec3(.018,.020,.022),rub*.62); alb=mix(alb,vec3(.34,.20,.07),th*.55*step(.25,fract(b/.0042)*step(px,.002)+step(.002,px))); } else alb*=1.+.25*th;
       v+=seam*.8; }
     else if(fk==4){ wrap=.40; alb*=.93+.14*nsl(q*7.,lp+2.8); }                                                             // fleece
     else if(fk==3) alb*=.92+.16*nsl(q*9.,lp+3.2);                                                                          // knitted
@@ -1234,7 +1233,7 @@ void main(){
   float damp=max(min(wet.x,1.),film.x), mw=0.;
   if(damp>0.){ alb*=mix(1.,.46,damp); alb=desat(alb,1.+.25*damp); rough=mix(rough,mix(.38,.27,film.x),damp*.85); spec=mix(spec,.05,damp); N=normalize(mix(N,vec3(0.,1.,0.),damp*.6+.35*film.y)); }
 #if defined(P_BASE)||defined(P_WALL)
-  if(uWet>0.){ float k=uWet*smoothstep(.1,.7,Ng.y+.12); alb*=1.-.35*k; rough=mix(rough,min(rough,.42),k); }
+  if(uWet>0.){ float k=uWet*smoothstep(.1,.7,(id==11?N.y:Ng.y)+.12); alb*=1.-.35*k; rough=mix(rough,min(rough,.42),k); }
 #endif
   float ndl=dot(N,uSun),sn=ndl>-wrap&&uSunCol.g>.002?(sunv<0.?shadowAt(vP,Ng):sunv):0.,dif=max((ndl+wrap)/(1.+wrap),0.)*sn; vec3 ld=uPal[17].rgb*(lampGlow(vP)*(.6+.4*N.y)),ls=vec3(0.); lamps(vP,N,V,rough,wrap,ld,ls); vec3 amb=ambient(N,vP.y)*ao;
   vec3 F0=mix(vec3(spec),alb,metal); vec3 dcol=alb*(1.-metal);
@@ -2710,31 +2709,31 @@ struct Renderer {
       }
     }
   }
-  // Folds of clothes, laid down one by one the way cloth takes them: strokes that start where something pulls and run out. Three parts, unrolled (turns round across, metres along
-  // upwards): body, sleeve, trouser leg. Two layers each, RG: slope of the folds that are always there, BA: slope of those that come as the cloth is pushed together;
+  // Folds of clothes, laid down one by one the way cloth takes them: strokes that start where something pulls and run out. Four parts, unrolled (turns round across, metres along
+  // upwards): body, sleeve, trouser leg, skirt or coat tail. Two layers each, RG: slope of the folds that are always there, BA: slope of those that come as the cloth is pushed together;
   // then R, G: how deep in a hollow, B: height of the first
   static constexpr int CLN = 256;
-  static constexpr float CLOTH[3][3] = {{1.00f, -.15f, .57f}, {.40f, 0, .64f}, {.56f, 0, 1.02f}};  // metres round, from, to
+  static constexpr float CLOTH[4][3] = {{1.00f, -.15f, .57f}, {.40f, 0, .64f}, {.56f, 0, 1.02f}, {1.05f, -.56f, 0}};  // metres round, from, to
   static void clothFolds(std::vector<uint8_t> &out) {
     const int N = CLN;
-    out.assign((size_t)N * N * 4 * 6, 0);
+    out.assign((size_t)N * N * 4 * 8, 0);
     std::vector<float> h((size_t)N * N), b((size_t)N * N), t((size_t)N * N);
     auto bell = [](float x) { return x = std::max(0.f, 1 - x * x * .125f), x *= x, x *= x, x * x; };
-    for (int part = 0; part < 3; part++)
+    for (int part = 0; part < 4; part++)
       for (int kind = 0; kind < 2; kind++) {
         Rng r(400 + part * 2 + kind);
         const float G = CLOTH[part][0], y0 = CLOTH[part][1], L = CLOTH[part][2] - y0, sx = G / N, sy = L / N;
         std::fill(h.begin(), h.end(), 0.f);
-        // from (ax, ay) to (bx, by), in metres; bow: how far its middle hangs to the left; w: half width of the crest; a: height; in, out: share of the length over which it rises and dies away
-        auto fold = [&](float ax, float ay, float bx, float by, float bow, float w, float a, float in, float out_, float skew = 0) {
-          const float dx = bx - ax, dy = by - ay, len_ = std::max(sqrtf(dx * dx + dy * dy), 1e-4f), ux = dx / len_, uy = dy / len_, m = 3.2f * w + fabsf(bow);
+        // from (ax, ay) to (bx, by), in metres; bow: how far its middle hangs to the left; w: half width of the crest; a: height; in, out: share of the length over which it rises and dies away; wide: how much broader it ends
+        auto fold = [&](float ax, float ay, float bx, float by, float bow, float w, float a, float in, float out_, float skew = 0, float wide = 1) {
+          const float dx = bx - ax, dy = by - ay, len_ = std::max(sqrtf(dx * dx + dy * dy), 1e-4f), ux = dx / len_, uy = dy / len_, m = 3.2f * w * wide + fabsf(bow);
           const int x0 = (int)floorf((std::min(ax, bx) - m) / sx), x1 = (int)ceilf((std::max(ax, bx) + m) / sx);
           const int r0 = std::max(0, (int)floorf((std::min(ay, by) - m - y0) / sy)), r1 = std::min(N - 1, (int)ceilf((std::max(ay, by) + m - y0) / sy));
           for (int y = r0; y <= r1; y++)
             for (int x = x0; x <= x1; x++) {
               const float px = (x + .5f) * sx - ax, py = (y + .5f) * sy + y0 - ay, s = (px * ux + py * uy) / len_;
               if (s <= 0 || s >= 1) continue;
-              const float k = smooth(0, in, s) * smooth(1, 1 - out_, s), wd = w * (.5f + .5f * k);
+              const float k = smooth(0, in, s) * smooth(1, 1 - out_, s), wd = w * (.5f + .5f * k) * lerp(1.f, wide, s);
               float d = (py * ux - px * uy - bow * 4 * s * (1 - s)) / wd;
               d *= d > 0 ? 1 + skew : 1 - skew;
               if (d * d > 12) continue;
@@ -2791,24 +2790,34 @@ struct Renderer {
         if (part == 2 && !kind) {
           for (float m : {-1.f, 1.f}) {
             for (int i = 0; i < 4; i++) fold(G * .5f, jit(.045f + .012f * i, .006f), G * (.5f + m * jit(.27f - .035f * i, .02f)), jit(.015f + .065f * i, .010f), -m * r.r(.004f, .016f), jit(.0135f, .002f), jit(.0056f, .0008f) * (m > 0 ? .75f : 1.f), .10f, .62f, m * .25f);
-            for (int i = 0; i < 3; i++) {  // long ones over the thigh and down the shin
-              const float x = G * (.5f + m * (.12f + .13f * i));
-              fold(jit(x, .012f), jit(.17f, .04f), jit(x, .025f), jit(.44f, .03f), r.r(-.012f, .012f), jit(.021f, .004f), jit(.0042f, .0010f), .45f, .45f, r.r(-.3f, .3f));
-              fold(jit(x, .02f), jit(.52f, .03f), jit(x, .035f), jit(.86f, .05f), r.r(-.015f, .015f), jit(.020f, .004f), jit(.0050f, .0010f), .35f, .55f, r.r(-.3f, .3f));
-            }
           }
-          for (float m : {-1.f, 1.f})  // dragged from the hollow of the knee
-            for (int i = 0; i < 2; i++) fold(G * (.75f + m * .02f), .475f + .02f * i, G * (.75f + m * .20f), .43f + .13f * i, m * .008f, .011f, .0042f, .2f, .6f);
+          static const float LONG[8][5] = {{.90f, .10f, 1.16f, .40f, .0038f}, {.16f, .13f, .36f, .43f, .0040f}, {.60f, .16f, .84f, .38f, .0034f}, {.02f, .28f, -.14f, .47f, .0030f},
+                                           {.10f, .52f, .24f, .82f, .0046f}, {.46f, .50f, .33f, .86f, .0040f}, {.70f, .55f, .58f, .84f, .0046f}, {.86f, .51f, .98f, .88f, .0042f}};
+          for (auto &q : LONG)  // long ones that wind over the thigh and down the shin
+            fold(jit(q[0], .02f) * G, q[1], jit(q[2], .02f) * G, q[3], r.r(-.016f, .016f), jit(.019f, .004f), q[4], .4f, .5f, r.r(-.3f, .3f));
+          fold(G * .77f, .468f, G * .97f, .405f, .010f, .0115f, .0040f, .15f, .65f, .2f);  // dragged from the hollow of the knee
+          fold(G * .73f, .474f, G * .55f, .445f, -.008f, .0110f, .0036f, .15f, .65f, -.2f);
+          fold(G * .78f, .492f, G * .95f, .60f, .012f, .0120f, .0036f, .15f, .65f, .2f);
+          fold(G * .72f, .490f, G * .57f, .55f, -.010f, .0105f, .0030f, .15f, .65f, -.2f);
         }
         if (part == 2 && kind)
-          for (int row = 0; row < 27; row++) {
-            const int n = 2;
-            for (int i = 0; i < n; i++) {
-              const float x = (i + .5f * (row & 1) + r.r(-.15f, .15f)) / n * G, y = .06f + row * .0355f + r.r(-.006f, .006f), l = r.r(.19f, .29f), s = r.r(.08f, .30f) * (row & 1 ? -1.f : 1.f);
-              fold(x - l * .5f, y - l * s * .5f, x + l * .5f, y + l * s * .5f, r.r(-.014f, .014f), r.r(.0100f, .0145f), r.r(.0056f, .0090f), .42f, .42f, r.r(-.1f, .4f));
+          for (int row = 0; row < 25; row++)
+            for (int i = 0; i < 2; i++) {
+              const float x = (i + .5f * (row & 1) + r.r(-.2f, .2f)) / 2 * G, y = .10f + row * .0355f + r.r(-.010f, .010f), l = r.r(.13f, .27f), s = r.r(.12f, .55f) * (r.chance(.75f) == (row & 1) ? -1.f : 1.f);
+              fold(x - l * .5f, y - l * s * .5f, x + l * .5f, y + l * s * .5f, r.r(-.016f, .016f), r.r(.0100f, .0150f), r.r(.0050f, .0092f), .45f, .45f, r.r(-.1f, .4f));
             }
+        if (part == 3) {  // hangs from the hips in pipes that open towards the hem; the second set has fewer and broader ones
+          const int n = kind ? 7 : 13;
+          for (int i = 0; i < n; i++) {
+            const float x = (i + r.r(.15f, .85f)) / n * G, lean = r.r(-.05f, .05f);
+            fold(x, r.r(-.16f, -.02f), x + lean, -.57f, r.r(-.012f, .012f), kind ? r.r(.018f, .026f) : r.r(.011f, .017f), kind ? r.r(.0110f, .0170f) : r.r(.0090f, .0150f), .70f, .02f, r.r(-.35f, .35f), 1.7f);
           }
-        const float lim = part == 2 ? .0085f : .0065f;
+          for (int i = 0; i < n; i++) {
+            const float x = (i + r.r(0, 1)) / n * G;
+            fold(x, r.r(-.40f, -.30f), x + r.r(-.03f, .03f), -.57f, r.r(-.006f, .006f), r.r(.010f, .014f), r.r(.0050f, .0080f), .6f, .02f, r.r(-.35f, .35f), 1.3f);
+          }
+        }
+        const float lim = part == 3 ? .0150f : part == 2 ? .0085f : .0065f;
         for (float &q : h) q /= 1 + fabsf(q) / (lim * 2.2f);  // folds that cross do not pile up without end
         // hollows: what lies lower than the cloth round it, within a centimetre and a half
         const int rx = std::max(1, (int)(.015f / sx)), ry = std::max(1, (int)(.015f / sy));
@@ -2845,7 +2854,7 @@ struct Renderer {
     glGenTextures(1, &cloth);
     glBindTexture(GL_TEXTURE_2D_ARRAY, cloth);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, CLN, CLN, 6, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, CLN, CLN, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -29403,9 +29412,9 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
     for (int e = 0; e < 2; e++)
       if (int c = e ? c1 : c0) {
         int j = e ? n - 1 : 0;
-        vec3 nn = norm(s[j].c - s[e ? n - 2 : 1].c), col = c == 2 ? s[j].col * .34f : s[j].col;
-        uint32_t k = put(s[j].c - nn * (c == 2 ? .03f : -.004f), nn, {0, 0}, col, s[j].mat);
-        for (int i = 0; i <= seg; i++) put(P[j * w + i], nn, {0, 0}, col, s[j].mat);
+        vec3 nn = norm(s[j].c - s[e ? n - 2 : 1].c);
+        uint32_t k = put(s[j].c - nn * (c == 2 ? .03f : -.004f), nn, {0, 0}, s[j].col * (c == 2 ? .12f : 1), s[j].mat);
+        for (int i = 0; i <= seg; i++) put(P[j * w + i], nn, {0, 0}, s[j].col * (c == 2 ? .48f : 1), s[j].mat);
         for (int i = 0; i < seg; i++) mb->tri(k, k + 1 + i, k + 2 + i);
       }
   }
@@ -29703,9 +29712,18 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod) {       // 
   {  // what a long coat hides has the coat's colour, so nothing dark shows through it in mid stride
     const float V[] = {-.182f, -.165f, -.135f, -.09f, -.03f, .04f, .10f};
     for (float v : V)
-      g[n++] = ring(v, (1.02f + lift * (bare || tt == 3 ? 0 : 1.6f) * smooth(-.105f, -.16f, v)) * (v < -.17f ? .72f : 1), .002f, pc * (v < -.17f ? .7f : 1));
+      {
+        g[n] = ring(v, (1.02f + lift * (bare || tt == 3 ? 0 : 1.6f) * smooth(-.105f, -.16f, v)) * (v < -.17f ? .72f : 1), .002f, pc * (1 - .25f * smooth(-.10f, -.18f, v)));
+        g[n].a = g[n].a * (1 - .66f * smooth(-.075f, -.18f, v) * sat(1 - lift * 2.5f));  // between the legs only the middle is left of it: a seat, not a box
+        n++;
+      }
     sk.cloth(fabP, GB_ANY, .98f * bk);
+    const size_t v0 = m.out->v.size();
     sk.tube(g, n, sg);
+    for (int i = 0; i < 5 * (sg + 1); i++) {  // the seat takes its light like the thighs beside it
+      vec3 &nn = m.out->v[v0 + i].n;
+      nn = norm(nn - up * (dot(nn, up) * .85f));
+    }
     if (!bare && L.topT != 3 && Q) {
       sk.ribbon(5, 6, 0, 0, .012f, .012f, pc * .7f);
     }
@@ -29723,7 +29741,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod) {       // 
     float bend_ = 1 - dot(norm(kn - hp), leg);
     n = 0;
     auto sec = [&](float t, float r, float fr, float kr, float sh) {  // trousers lie smooth on the thigh and pile up over the shoe, wide ones more
-      l[n++] = {t, r, fr, kr, (tt == 3 && t < .7f ? T : c) * sh, mt, lerp(.12f, .30f + .55f * w, smooth(1.25f, 1.8f, t))};
+      l[n++] = {t, r, fr, kr, (tt == 3 && t < .7f ? T : c) * sh, mt, .04f + (.30f + .45f * w) * smooth(1.2f, 1.8f, t)};
     };
     vec3 a0 = hp - norm(kn - hp) * .05f + hf * -.004f, end = an - uf * (bare ? -.01f : lerp(.030f, .046f, w)) + f * (bare ? 0 : .012f * w);
     auto lr = [&](float x, float y) { return lerp(x, y, w) * th; };
@@ -29914,7 +29932,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod) {       // 
     }
     sk.cloth(fabT, GB_ANY, .24f);
     sk.tube(g, 9, Q ? 9 : 6);
-    if (Q)
+    if (Q && !(L.wear & WR_VEST))
       for (float o : {-1.f, 1.f}) {
         vec3 nn = sf;
         m.st = S(0xdedace, M_CLOTH);
@@ -30110,15 +30128,24 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod) {       // 
     };
     auto on = [&](float x, float v, float z) { return pv + up * std::min(v, .36f) + nu * std::max(0.f, v - .36f) + sr * x + sf * (z * front(v)); };
     if (w & WR_VEST) {
-      Sec c[9];
+      Sec c[12];
       int k = 0;
-      for (float v : {-.075f, -.02f, .06f, .14f, .22f, .30f, .37f, .42f, .455f}) c[k++] = ring(v, lo * 1.03f, ex + .012f, {.80f, .27f, .03f});
-      sk.tube(c, 9, sg + 2, 2, 2);
+      const vec3 hi{.80f, .27f, .03f};
+      auto puff = [&](float v) { return ex + .012f + (tt == 1 || tt == 6 ? .017f * expf(-(v - .02f) * (v - .02f) * 180) : 0); };  // over whatever the jacket does
+      for (float v : {-.045f, -.02f, .06f, .14f, .22f, .30f, .37f, .42f, .455f}) c[k++] = over(ring(v, lo * 1.03f, puff(v), hi * (v < -.04f ? .8f : 1)), v);
+      c[k++] = ring(.482f, lerp(lo, 1.f, .7f) * 1.02f, .014f, hi);
+      c[k++] = ring(.502f, 1.05f, .012f, hi);
+      c[k++] = ring(.512f, .98f, .006f, hi * .8f);
+      sk.cloth(FB_TWILL, GB_TORSO, 1.05f * bk);
+      sk.tube(c, k, sg + 2, 2, 0);
+      sk.plain();
       if (Q) {
-        for (float o : {-1.f, 1.f}) sk.ribbon(0, 8, .25f + o * .095f, .25f + o * .085f, .017f, .017f, {.62f, .64f, .62f});
-        sk.ribbon(0, 8, .25f, .25f, .004f, .004f, {.12f, .12f, .10f});
+        for (float o : {-1.f, 1.f}) sk.ribbon(0, k - 2, .25f + o * .095f, .25f + o * .075f, .017f, .015f, {.62f, .64f, .62f});
+        for (float o : {-1.f, 1.f}) sk.ribbon(0, k - 2, .75f + o * .095f, .75f + o * .075f, .017f, .015f, {.62f, .64f, .62f});
+        sk.ribbon(0, 6, .25f, .25f, .004f, .004f, {.12f, .12f, .10f});
+        sk.ribbon(6, k - 1, .25f, .25f, .003f, .052f, T * .9f);  // cut out to a point in front
       }
-      band(.03f, .065f, lo * 1.03f, ex + .017f, {.62f, .64f, .62f});
+      band(.075f, .112f, lo * 1.03f, puff(.09f) + .006f, {.62f, .64f, .62f});
     }
     if ((w & (WR_BELT | WR_POUCH)) && Q) {
       band(w & WR_BELT ? -.008f : .012f, w & WR_BELT ? .040f : .036f, tt == 0 ? 1.06f : 1.10f, ex + .012f, {.030f, .029f, .032f});
