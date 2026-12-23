@@ -839,15 +839,17 @@ const bool hi=true;
 vec4 out_(vec3 c,float a){ float s=c.r+c.g+c.b; return vec4(fogged(s>-1.&&s<1e6?min(c,vec3(48.)):vec3(0.),vP),a); }      // what leaves the shader: neither a glint near infinity nor a sliver of a triangle with no direction may get into the smaller copies of the picture
 float ns(vec2 p){return texture(uNoise,p).r;}
 
-float shadowTap(vec3 t,float c,mat2 R){
-  const vec2 K[8]=vec2[8](vec2(-.32,-.94),vec2(.52,-.68),vec2(.96,-.1),vec2(.46,.52),vec2(-.15,.95),vec2(-.72,.45),vec2(-.85,-.32),vec2(.08,-.12));
-  float r=0.; const float px=1./2048.; for(int i=0;i<8;i++) r+=texture(uShadow,vec4(t.xy+R*K[i]*px,c,t.z)); return r/8.;
+float shadowTap(vec3 t,float c){                   // near the eye eight turned points, soft; elsewhere, and by moonlight, a tent three texels wide from four reads, smooth and without grain
+  const vec2 K[8]=vec2[8](vec2(-.32,-.94),vec2(.52,-.68),vec2(.96,-.1),vec2(.46,.52),vec2(-.15,.95),vec2(-.72,.45),vec2(-.85,-.32),vec2(.08,-.12)); const float px=1./2048.;
+  if(c<.5&&uNight<.5){ float an=h21(gl_FragCoord.xy)*6.283,r=0.; vec2 k=vec2(cos(an),sin(an))*1.8*px; for(int i=0;i<8;i++) r+=texture(uShadow,vec4(t.xy+vec2(k.x*K[i].x-k.y*K[i].y,k.y*K[i].x+k.x*K[i].y),c,t.z)); return r/8.; }
+  vec2 u=t.xy/px,b=floor(u+.5),f=u+.5-b,w=3.-2.*f,v=1.+2.*f,g=(b-1.5+(2.-f)/w)*px,h=(b+.5+f/v)*px;
+  return (w.x*w.y*texture(uShadow,vec4(g,c,t.z))+v.x*w.y*texture(uShadow,vec4(h.x,g.y,c,t.z))+w.x*v.y*texture(uShadow,vec4(g.x,h.y,c,t.z))+v.x*v.y*texture(uShadow,vec4(h,c,t.z)))/16.;
 }
 float shadowAt(vec3 p,vec3 n){                     // four cascades, each fading into the next near its edge
-  float an=h21(gl_FragCoord.xy)*6.283,r=1.,k=1.; mat2 R=mat2(cos(an),sin(an),-sin(an),cos(an));
+  float r=1.,k=1.;
   for(int c=0;c<4;c++){
     vec3 q=p+n*(c==0?.025:c==1?.06:c==2?.20:.80),t=(uSh[c]*vec4(q,1.)).xyz*.5+.5; vec2 e=abs(t.xy-.5); float m=max(e.x,e.y); if(m>.49||t.z<=0.||t.z>=1.) continue;
-    float s=shadowTap(vec3(t.xy,t.z-(c==0?.00028:c==1?.00030:c==2?.00036:.0002)),float(c),R*(c==0?1.8:c==1?1.3:1.1));      // 5 cm, 11 cm, 32 cm, .9 m: small enough for a shadow to begin at the foot r=k<1.?mix(s,r,k):s; if(k<1.||m<.44) return r; k=1.-smoothstep(.44,.49,m);
+    float s=shadowTap(vec3(t.xy,t.z-(c==0?.00028:c==1?.00030:c==2?.00036:.0002)),float(c));      // 5 cm, 11 cm, 32 cm, .9 m: small enough for a shadow to begin at the foot r=k<1.?mix(s,r,k):s; if(k<1.||m<.44) return r; k=1.-smoothstep(.44,.49,m);
   }
   return r;
 }
