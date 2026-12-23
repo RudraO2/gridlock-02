@@ -841,11 +841,11 @@ void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.
 )GLSL";
 
 // Foliage picture (Renderer::makeLeaves), shared by the scene and the shadow maps. Layers: 0 a branch with many twigs, 1 a single twig, 2 a closed hedge that
-// tiles, 3 the crown of a whole tree, 4 leaves lying about, 5 a bough of a fir. Twigs grow from the middle of the lower edge upwards. The parameter of M_LEAF
-// picks one: 0 a card (one picture per unit of uv, mirrored by its whole part; small cards get the twig), .25 litter, .375 fir, .5 crown, 1 hedge.
+// tiles, 3 the crown of a whole tree, 4 leaves lying about, 5 a bough of a fir, 6 a dense bunch. Twigs grow from the middle of the lower edge upwards. The parameter of M_LEAF
+// picks one: 0 a card (one picture per unit of uv, mirrored by its whole part; small cards get the twig, those of bushes and flower beds the bunch), .25 litter, .375 fir, .5 crown, 1 hedge.
 static const char *LEAF_GLSL = R"GLSL(
 uniform sampler2DArray uLeaf;
-float leafLayer(float par,float metres){ return par>.75?2.:par>.44?3.:par>.3?5.:par>.15?4.:metres>1.15?0.:1.; }
+float leafLayer(float par,float metres){ return par>.75?2.:par>.44?3.:par>.3?5.:par>.15?4.:metres>1.15?0.:metres>.66?1.:6.; }
 vec2 leafUV(vec2 uv,float par){ if(par>.75) return uv; vec2 k=floor(uv),f=uv-k; float h=fract(sin(dot(k,vec2(12.98,78.23)))*437.5); if(h>.5) f.x=1.-f.x; return f; }
 )GLSL";
 
@@ -1286,7 +1286,7 @@ void main(){
     alb=desat(alb,.86)*(.62+.55*gr)*(id==8?.82+.3*h11(k+2.):1.); float j=pline(uv.y/w,.004/w,f2.y/w); alb*=1.-.65*j; rough=id==8?.75:.55; if(hi) { bh=gr*close-j; bk=.0016; };
     if(id==9){ float sc=smoothstep(.56,.72,texture(uNoise,uv*vec2(.12,1.9)).r); alb=mix(alb,alb*.58,sc*.5); alb*=1.-.35*smoothstep(.55,.8,ns(uv*.17+.2)); } }
   } else if(id==11){ float w=ns(uv*2.3); alb=desat(alb,.94)*(.88+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
-  } else if(id==16){ emi=alb*(em+1.5*uGain);             // neon, lamps
+  } else if(id==16){ emi=alb*(em+1.5*uGain)*mix(1.,.42,uPal[16].w);             // neon, lamps; by day pale beside the sun
   } else if(id==17){                               // car paint under clear coat. Some colours carry flakes, all carry dust near the sills and streaks where the rain ran down
     vec3 b=vB; float sat_=max(alb.r,max(alb.g,alb.b)),fl=(vId>>24&1)!=0?step(sat_,.62):0.; clear=1.; rough=max(rough,.42); alb=desat(alb,.94)*(.80+.08*ns(vP.xz*.5));
     float dust=smoothstep(.85,.22,b.y)*(.45+.55*ns(b.xy*vec2(.7,1.3)+b.z)),run=smoothstep(.50,.95,ns(vec2(b.x*2.1+b.z*1.7,b.y*.16+.3)))*smoothstep(.55,.25,abs(N.y)); dust=max(dust,run*.30)*mix(.45,1.,smoothstep(.02,.22,lum(alb))); alb=mix(alb,vec3(.13,.115,.10),dust*.42); clear=1.-dust*.62;
@@ -2655,7 +2655,7 @@ struct Renderer {
     mips();
   }
   void makeLeaves() {  // R: light and shade on each leaf  G: its hue  B: how near the front it lies  A: cover. See LEAF_GLSL for the layers
-    const int N = 512, K = 6;
+    const int N = 512, K = 7;
     std::vector<vec4> px((size_t)N * N);
     std::vector<uint8_t> out;
     glGenTextures(1, &leaf);
@@ -2724,6 +2724,11 @@ struct Renderer {
         branch(21, .34f, .050f);
       else if (k == 1)
         branch(10, .31f, .118f);
+      else if (k == 6)
+        for (int i = 0; i < 84; i++) {
+          const float t = r.r(0, TAU), q = .36f * powf(r.f(), .56f) * (.80f + .20f * sinf(t * 3)), k_ = .16f * r.r(.8f, 1.2f);
+          one(.5f + cosf(t) * q, .5f + sinf(t) * q, t + r.r(-1.1f, 1.1f), k_, k_ * r.r(.25f, .34f), r.r(.42f, .92f), r.f(), i / 84.f);
+        }
       else if (k == 5)  // needles stand off every twig to both sides
         for (int i = 0; i < 34; i++) {
           const float t = i / 34.f, sd = i & 1 ? 1.f : -1.f, l = (.10f + .36f * sinf(PI * powf(1 - t, .8f) * .72f)) * r.r(.85f, 1.1f), e = PI / 2 - sd * r.r(.75f, 1.0f);
