@@ -821,6 +821,7 @@ vec2 leafUV(vec2 uv,float par){ if(par>.75) return uv; vec2 k=floor(uv),f=uv-k; 
 static const char *FS_SCENE = R"GLSL(
 in vec3 vP; in vec4 vN; in vec2 vUV; in vec4 vC; flat in int vId;
 #ifdef P_BASE
+uniform sampler2DArray uCloth;
 in vec3 vB; in vec3 vK;                           // cars: the point on the undamaged body, and how much the skin there is squeezed
 float fold(float x){ x=abs(fract(x)-.5)*2.; return x*x*1.7+x*.3-1.; }
 vec4 folds(vec3 p){ float s=p.z*.9+p.y*1.15,w=sin(s*1.7+p.x*2.9)*.30+sin(p.x*4.7-s*3.1+1.)*.17,u=.5+.5*sin(p.x*2.3-s*3.7+w*3.),v=1.-.75*u; return vec4(fold(p.x*1.7+s*.95+w)*(.35+.65*u),fold(p.x*2.1-s*1.4-w*.8+.3)*v,fold(p.x*4.3+s*2.7+w*2.+.1)*(1.-abs(u*2.-1.)*.6),fold(s*2.3+p.x*.5+w)*(.4+.6*v)); }      // the same as in the vertex shader
@@ -1018,6 +1019,7 @@ void main(){
 #ifdef P_BASE
   float rb=length(fwidth(reflect(-V,N)));                  // how far the reflected ray turns from one pixel to the next: gloss is never drawn sharper than that
   float fuzz=0.;                                           // fibres that stand off the cloth and catch the light along its edge
+  vec2 Ux=dFdx(uv),Uy=dFdy(uv); vec3 Px=dFdx(vP),Py=dFdy(vP);      // for relief whose slope is known, not its height
 #endif
 
 #ifdef P_WALL
@@ -1124,7 +1126,7 @@ void main(){
     if(dot(vN.xyz,V)<0.){ oC=out_(vec3(.045,.047,.050)*(.7+.6*ns(vP.xz*.7+vP.y*1.3))*(ambient(N,vP.y)+uSunCol*max(dot(N,uSun),0.)*shadowAt(vP,N)),0.); return; }
     vec3 Px=dFdx(vP),Py=dFdy(vP); vec2 ux=dFdx(uv),uy=dFdy(uv); float det=ux.x*uy.y-uy.x*ux.y; det=abs(det)<1e-12?1e-12:det; float su=length(Px*uy.y-Py*ux.y),sv=length(Py*ux.x-Px*uy.x),a=clamp(su/max(sv,1e-9),.1,10.); a=exp2(floor(log2(a)*4.+.5)*.25); float W=su/abs(det);
     int ch=int(par*16.+.5)&15; vec2 cell=clamp(vec2(W,W/a)/.055,vec2(1.),vec2(4e3)),u=uv; float px=max(f2.x*cell.x,f2.y*cell.y),led=1.-smoothstep(.25,.6,px); u=mix(u,(floor(u*cell)+.5)/cell,led); vec3 c=pow(max(screenCol(ch,clamp(u,0.,1.),a,h21(floor(vP.xz*.1))),0.),vec3(1.6)); vec2 e=fract(uv*cell)-.5; c*=mix(1.,smoothstep(.55,.25,length(e))*1.9,led*.85);
-    vec3 R=reflect(-V,N); float sh=shadowAt(vP,N); c=c*max(em,1.2*uGain)*mix(.34,.52,uNight)+vec3(.008)*(ambient(N,vP.y)+uSunCol*max(dot(N,uSun),0.)*sh)+ENV(R,.5)*.012; oC=out_(c,0.); return;
+    vec3 R=reflect(-V,N); float sh=shadowAt(vP,N); c=c*max(em,1.2*uGain)*mix(.34,1.05,uNight)+vec3(.008)*(ambient(N,vP.y)+uSunCol*max(dot(N,uSun),0.)*sh)+ENV(R,.5)*.012; oC=out_(c,0.); return;
   } else if(id==10){                               // fountain water over a tiled floor
     vec2 p=vP.xz,c0=p-uPud[0].xy; float r=length(c0),sh=shadowAt(vP,vec3(0,1,0)); bool pool=par<.5; vec2 g=waves(p,9.)*.016; float turb=0.;
     if(pool){ float a=atan(c0.y,c0.x),sg=PI*.2,ai=(a-sg*floor(a/sg+.5)); vec2 dv=vec2(r*cos(ai)-1.8,r*sin(ai)); float rr=length(dv); vec2 er=c0/max(r,.01),et=vec2(-er.y,er.x); vec2 dd=(er*dv.x+et*dv.y)/(rr+.02);          // rings where the ten rim jets and the overflow land
@@ -1180,36 +1182,34 @@ void main(){
     if(id==9){ float sc=smoothstep(.56,.72,texture(uNoise,uv*vec2(.12,1.9)).r); alb=mix(alb,alb*.58,sc*.5); alb*=1.-.35*smoothstep(.55,.8,ns(uv*.17+.2)); } }
   } else if(id==11&&((vId>>8&31)==0||(vId>>16&255)==0)){ float w=ns(uv*2.3); alb=desat(alb,.94)*(.88+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
   } else if(id==11){                               // clothes. The parameter says what they are made of (Fabric) and which part of them this is (Garb), the roughness how far they are pushed together here, the glow byte how many centimetres they measure round
-    int fk=vId>>8&31,pt=vId>>13&7; float G=float(vId>>16&255)*.01,s=vC.a,t=uv.x,b=uv.y,px=max(f2.x*G,f2.y); if(pt==5){ t*=1.25; b*=.4; px=max(f2.x*G*1.25,f2.y*.4); } t=fract(t); bool back=t>.5;
-    float a=min(t,1.-t)*G,h=0.,v=0.,lp=log2(max(px,1e-5)*512.),e=min(a,G*.5-a),d=.0045,dk=.42; vec2 q=vec2(a,b); emi=vec3(0.); wrap=.30; rough=.95; spec=.03; fuzz=.25;      // a: metres from the outer seam, the same over front and back; b: metres along; e: from the nearer seam
+    const vec4 FB[12]=vec4[12](vec4(1.,.2,.25,.24),vec4(1.,.2,.25,.24),vec4(1.,0.,.10,.32),vec4(.55,1.2,.45,.20),vec4(.70,1.2,.55,.20),vec4(.40,.6,0.,.26),vec4(.62,.9,.40,.22),vec4(1.,0.,0.,.34),vec4(.8,.3,.25,.24),vec4(0.),vec4(.95,.1,.10,.28),vec4(1.1,.2,0.,.26));      // by fabric: how strong the folds are, how much softer than drawn, fibres on the edge, darkness of the hollows
+    int fk=min(vId>>8&31,11),pt=vId>>13&7; vec4 fb=FB[fk]; float G=float(vId>>16&255)*.01,s=vC.a,t=uv.x,b=uv.y; vec2 f=vec2(f2.x*G,f2.y); if(pt==5){ t*=1.25; b*=.4; f*=vec2(1.25,.4); } t=fract(t); bool back=t>.5;
+    float px=max(f.x,f.y),a=min(t,1.-t)*G,e=min(a,G*.5-a),h=0.,v=0.,up=0.,lp=log2(max(px,1e-5)*512.),d=.0045; vec2 q=vec2(a,b); emi=vec3(0.); wrap=.30; rough=.95; spec=.03; fuzz=fb.z;      // a: metres from the outer seam, the same over front and back; b: metres along; e: from the nearer seam
     float w=nsl(q*vec2(2.3,1.4)+.1*float(pt),lp+1.2),g=textureLod(uNoise,q*3.1,lp+1.6).b; alb=desat(alb,.94)*(.86+.16*w+.06*g);
     bool rib=pt==6||(fk==4||fk==11)&&(pt==1&&b<-.045||pt==2&&b>.525);
-    if(hi&&!rib){
-      vec2 o=vec2(.37,.19)*float(pt); float n1=broad(vec2(a*.50,b*.25)+o),n2=broad(vec2(a*.8+.5,b*.7+.2)+o),lit=smoothstep(-.12,.14,n2);
-      if(pt==1){ vec2 p=vec2(e+.015,.385-b); float r=length(p); pleat(atan(p.y,p.x)*2.3+n1*3.,2.3/max(r,.05),px,.9*exp(-r*4.2)*smoothstep(-.03,.06,p.y)*smoothstep(.0,.06,r),h,v);      // pulled out of the armpits
-        pleat(a*10.+n1*4.,10.,px,lit*smoothstep(.33,-.02,b),h,v); pleat(b*17.+n1*4.+n2*1.5,17.,px,s,h,v); }      // hanging from chest and shoulder blades, pushed up round the waist
-      else if(pt==2){ pleat(b*11.+a*7.+n1*4.,13.,px,.45*lit,h,v); pleat(b*20.+a*9.+n1*5.,22.,px,s*.7,h,v); pleat(b*20.-a*9.+n1*5.+.5,22.,px,s*.7,h,v); }      // a sleeve buckles in diamonds
-      else if(pt==3){ vec2 p=vec2(G*.5-a+.01,b-.075); float r=length(p); pleat(atan(p.y,p.x)*2.6+n1*3.+.3,2.6/max(r,.05),px,(back?.5:.9)*exp(-r*5.)*smoothstep(.01,.07,r),h,v);      // from the crotch across the thigh
-        pleat(a*9.+b*2.5+n1*4.,9.5,px,.5*lit*smoothstep(.10,.30,b),h,v); pleat(b*19.+a*7.+n1*5.,20.,px,s*.75,h,v); pleat(b*19.-a*7.+n1*5.+.5,20.,px,s*.75,h,v); }      // long ones down the leg; behind the knee and over the shoe in diamonds
-      else if(pt==4) pleat(t*14.+n1*1.5,14./G,px,smoothstep(.02,-.30,b),h,v);
-      else if(pt==0) pleat(a*8.+b*6.+n1*4.,10.,px,.4*lit,h,v);
+    if(hi&&!rib&&px<.06){
+      if(pt>=1&&pt<=3){                            // the folds of Renderer::makeCloth: those that always hang there and those of cloth pushed together
+        vec2 c=vec2(t,pt==1?(b+.15)/.72:pt==2?b/.64:b/1.02); float l=log2(max(sqrt(f.x*f.y),1e-5)*(pt==1?300.:pt==2?510.:345.))+fb.y,y=float(pt-1)*2.;
+        vec4 k=(textureLod(uCloth,vec3(c,y),l)*255.-128.)/127.; vec3 m=textureLod(uCloth,vec3(c,y+1.),l).rgb; vec2 sl=(k.xy+k.zw*s)*fb.x*vec2(G,1.); v=(m.x+m.y*s)*fb.x; up=m.z*2.-1.;
+        vec3 r1=cross(Py,N),r2=cross(N,Px); float det=dot(Px,r1); N=normalize(N-(dot(sl,Ux)*r1+dot(sl,Uy)*r2)*sign(det)/max(abs(det),1e-12)); }
+      else if(pt==4) pleat(t*14.+broad(vec2(a*.50,b*.25)+.76)*1.5,14./G,px,smoothstep(.02,-.30,b),h,v);
     }
     if(rib||fk==3) pleat(t*floor(G/(pt==5?.0105:.0075)+.5),pt==5?95.:133.,px,.55,h,v);
     if(fk==2||fk==10){                             // denim and twill: flat seams down both sides, stitched pockets behind; denim wears pale where it is rubbed
       float k=min(1.,.005/px),sw=.003+px,seam=pt==3?smoothstep(sw,0.,e)*k:0.,th=pt==3?smoothstep(px+.0012,0.,abs(e-.008))*min(1.,.0014/px):0.,rub=0.;
       if(pt==3){ float x=a-G*.25; vec2 y=vec2(x/.075,(b-.12)/.075); if(back){ rub=.6*exp(-dot(y,y)); vec2 c=vec2(abs(x),b-.105); float pk=max(c.x-.060+max(c.y,0.)*.12,max(c.y-.066+c.x*.32,-c.y-.066)); seam=max(seam,smoothstep(sw,0.,abs(pk))*k); th=max(th,max(smoothstep(px+.0012,0.,abs(pk+.006)),step(pk,0.)*smoothstep(px+.0012,0.,abs(c.y+.046)))*min(1.,.0014/px)); h+=.45*smoothstep(px+.001,-px,pk); }
         else rub=exp(-y.x*y.x)*(.55*smoothstep(.05,.18,b)*smoothstep(.48,.30,b)+.8*exp(-pow((b-.47)/.055,2.))); }
-      if(fk==2){ alb*=.80+.36*nsl(q*vec2(3.7,.9),lp+1.9); rub=clamp(rub+(h-.35)*.30,0.,1.)*(.55+.9*w); alb=mix(alb,alb*1.7+vec3(.018,.020,.022),rub*.62); alb=mix(alb,vec3(.34,.20,.07),th*.55*step(.25,fract(b/.0042)*step(px,.002)+step(.002,px))); } else alb*=1.+.25*th;
-      v+=seam*.8; fuzz=.10; dk=.40; d=.0040; }
-    else if(fk==4){ d=.0060; dk=.30; wrap=.40; fuzz=.55; alb*=.93+.14*nsl(q*7.,lp+2.8); }                             // fleece
-    else if(fk==3){ fuzz=.45; alb*=.92+.16*nsl(q*9.,lp+3.2); }                                                             // knitted
-    else if(fk==5){ pleat(t*G*42.+broad(q*1.7)*3.,42.,px,s*.8,h,v); d=.0035; rough=.50; spec=.045; wrap=.10; fuzz=0.; }  // quilted nylon: small puckers along the stitching
-    else if(fk==11){ d=.0036; rough=.52; spec=.045; wrap=.10; fuzz=0.; }                                                   // the smooth stuff of a tracksuit
-    else if(fk==6){ d=.0045; dk=.30; fuzz=.40; alb*=.92+.16*nsl(q*vec2(11.,5.),lp+3.5); }                               // wool
-    else if(fk==7){ d=.0032; dk=.50; rough=.40; spec=.05; wrap=0.; fuzz=0.; alb*=.86+.30*nsl(q*5.+.3,lp+2.3); }          // leather
+      if(fk==2){ alb*=.80+.36*nsl(q*vec2(3.7,.9),lp+1.9); rub=clamp(rub+up*.35,0.,1.)*(.55+.9*w); alb=mix(alb,alb*1.7+vec3(.018,.020,.022),rub*.62); alb=mix(alb,vec3(.34,.20,.07),th*.55*step(.25,fract(b/.0042)*step(px,.002)+step(.002,px))); } else alb*=1.+.25*th;
+      v+=seam*.8; }
+    else if(fk==4){ wrap=.40; alb*=.93+.14*nsl(q*7.,lp+2.8); }                                                             // fleece
+    else if(fk==3) alb*=.92+.16*nsl(q*9.,lp+3.2);                                                                          // knitted
+    else if(fk==5){ pleat(t*G*42.+broad(q*1.7)*3.,42.,px,s*.5,h,v); d=.0035; rough=.50; spec=.045; wrap=.10; }           // quilted nylon: small puckers along the stitching
+    else if(fk==11){ rough=.52; spec=.045; wrap=.10; }                                                                     // the smooth stuff of a tracksuit
+    else if(fk==6) alb*=.92+.16*nsl(q*vec2(11.,5.),lp+3.5);                                                               // wool
+    else if(fk==7){ rough=.40; spec=.05; wrap=0.; alb*=.86+.30*nsl(q*5.+.3,lp+2.3); }                                     // leather
     else if(fk==8){ vec2 u=abs(fract(q/.0062)-.5)*2.; float nr=1.-smoothstep(.0012,.0034,px); h+=nr*.30*max(u.x,u.y); alb*=1.+nr*.30*(max(u.x,u.y)-.667); }      // waffle knit
-    v=min(v,1.); alb*=(1.+.05*(h-.4))*(1.-dk*v); ao=1.-.45*v; if(hi){ bh=h*d; bk=1.; }
-  } else if(id==16){ emi=alb*(em+1.5*uGain);             // neon, lamps
+    v=min(v,1.); alb*=1.-fb.w*v; ao=1.-.45*v; if(hi){ bh=h*d; bk=1.; }
+  } else if(id==16){ emi=alb*(em*mix(1.,2.6,uNight)+1.5*uGain);             // neon, lamps
   } else if(id==17){                               // car paint under clear coat. Some colours carry flakes, all carry dust near the sills and streaks where the rain ran down
     vec3 b=vB; float sat_=max(alb.r,max(alb.g,alb.b)),fl=(vId>>24&1)!=0?step(sat_,.62):0.; clear=1.; rough=max(rough,.42); alb=desat(alb,.94)*(.80+.08*ns(vP.xz*.5));
     float dust=smoothstep(.85,.22,b.y)*(.45+.55*ns(b.xy*vec2(.7,1.3)+b.z)),run=smoothstep(.50,.95,ns(vec2(b.x*2.1+b.z*1.7,b.y*.16+.3)))*smoothstep(.55,.25,abs(N.y)); dust=max(dust,run*.30)*mix(.45,1.,smoothstep(.02,.22,lum(alb))); alb=mix(alb,vec3(.13,.115,.10),dust*.42); clear=1.-dust*.62;
@@ -1264,8 +1264,15 @@ void main(){
     if(jet>.3){ float fo=smoothstep(.45,1.,jet)*smoothstep(.40,.86,nsl(p*.9+vec2(-uTime*.05,uTime*.21),.5)*.6+nsl(p*2.3-vec2(uTime*.11,uTime*.33),0.)*.4); c=mix(c,vec3(.80,.84,.86)*(uPal[8].rgb*.52+ld*.28+uSunCol*sn*.42),fo*.75*wet.y); }      // churned white where the hydrant lands
   }
 #endif
+  // After dark whatever is made to shine is far brighter than anything it lights. A lit window stays below the brightness at which the picture begins to glow
 #ifdef P_WALL
-  c=mix(c,glass+ls*.5,pane);
+  glass*=min(1.,exp2(mix(3.,-.1,uNight))/max(max(glass.r,max(glass.g,glass.b))*uExp,1e-3)); c=mix(c,glass+ls*.5,pane);
+#endif
+#ifdef P_CUT
+  if(id==6) emi*=mix(1.,2.8,uNight);
+#endif
+#ifdef P_BASE
+  if(id==31) emi*=mix(1.,3.,uNight);
 #endif
   c+=emi;
 #ifdef P_CUT
@@ -1387,8 +1394,13 @@ void main(){
 static const char *FS_HALO = R"GLSL(
 in vec2 q; flat in vec4 vC; out vec4 o; void main(){ float r=dot(q,q); if(r>1.) discard; o=vec4(vC.rgb*((1.-r)*(1.-r)/(1.+vC.w*r)),1.); }
 )GLSL";
-static const char *FS_COPY = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex; void main(){ o=vec4(texture(uTex,q).rgb,0.); }
+// The four samples of a pixel become one. Each counts less the more it dazzles, so that a single bright sample does not win over the others: wires, roofs and
+// lit letters keep smooth edges. Occlusion comes on here, mostly on what the sun does not reach, and after it the light that the air adds. Alpha is the
+// strength of the mirror on wet ground and stays a plain mean.
+static const char *FS_RESOLVE = R"GLSL(
+in vec2 q; out vec4 o; uniform sampler2DMS uMs; uniform sampler2D uAO,uAir; uniform float uMist;
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec4 s=vec4(0.); float w=0.; for(int i=0;i<4;i++){ vec4 t=texelFetch(uMs,p,i); float k=1./(1.+max(t.r,max(t.g,t.b))*uExp); s+=vec4(t.rgb*k,t.a); w+=k; }
+  vec3 c=s.rgb/w; c*=mix(1.,texture(uAO,q).r,.90-.55*smoothstep(.35,1.4,lum(c)*uExp)); if(uMist>0.) c+=texture(uAir,q).rgb; o=vec4(c,s.a*.25); }
 )GLSL";
 // The eye's own exposure: brightness of the picture, weighted to its middle and the ground, smoothed over time in a single pixel. uRate 1 takes the new value
 // at once.
@@ -1396,13 +1408,17 @@ static const char *FS_METER = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex,uZ; uniform float uRate; void main(){ float s=0.,w=0.; for(int y=0;y<11;y++)for(int x=0;x<17;x++){ vec2 u=(vec2(x,y)+.5)/vec2(17.,11.),c=u-vec2(.5,.42); float k=exp(-dot(c,c)*5.)*(texture(uZ,u).r>3000.?.25:1.); s+=k*log2(clamp(lum(textureLod(uTex,u,0.).rgb)*uExp,.006,2.5)); w+=k; }
   float want=exp2(clamp((log2(mix(.185,.074,uNight))-s/w)*mix(.42,.30,uNight),-.55,mix(.55,.70,uNight))); if(!(want>.05&&want<20.)) want=1.; float m=s/w; if(!(abs(m)<50.)) m=0.; o=vec4(want,m,0.,clamp(uRate,0.,1.)); }
 )GLSL";
+// Occlusion: how much of the light from all round reaches a point. In two slices through the line of sight it looks for the horizon on both sides and takes
+// the share of the open sky between them, weighted by the angle to the surface. Things more than a stride away do not count.
 static const char *FS_AO = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uZ; uniform mat4 uP;
+in vec2 q; out vec4 o; uniform sampler2D uZ; uniform mat4 uP; uniform int uSteps;
 vec3 pos(vec2 u){ u=floor(u*uRes); float z=texture(uZ,(u+.5)/uRes).r; u=(u+.25)/uRes; return vec3((u*2.-1.)*z/vec2(uP[0][0],uP[1][1]),-z); }      // rebuilt where the depth was taken, else flat ground shades itself in bands
 void main(){ vec3 p=pos(q); if(-p.z>120.){ o=vec4(1); return; } vec2 e=1./uRes; vec3 a=pos(q+vec2(e.x,0))-p,b=p-pos(q-vec2(e.x,0)),c=pos(q+vec2(0,e.y))-p,d=p-pos(q-vec2(0,e.y)); vec3 dx=abs(a.z)<abs(b.z)?a:b,dy=abs(c.z)<abs(d.z)?c:d; vec3 n=normalize(cross(dx,dy));
-  float R=.80, occ=0.; vec2 g=mod(gl_FragCoord.xy,4.); float ph=(g.x+g.y*4.)*.3927+mod(g.x*7.+g.y*3.,5.); float sr=min(R*uP[1][1]*.5/max(-p.z,.3),.16);
-  for(int i=0;i<12;i++){ float t=(float(i)+.5)/12.; float an=ph+float(i)*2.39996; vec2 u=q+vec2(cos(an)*uRes.y/uRes.x,sin(an))*sr*sqrt(t); vec3 v=pos(u)-p; float l=length(v); occ+=max(dot(n,v)/(l+1e-4)-.09,0.)*smoothstep(R*1.6,R*.2,l); }
-  float ao=clamp(1.-occ/12.*2.2,0.,1.); o=vec4(mix(ao,1.,smoothstep(50.,110.,-p.z)),-p.z/120.,0.,1.); }
+  const float R=1.4; float sr=min(R*uP[1][1]*.5/max(-p.z,.3),.20),vis=0.; vec3 v=normalize(-p); ivec2 g=ivec2(gl_FragCoord.xy); float turn=float((((g.x+g.y)&3)<<2)+(g.x&3))/16.,off=(float((g.y-g.x)&3)+.5)*.25;      // every pixel of a 4 x 4 block looks another way; the blur takes their mean
+  for(int k=0;k<2;k++){ float a=(float(k)+turn)*1.5708; vec2 w=vec2(cos(a),sin(a)); vec3 D=vec3(w,0.),O=D-v*dot(D,v),ax=normalize(cross(O,v)),pn=n-ax*dot(n,ax); float pl=length(pn)+1e-5,cn=clamp(dot(pn,v)/pl,0.,1.),nn=sign(dot(O,pn))*acos(cn); vec2 lo=vec2(cos(nn-1.5708),cos(nn+1.5708)),h=lo; w*=vec2(uRes.y/uRes.x,1.);
+    for(int i=0;i<uSteps;i++){ float t=(float(i)+off)/float(uSteps); vec2 s=w*max(sr*t*t,1.4/uRes.y*(float(i)+1.)); vec3 b=pos(q-s)-p,f=pos(q+s)-p; vec2 l=vec2(length(b),length(f))+1e-4; h=max(h,mix(lo,vec2(dot(b,v),dot(f,v))/l,clamp(1.5-1.5*l/R,0.,1.))); }
+    vec2 H=vec2(-acos(clamp(h.x,-1.,1.)),acos(clamp(h.y,-1.,1.))); vis+=pl*.25*dot(cn+2.*H*sin(nn)-cos(2.*H-nn),vec2(1.)); }
+  float ao=clamp(vis*.5,0.,1.); ao*=mix(1.,ao,.35); o=vec4(mix(ao,1.,smoothstep(50.,110.,-p.z)),-p.z/120.,0.,1.); }
 )GLSL";
 static const char *FS_BLUR = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex,uZ; uniform vec3 uSunS;
@@ -1410,23 +1426,28 @@ float rays(vec2 u){ vec2 d=uSunS.xy-u; float g=0.,jt=h21(gl_FragCoord.xy); for(i
 void main(){ vec2 e=1./uRes; float z=texture(uTex,q).g,s=0.,w=1e-4; for(int y=-2;y<2;y++)for(int x=-2;x<2;x++){ vec2 t=texture(uTex,q+(vec2(x,y)+.5)*e).rg; float k=.02+max(0.,1.-abs(t.g-z)/(.004+z*.06)); s+=t.r*k; w+=k; } o=vec4(s/w,uSunS.z>0.?rays(q):0.,0.,1.); }
 )GLSL";
 static const char *FS_DOWN = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex; uniform float uFirst; void main(){ vec2 e=1./vec2(textureSize(uTex,0)); vec3 c=vec3(0); float w=0.; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec3 t=min(textureLod(uTex,q+vec2(x,y)*e*mix(1.5,1.9,uFirst),0.).rgb,vec3(40.)); float k=uFirst>.5?1./(1.+max(t.r,max(t.g,t.b))):1.; c+=t*k; w+=k; } c/=w; if(uFirst>.5){ float l=max(c.r,max(c.g,c.b))*uExp/.94; c*=smoothstep(1.5,3.6,l); } o=vec4(c,1.); }
+in vec2 q; out vec4 o; uniform sampler2D uTex; uniform float uFirst; void main(){ vec2 e=1./vec2(textureSize(uTex,0)); vec3 c=vec3(0); float w=0.; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec3 t=min(textureLod(uTex,q+vec2(x,y)*e*mix(1.5,1.9,uFirst),0.).rgb,vec3(40.)); float k=uFirst>.5?1./(1.+max(t.r,max(t.g,t.b))):1.; c+=t*k; w+=k; } c/=w; if(uFirst>.5){ float l=max(c.r,max(c.g,c.b))*uExp/.94; c*=smoothstep(mix(1.5,1.,uNight),mix(3.6,2.7,uNight),l); } o=vec4(c,1.); }
 )GLSL";
 static const char *FS_UP = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex; void main(){ vec2 e=1./vec2(textureSize(uTex,0)); vec3 c=texture(uTex,q).rgb*4.; c+=(texture(uTex,q+vec2(e.x,0)).rgb+texture(uTex,q-vec2(e.x,0)).rgb+texture(uTex,q+vec2(0,e.y)).rgb+texture(uTex,q-vec2(0,e.y)).rgb)*2.; c+=texture(uTex,q+e).rgb+texture(uTex,q-e).rgb+texture(uTex,q+vec2(e.x,-e.y)).rgb+texture(uTex,q+vec2(-e.x,e.y)).rgb; o=vec4(c/16.,1.); }
+in vec2 q; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ vec2 e=1./vec2(textureSize(uTex,0)); vec3 c=texture(uTex,q).rgb*4.; c+=(texture(uTex,q+vec2(e.x,0)).rgb+texture(uTex,q-vec2(e.x,0)).rgb+texture(uTex,q+vec2(0,e.y)).rgb+texture(uTex,q-vec2(0,e.y)).rgb)*2.; c+=texture(uTex,q+e).rgb+texture(uTex,q-e).rgb+texture(uTex,q+vec2(e.x,-e.y)).rgb+texture(uTex,q+vec2(-e.x,e.y)).rgb; o=vec4(c*uK/16.,1.); }
 )GLSL";
 static const char *FS_POST = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter; uniform sampler2DMS uDepth; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar;
+in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter; uniform sampler2DMS uDepth; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar,uCrisp;
 float lin(vec2 u){ ivec2 sz=textureSize(uDepth); float z=texelFetch(uDepth,clamp(ivec2(u*vec2(sz)),ivec2(0),sz-1),0).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
-vec3 scene(vec2 u){ vec3 c=textureLod(uTex,u,0.).rgb; return c*mix(1.,texture(uAO,u).r,.90-.55*smoothstep(.35,1.4,lum(c)*uExp)); }        // occlusion mostly dims ambient light
+vec3 scene(vec2 u){ return textureLod(uTex,u,0.).rgb; }
+// The picture a little sharper than it was drawn, which also makes up for being stretched to the size of the window. Works on what the eye will see, not on
+// light; where a point already stands out from its neighbours it holds back, so that no edge gets a rim.
+vec3 seen(vec2 u){ vec3 c=scene(u)*uExp; return c/(1.+max(c.r,max(c.g,c.b))); }
+vec3 crisp(vec2 u){ vec2 e=1./vec2(textureSize(uTex,0)); vec3 c=seen(u),l=seen(u-vec2(e.x,0.)),r=seen(u+vec2(e.x,0.)),d=seen(u-vec2(0.,e.y)),t=seen(u+vec2(0.,e.y)); vec3 lo=min(c,min(min(l,r),min(d,t))),hi=max(c,max(max(l,r),max(d,t))),k=sqrt(clamp(min(lo,1.-hi)/max(hi,1e-4),0.,1.)); float w=-uCrisp*min(k.r,min(k.g,k.b));
+  c=clamp((c+(l+r+d+t)*w)/(1.+4.*w),lo*.85,min(hi*1.1,.99)); return c/((1.-max(c.r,max(c.g,c.b)))*uExp); }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 void main(){ vec2 u=q; float t=uTime;
   if(uVhs>.01){ vec2 c=u-.5; float r2=dot(c*vec2(uRes.x/uRes.y,1.),c*vec2(uRes.x/uRes.y,1.)); u=.5+c*(1.-.15*uVhs+.13*uVhs*r2); float ln=floor(u.y*240.); u.x+=(h21(vec2(ln,floor(t*30.)))-.5)*.0012*uVhs; float tr=smoothstep(.03,.0,abs(fract(u.y*.4+t*.09)-.5)); u.x+=tr*(h21(vec2(ln,floor(t*24.)))-.35)*.0035*uVhs; }
   vec3 c;
   if(uDof>.01){ float z=lin(u),coc=clamp((z-uFocus)/z*uDof,-1.,1.); float mr=.012; vec3 s=vec3(0); float w=0.; float ph=h21(gl_FragCoord.xy)*6.28; for(int i=0;i<36;i++){ float r=sqrt((float(i)+.5)/36.),a=float(i)*2.39996+ph; vec2 v=u+vec2(cos(a)*uRes.y/uRes.x,sin(a))*r*mr; float zz=texture(uZ,v).r; float cc=clamp((zz-uFocus)/zz*uDof,-1.,1.); if(zz>z+.3) cc=min(abs(cc),abs(coc)); float k=smoothstep(r-.15,r+.15,abs(cc))+.004; s+=min(scene(v),vec3(12.))*k; w+=k; } c=s/w; c=mix(scene(u),c,smoothstep(.02,.10,max(abs(coc),.0)+.02)); }
-  else c=scene(u);
+  else c=uCrisp>0.?crisp(u):scene(u);
   if(uVhs>.01){ vec2 e=vec2(.0015*uVhs,0.); c.r=mix(c.r,scene(u+e).r,.8); c.b=mix(c.b,scene(u-e).b,.8); }
-  c+=texture(uBloom,u).rgb*.065*(1.+.7*uVhs)*mix(1.,1.5,uNight);
+  c+=texture(uBloom,u).rgb*(1.+.7*uVhs)*mix(.080,.115,uNight);
   c+=min(uSunCol*vec3(.35,.34,.31),vec3(1.))*texture(uAO,u).g*.24*uSunS.z;
   c=aces(c*uExp*texelFetch(uMeter,ivec2(0),0).r*(1.+.16*uVhs)); c=pow(c,vec3(1./2.2));
   float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,uSat*mix(1.,.45+.55*smoothstep(.02,.32,l),uNight)); c=mix(c,c*c*(3.-2.*c),.24*(1.-.45*uNight)); c*=mix(mix(vec3(1.005,1.,.995),vec3(.97,1.,1.05),uNight),vec3(1.035,1.0,.945),smoothstep(.12,.80,l)); c+=vec3(.012,.008,.004)*(1.-l)*(1.-uNight);
@@ -1460,7 +1481,7 @@ struct Prog {
   void m(const char *n, const mat4 &a) { glUniformMatrix4fv(u(n), 1, GL_FALSE, a.m); }
 };
 // Every sampler keeps one texture unit for good, so a pass only binds what changes.
-enum Unit { TU_NOISE, TU_ATLAS, TU_REFL, TU_SHADOW, TU_WEAR, TU_LDAT, TU_LIDX, TU_WAVE, TU_WORDS, TU_DEF, TU_A, TU_B, TU_C, TU_D, TU_E, TU_LEAF, TU_METER };
+enum Unit { TU_NOISE, TU_ATLAS, TU_REFL, TU_SHADOW, TU_WEAR, TU_LDAT, TU_LIDX, TU_WAVE, TU_WORDS, TU_DEF, TU_A, TU_B, TU_C, TU_D, TU_E, TU_LEAF, TU_METER, TU_CLOTH };
 static GLuint compileStage(GLenum t, const char *name, const char *src, bool common, const std::string &defs) {
   GLuint s = glCreateShader(t);
   const char *p[4] = {"#version 410 core\n", defs.c_str(), common ? GLSL_COMMON : "", src};
@@ -1499,7 +1520,9 @@ static Prog makeProg(const char *name, const char *vs, const char *fs, const std
   static const std::pair<const char *, int> un[] = {{"uNoise", TU_NOISE}, {"uAtlas", TU_ATLAS}, {"uRefl", TU_REFL}, {"uShadow", TU_SHADOW}, {"uWear", TU_WEAR},
                                                     {"uLDat", TU_LDAT},   {"uLIdx", TU_LIDX},   {"uWave", TU_WAVE}, {"uWords", TU_WORDS},   {"uDef", TU_DEF},
                                                     {"uLeaf", TU_LEAF},   {"uMeter", TU_METER}, {"uTex", TU_A},     {"uZ", TU_B},           {"uDepth", TU_C},
-                                                    {"uBloom", TU_D},     {"uSsr", TU_D},       {"uAO", TU_E},      {"uRoof", TU_E},        {"uFont", TU_A}};
+                                                    {"uBloom", TU_D},     {"uSsr", TU_D},       {"uAO", TU_E},      {"uRoof", TU_E},        {"uFont", TU_A},
+                                                    {"uCloth", TU_CLOTH},
+                                                    {"uMs", TU_C},        {"uAir", TU_D}};
   for (auto &q : un) {
     GLint l = glGetUniformLocation(p.id, q.first);
     if (l >= 0) glUniform1i(l, q.second);
@@ -2238,7 +2261,7 @@ struct Renderer {
   static const int SM = 2048, CASC = 4, GRID = 96, LMAX = 480, DMAX = 80;
   static constexpr float CELL = 7;  // shadow map size and cascades, light grid cells and their size in metres, lights and bent vehicles per frame
   int tier = 1;                     // quality: 0 low, 1 medium, 2 high
-  Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, linz, ssr, ssrMix, air, haloP, copy, meter, ao, blur, down, up, post, ui;
+  Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, linz, ssr, ssrMix, air, haloP, resolve, meter, ao, blur, down, up, post, ui;
   GpuMesh dyn;
   std::vector<const GpuMesh *> statics, glassy;
   struct Fade {
@@ -2249,7 +2272,7 @@ struct Renderer {
   std::vector<Fade> fades;  // fades: pairs of meshes changing places in the main view. The first covers k of each pixel's samples, the other the rest
   std::vector<Light> lights;
   int statVer = 0;
-  GLuint noise = 0, wear = 0, wave = 0, atlas = 0, font = 0, words = 0, emptyVao = 0, ubo = 0, ivb = 0, defTex = 0, leaf = 0, lDat = 0, lIdx = 0, smTex = 0,
+  GLuint noise = 0, wear = 0, wave = 0, atlas = 0, font = 0, words = 0, emptyVao = 0, ubo = 0, ivb = 0, defTex = 0, leaf = 0, cloth = 0, lDat = 0, lIdx = 0, smTex = 0,
          smFb[CASC] = {}, keepTex = 0, keepFb[2] = {}, roofTex = 0, roofFb = 0;
   int W = 0, H = 0;
   GLuint msFb = 0, msCol = 0, msDep = 0;
@@ -2315,6 +2338,8 @@ struct Renderer {
   }  // farther away lampGlow in the shaders takes over
 
   void init(const std::function<void(float)> &show) {  // show: told now and then how far it has come, 0 .. 1 of the whole start
+    std::vector<uint8_t> folds;
+    std::thread fold([&] { clothFolds(folds); });  // while the shaders are made
     static const char *fam[FM_N] = {"P_BASE", "P_GROUND", "P_WALL", "P_RICH", "P_CUT", "P_PANE"};
     for (int f = 0; f < FM_N; f++) {
       std::string d = std::string("#define COLOUR\n#define ") + fam[f] + "\n" + (f == FM_CUT ? LEAF_GLSL : "");
@@ -2332,7 +2357,7 @@ struct Renderer {
     ssrMix = makeProg("reflection mix", VS_FULL, FS_SSRMIX);
     air = makeProg("air light", VS_FULL, FS_AIR);
     haloP = makeProg("halos", VS_HALO, FS_HALO, "", true);
-    copy = makeProg("copy", VS_FULL, FS_COPY);
+    resolve = makeProg("resolve", VS_FULL, FS_RESOLVE);
     meter = makeProg("exposure meter", VS_FULL, FS_METER);
     ao = makeProg("ao", VS_FULL, FS_AO);
     blur = makeProg("blur", VS_FULL, FS_BLUR);
@@ -2344,6 +2369,8 @@ struct Renderer {
     makeWear();
     makeWaves();
     makeLeaves();
+    fold.join();
+    makeCloth(folds);
     glGenBuffers(1, &ubo);
     glGenBuffers(1, &ivb);
     auto depthArray = [&](GLuint &t, GLuint *fb, int n, bool cmp) {
@@ -2683,6 +2710,147 @@ struct Renderer {
       }
     }
   }
+  // Folds of clothes, laid down one by one the way cloth takes them: strokes that start where something pulls and run out. Three parts, unrolled (turns round across, metres along
+  // upwards): body, sleeve, trouser leg. Two layers each, RG: slope of the folds that are always there, BA: slope of those that come as the cloth is pushed together;
+  // then R, G: how deep in a hollow, B: height of the first
+  static constexpr int CLN = 256;
+  static constexpr float CLOTH[3][3] = {{1.00f, -.15f, .57f}, {.40f, 0, .64f}, {.56f, 0, 1.02f}};  // metres round, from, to
+  static void clothFolds(std::vector<uint8_t> &out) {
+    const int N = CLN;
+    out.assign((size_t)N * N * 4 * 6, 0);
+    std::vector<float> h((size_t)N * N), b((size_t)N * N), t((size_t)N * N);
+    auto bell = [](float x) { return x = std::max(0.f, 1 - x * x * .125f), x *= x, x *= x, x * x; };
+    for (int part = 0; part < 3; part++)
+      for (int kind = 0; kind < 2; kind++) {
+        Rng r(400 + part * 2 + kind);
+        const float G = CLOTH[part][0], y0 = CLOTH[part][1], L = CLOTH[part][2] - y0, sx = G / N, sy = L / N;
+        std::fill(h.begin(), h.end(), 0.f);
+        // from (ax, ay) to (bx, by), in metres; bow: how far its middle hangs to the left; w: half width of the crest; a: height; in, out: share of the length over which it rises and dies away
+        auto fold = [&](float ax, float ay, float bx, float by, float bow, float w, float a, float in, float out_, float skew = 0) {
+          const float dx = bx - ax, dy = by - ay, len_ = std::max(sqrtf(dx * dx + dy * dy), 1e-4f), ux = dx / len_, uy = dy / len_, m = 3.2f * w + fabsf(bow);
+          const int x0 = (int)floorf((std::min(ax, bx) - m) / sx), x1 = (int)ceilf((std::max(ax, bx) + m) / sx);
+          const int r0 = std::max(0, (int)floorf((std::min(ay, by) - m - y0) / sy)), r1 = std::min(N - 1, (int)ceilf((std::max(ay, by) + m - y0) / sy));
+          for (int y = r0; y <= r1; y++)
+            for (int x = x0; x <= x1; x++) {
+              const float px = (x + .5f) * sx - ax, py = (y + .5f) * sy + y0 - ay, s = (px * ux + py * uy) / len_;
+              if (s <= 0 || s >= 1) continue;
+              const float k = smooth(0, in, s) * smooth(1, 1 - out_, s), wd = w * (.5f + .5f * k);
+              float d = (py * ux - px * uy - bow * 4 * s * (1 - s)) / wd;
+              d *= d > 0 ? 1 + skew : 1 - skew;
+              if (d * d > 12) continue;
+              h[(size_t)y * N + (x & (N - 1))] += a * k * (bell(d) - .42f * (bell(d - 1.7f) + bell(d + 1.7f)));
+            }
+        };
+        auto jit = [&](float v, float j) { return v + r.r(-j, j); };
+        if (part == 0 && !kind) {
+          for (int half = 0; half < 2; half++)
+            for (int m = 0; m < 2; m++) {
+              auto X = [&](float e) { return half * .5f + (m ? .5f - e : e); };  // e: metres from the seam under the arm
+              const float f = half ? .85f : 1.f, sg = m ? -1.f : 1.f;
+              const float to[5][3] = {{.17f, .375f, .02f}, {.165f, .30f, .015f}, {.13f, .215f, .01f}, {.085f, .14f, .004f}, {.040f, .09f, -.004f}};
+              for (auto &q : to) fold(X(.022f), jit(.372f, .008f), X(jit(q[0], .015f)), jit(q[1], .015f), -sg * q[2] * r.r(.6f, 1.3f), jit(.0125f, .0025f), .0052f * f, .14f, .62f, sg * .25f);
+              // hanging from the chest and the shoulder blades
+              for (int i = 0; i < 3; i++) {
+                const float e = .085f + .065f * i;
+                fold(X(jit(e + .02f, .012f)), jit(.33f, .05f), X(jit(e - .01f, .02f)), jit(.02f, .07f), r.r(-.02f, .02f), jit(.019f, .004f), jit(.0046f, .0008f), .45f, .5f, r.r(-.3f, .3f));
+              }
+            }
+          fold(.11f, .37f, .36f, .355f, -.05f, .020f, .0019f, .45f, .45f);
+          fold(.63f, .41f, .88f, .40f, .016f, .019f, .0026f, .45f, .45f);
+          for (int i = 0; i < 13; i++) {  // the hem stands in flutes
+            const float x = (i + r.r(.2f, .8f)) / 13;
+            fold(x, -.15f, x + r.r(-.03f, .03f), r.r(.02f, .13f), r.r(-.01f, .01f), r.r(.014f, .021f), r.r(.0030f, .0052f), .05f, .85f, r.r(-.3f, .3f));
+          }
+        }
+        if (part == 0 && kind)
+          for (int row = 0; row < 11; row++) {
+            const int n = 5;
+            for (int i = 0; i < n; i++) {
+              const float x = (i + .5f * (row & 1) + r.r(-.22f, .22f)) / n, y = -.085f + row * .030f + r.r(-.007f, .007f), l = r.r(.085f, .150f), s = r.r(.08f, .30f) * (row & 1 ? -1.f : 1.f);
+              fold(x - l * .5f, y - l * s * .5f, x + l * .5f, y + l * s * .5f, -r.r(.004f, .018f), r.r(.0080f, .0115f), r.r(.0036f, .0060f), .45f, .45f, r.r(-.1f, .4f));
+            }
+          }
+        if (part == 1 && !kind) {
+          for (float m : {-1.f, 1.f}) {  // pulled from the armpit over the upper arm
+            for (int i = 0; i < 3; i++) fold(G * .5f, jit(.030f + .012f * i, .006f), G * (.5f + m * jit(.36f - .05f * i, .03f)), jit(.055f + .075f * i, .012f), -m * r.r(.004f, .014f), jit(.0125f, .002f), jit(.0050f, .0008f), .12f, .6f, m * .25f);
+            fold(G * (.5f + m * .12f), .17f, G * (.5f + m * jit(.30f, .04f)), .30f, m * .008f, .014f, .0036f, .4f, .4f);
+          }
+          for (int i = 0; i < 5; i++) {  // winding down the forearm
+            const float x = (i + r.r(.1f, .9f)) / 5 * G, y = r.r(.30f, .42f);
+            fold(x, y, x + r.r(.07f, .13f) * (i & 1 ? 1.f : -1.f), y + r.r(.10f, .19f), r.r(-.01f, .01f), r.r(.011f, .016f), r.r(.0030f, .0044f), .4f, .5f, r.r(-.3f, .3f));
+          }
+        }
+        if (part == 1 && kind)
+          for (int row = 0; row < 23; row++) {
+            const int n = 2;
+            for (int i = 0; i < n; i++) {
+              const float x = (i + .5f * (row & 1) + r.r(-.16f, .16f)) / n * G, y = .03f + row * .0268f + r.r(-.005f, .005f), l = r.r(.13f, .20f), s = r.r(.10f, .34f) * (row & 1 ? -1.f : 1.f);
+              fold(x - l * .5f, y - l * s * .5f, x + l * .5f, y + l * s * .5f, r.r(-.010f, .010f), r.r(.0075f, .0105f), r.r(.0042f, .0066f), .42f, .42f, r.r(-.1f, .4f));
+            }
+          }
+        if (part == 2 && !kind) {
+          for (float m : {-1.f, 1.f}) {
+            for (int i = 0; i < 4; i++) fold(G * .5f, jit(.045f + .012f * i, .006f), G * (.5f + m * jit(.27f - .035f * i, .02f)), jit(.015f + .065f * i, .010f), -m * r.r(.004f, .016f), jit(.0135f, .002f), jit(.0056f, .0008f) * (m > 0 ? .75f : 1.f), .10f, .62f, m * .25f);
+            for (int i = 0; i < 3; i++) {  // long ones over the thigh and down the shin
+              const float x = G * (.5f + m * (.12f + .13f * i));
+              fold(jit(x, .012f), jit(.17f, .04f), jit(x, .025f), jit(.44f, .03f), r.r(-.012f, .012f), jit(.021f, .004f), jit(.0042f, .0010f), .45f, .45f, r.r(-.3f, .3f));
+              fold(jit(x, .02f), jit(.52f, .03f), jit(x, .035f), jit(.86f, .05f), r.r(-.015f, .015f), jit(.020f, .004f), jit(.0050f, .0010f), .35f, .55f, r.r(-.3f, .3f));
+            }
+          }
+          for (float m : {-1.f, 1.f})  // dragged from the hollow of the knee
+            for (int i = 0; i < 2; i++) fold(G * (.75f + m * .02f), .475f + .02f * i, G * (.75f + m * .20f), .43f + .13f * i, m * .008f, .011f, .0042f, .2f, .6f);
+        }
+        if (part == 2 && kind)
+          for (int row = 0; row < 27; row++) {
+            const int n = 2;
+            for (int i = 0; i < n; i++) {
+              const float x = (i + .5f * (row & 1) + r.r(-.15f, .15f)) / n * G, y = .06f + row * .0355f + r.r(-.006f, .006f), l = r.r(.19f, .29f), s = r.r(.08f, .30f) * (row & 1 ? -1.f : 1.f);
+              fold(x - l * .5f, y - l * s * .5f, x + l * .5f, y + l * s * .5f, r.r(-.014f, .014f), r.r(.0100f, .0145f), r.r(.0056f, .0090f), .42f, .42f, r.r(-.1f, .4f));
+            }
+          }
+        const float lim = part == 2 ? .0085f : .0065f;
+        for (float &q : h) q /= 1 + fabsf(q) / (lim * 2.2f);  // folds that cross do not pile up without end
+        // hollows: what lies lower than the cloth round it, within a centimetre and a half
+        const int rx = std::max(1, (int)(.015f / sx)), ry = std::max(1, (int)(.015f / sy));
+        for (int y = 0; y < N; y++) {
+          const float *q = &h[(size_t)y * N];
+          float s = 0;
+          for (int i = -rx; i <= rx; i++) s += q[i & (N - 1)];
+          for (int x = 0; x < N; x++) {
+            t[(size_t)y * N + x] = s / (2 * rx + 1);
+            s += q[(x + rx + 1) & (N - 1)] - q[(x - rx) & (N - 1)];
+          }
+        }
+        std::fill(b.begin(), b.end(), 0.f);
+        for (int y = 0; y < N; y++)
+          for (int i = -ry; i <= ry; i++) {
+            const float *q = &t[(size_t)std::min(std::max(y + i, 0), N - 1) * N];
+            float *o = &b[(size_t)y * N];
+            for (int x = 0; x < N; x++) o[x] += q[x] / (2 * ry + 1);
+          }
+        uint8_t *A = &out[(size_t)N * N * 4 * (part * 2)], *B = A + (size_t)N * N * 4;
+        for (int y = 0; y < N; y++)
+          for (int x = 0; x < N; x++) {
+            const size_t k = (size_t)y * N + x;
+            const float gx = (h[(size_t)y * N + ((x + 1) & (N - 1))] - h[(size_t)y * N + ((x - 1) & (N - 1))]) / (2 * sx);
+            const float gy = (h[(size_t)std::min(y + 1, N - 1) * N + x] - h[(size_t)std::max(y - 1, 0) * N + x]) / (2 * sy);
+            A[k * 4 + kind * 2] = MB::b8((gx * 127 + 128) / 255);
+            A[k * 4 + kind * 2 + 1] = MB::b8((gy * 127 + 128) / 255);
+            B[k * 4 + kind] = MB::b8((b[k] - h[k]) / .0050f);
+            if (!kind) B[k * 4 + 2] = MB::b8(h[k] / .012f + .5f), B[k * 4 + 3] = 255;
+          }
+      }
+  }
+  void makeCloth(const std::vector<uint8_t> &px) {
+    glGenTextures(1, &cloth);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, cloth);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, CLN, CLN, 6, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+  }
   // Height of the mirror plane: the street, the raised park or the fountain pool, whichever water is closest in view.
   float mirrorPlane(vec3 eye, vec3 fwd) const {
     float best = 1e9f, y = 0;
@@ -2759,20 +2927,20 @@ struct Renderer {
     H = h;
     if (msFb) {
       glDeleteFramebuffers(1, &msFb);
-      glDeleteRenderbuffers(1, &msCol);
+      glDeleteTextures(1, &msCol);
       glDeleteTextures(1, &msDep);
     }
     glGenFramebuffers(1, &msFb);
     glBindFramebuffer(GL_FRAMEBUFFER, msFb);
-    glGenRenderbuffers(1, &msCol);
-    glBindRenderbuffer(GL_RENDERBUFFER, msCol);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA16F, w, h);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msCol);
+    glGenTextures(1, &msCol);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msCol);
+    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_RGBA16F, w, h, GL_TRUE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, msCol, 0);
     glGenTextures(1, &msDep);
     glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msDep);
     glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_DEPTH_COMPONENT32F, w, h, GL_TRUE);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDep,
-                           0);  // a texture, so the post passes can read depth without a resolve
+                           0);  // textures, so the passes that follow can read single samples
     for (Target *t : {&hdr, &refl, &zT, &ssrT, &aoT, &aoB, &airT}) freeTarget(*t);
     for (auto &b : bloom) freeTarget(b);
     int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
@@ -3297,6 +3465,7 @@ struct Renderer {
     tex(TU_WEAR, GL_TEXTURE_2D, wear);
     tex(TU_WAVE, GL_TEXTURE_2D, wave);
     tex(TU_LEAF, GL_TEXTURE_2D_ARRAY, leaf);
+    tex(TU_CLOTH, GL_TEXTURE_2D_ARRAY, cloth);
     tex(TU_WORDS, GL_TEXTURE_2D, words);
     tex(TU_LDAT, GL_TEXTURE_2D, lDat);
     tex(TU_LIDX, GL_TEXTURE_2D, lIdx);
@@ -3480,9 +3649,6 @@ struct Renderer {
     }
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, msFb);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, hdr.fb);
-    glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     // post
     vec3 sp = v.eye + sun * 100.f;
     const float *m = VP.m;
@@ -3493,7 +3659,6 @@ struct Renderer {
     glDisable(GL_DEPTH_TEST);
     auto tri = [] { glDrawArrays(GL_TRIANGLES, 0, 3); };
     glBindVertexArray(emptyVao);
-    tex(TU_A, GL_TEXTURE_2D, hdr.tex);
     const bool river = v.eye.x < -150 || v.eye.x > 1500 || v.eye.y > 25;
     const float th = tanf(v.fov * .5f);
     const vec3 rt = norm(cross(fwd, upv)), rgt = rt * (th * W / H), top = cross(rt, fwd) * th;
@@ -3502,26 +3667,20 @@ struct Renderer {
       p.v3("uRight", rgt);
       p.v3("uUp", top);
     };
-    if (raining || ((river || fr.envA.x > .05f) && !lite)) {  // wet streets, open water and, after dark, polished asphalt mirror what is on the screen
-      tex(TU_A, GL_TEXTURE_2D, hdr.tex);
-      glGenerateMipmap(GL_TEXTURE_2D);
-      full(ssrT);
-      common(ssr, v.eye, (float)ssrT.w, (float)ssrT.h);
-      ssr.m("uVP", VP);
-      rays(ssr);
-      tri();
-      glBindFramebuffer(GL_FRAMEBUFFER, hdr.fb);
-      glViewport(0, 0, W, H);
-      tex(TU_D, GL_TEXTURE_2D, ssrT.tex);
-      ssrMix.use();
-      glEnable(GL_BLEND);
-      glBlendFuncSeparate(GL_DST_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
-      tri();
-      glDisable(GL_BLEND);
-    }
-    if ((!air_.empty() && !lite) || !halos.empty()) {
+    full(aoT);
+    common(ao, v.eye, (float)aoT.w, (float)aoT.h);
+    ao.m("uP", P);
+    ao.i("uSteps", 2 + tier);
+    tri();
+    full(aoB);
+    common(blur, v.eye, (float)aoT.w, (float)aoT.h);
+    tex(TU_A, GL_TEXTURE_2D, aoT.tex);
+    blur.v3("uSunS", ss);
+    tri();
+    const bool beams = !air_.empty() && !lite, mist = beams || !halos.empty();
+    if (mist) {  // light in the air
       full(airT);
-      if (!air_.empty() && !lite) {
+      if (beams) {
         common(air, v.eye, (float)airT.w, (float)airT.h);
         rays(air);
         glUniform4fv(air.u("uL"), (GLsizei)air_.size(), &air_[0].x);
@@ -3543,15 +3702,32 @@ struct Renderer {
         glDisable(GL_BLEND);
         glBindVertexArray(emptyVao);
       }
+    }
+    full(hdr);
+    common(resolve, v.eye, fw, fh);
+    tex(TU_C, GL_TEXTURE_2D_MULTISAMPLE, msCol);
+    tex(TU_D, GL_TEXTURE_2D, airT.tex);
+    tex(TU_E, GL_TEXTURE_2D, aoB.tex);
+    resolve.f("uMist", mist ? 1.f : 0.f);
+    tri();
+    tex(TU_C, GL_TEXTURE_2D_MULTISAMPLE, msDep);
+    tex(TU_A, GL_TEXTURE_2D, hdr.tex);
+    if (raining || ((river || fr.envA.x > .05f) && !lite)) {  // wet streets, open water and, after dark, polished asphalt mirror what is on the screen
+      tex(TU_A, GL_TEXTURE_2D, hdr.tex);
+      glGenerateMipmap(GL_TEXTURE_2D);
+      full(ssrT);
+      common(ssr, v.eye, (float)ssrT.w, (float)ssrT.h);
+      ssr.m("uVP", VP);
+      rays(ssr);
+      tri();
       glBindFramebuffer(GL_FRAMEBUFFER, hdr.fb);
       glViewport(0, 0, W, H);
-      tex(TU_A, GL_TEXTURE_2D, airT.tex);
-      copy.use();
+      tex(TU_D, GL_TEXTURE_2D, ssrT.tex);
+      ssrMix.use();
       glEnable(GL_BLEND);
-      glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+      glBlendFuncSeparate(GL_DST_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
       tri();
       glDisable(GL_BLEND);
-      tex(TU_A, GL_TEXTURE_2D, hdr.tex);
     }
     {
       const bool cut = len(v.eye - lastEye) > 12 || fabsf(gEnv.hour - lastHour) > .2f;
@@ -3571,15 +3747,6 @@ struct Renderer {
       glDisable(GL_BLEND);
       tex(TU_METER, GL_TEXTURE_2D, eyeT.tex);
     }
-    full(aoT);
-    common(ao, v.eye, (float)aoT.w, (float)aoT.h);
-    ao.m("uP", P);
-    tri();
-    full(aoB);
-    common(blur, v.eye, (float)aoT.w, (float)aoT.h);
-    tex(TU_A, GL_TEXTURE_2D, aoT.tex);
-    blur.v3("uSunS", ss);
-    tri();
     down.use();
     for (int i = 0; i < BL; i++) {
       full(bloom[i]);
@@ -3588,6 +3755,7 @@ struct Renderer {
       tri();
     }
     up.use();
+    up.f("uK", .85f);  // each wider glow a little weaker than the one inside it
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
     for (int i = BL - 1; i > 0; i--) {
@@ -3611,6 +3779,7 @@ struct Renderer {
     post.f("uSat", v.sat);
     post.f("uNear", nearZ);
     post.f("uFar", farZ);
+    post.f("uCrisp", v.vhs > .01f || !tier ? 0.f : .13f);
     tri();
     halos.clear();
     clockStop();
@@ -28554,6 +28723,7 @@ static void lanternLights(vec3 eye) {
     if (e.kind == 5) {
       float d = len(e.p - eye);
       if (d < 75) v.push_back({d, e.p});
+      if (d < 260) R.halo(e.p, vec3{1.f, .78f, .48f} * (.45f * gEnv.night()), 1.f);
     }
   size_t n = std::min<size_t>(v.size(), 12);
   std::partial_sort(v.begin(), v.begin() + n, v.end(), [](auto &a, auto &b) { return a.first < b.first; });
@@ -65431,6 +65601,7 @@ inline void Traffic::drawSignals(MB &b, vec3 eye) {
         continue;
       }
       R.inst(&signalArt.m[s], X * mTrans({0, (s - 1) * .3f, 0}));
+      if (dark > .1f && D < 260) R.halo(h.p + h.n * .15f + vec3{0, (s - 1) * .3f, 0}, glow[s] * (dark * .6f), .7f, h.n);
       if (dark > .3f && D < 60 && lights < 14 && h.p.y > 4) {
         lights++;
         R.light(h.p + h.n * .7f + vec3{0, (s - 1) * .3f, 0}, glow[s] * (dark * .8f), 9);
