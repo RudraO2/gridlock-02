@@ -1248,7 +1248,7 @@ void main(){
   } else if(id==25){                               // grass: clumps, blades close by, worn paths and fallen leaves
     vec2 p=vP.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,bl=1.-smoothstep(.006,.03,fg),tu=ns(p*.71+.2),b=.5,b2=.5;      // tu: tufts a hand wide
     if(bl>0.){ mat2 M=mat2(.8,.6,-.6,.8); b=texture(uNoise,p*vec2(.92,.23)).b; b2=texture(uNoise,M*p*vec2(.27,.85)+.4).b; }      // blades lie across each other in two directions
-    alb=desat(alb,.52)*vec3(1.,1.02,.88)*(.52+.34*l+.24*q)*(.74+.52*g)*mix(vec3(.90,1.02,.86),vec3(1.22,1.03,.76),smoothstep(.30,.72,ns(p*.037+.6))); alb*=(.72+.56*tu)*mix(1.,.30+1.05*max(b,b2)+.40*min(b,b2),bl);
+    alb=desat(alb,.46)*vec3(1.,1.01,.88)*(.52+.34*l+.24*q)*(.74+.52*g)*mix(vec3(.90,1.02,.86),vec3(1.22,1.03,.76),smoothstep(.30,.72,ns(p*.037+.6))); alb*=(.72+.56*tu)*mix(1.,.30+1.05*max(b,b2)+.40*min(b,b2),bl);
     float dry=smoothstep(.62,.80,ns(p*.05+.13)+.20*(q-.5)+.10*(tu-.5)); alb=mix(alb,vec3(.150,.118,.075)*(.62+.45*q+.35*g),dry*.72);
     vec4 lf=litter(p,.03+.42*smoothstep(.42,.70,n0.a*.6+n1.a*.4),fg); alb*=1.-.35*lf.a*(1.-lf.a); alb=mix(alb,lf.rgb*.92,lf.a); rough=.92; wrap=.25; if(hi) { bh=((max(b,b2)+g)*bl*.5+tu*.6)*(1.-lf.a)+q*.4; bk=.016*bl+.005; }; alb*=mix(1.,mix(.72,.88,uNight),uWet)*(1.+.8*uNight);
   } else if(id==26){                               // rock: weathered beds that tilt a little, broken by joints, with stains running down and lichen on the ledges
@@ -23839,18 +23839,22 @@ struct Kit {
   void grove(float x, float y, float z, float h, unsigned leaf, int seed, bool fine) {
     Rng r(seed);
     MB m = mb();
-    m.st = S(0x4a3a2c, M_WOOD, .9f, 0, 1);
+    m.st = S(0x51493f, M_WOOD, .9f, 0, 1);
     m.cyl({x, y - .4f, z}, {x + r.r(-.2f, .2f), y + h * .5f, z}, h * .028f, h * .016f, fine ? 7 : 4, false);
     vec3 c{x, y + h * .66f, z}, lc = rgb(leaf) * r.r(.8f, 1.1f);
     if (!fine) {
       m.crown(c, {h * .27f, h * .34f, h * .27f}, lc * .9f, (float)seed);
       return;
     }
-    for (int b = 0; b < 4; b++) {
-      float a = TAU * b / 4 + r.r(0, 1);
-      m.cyl({x, y + h * r.r(.3f, .45f), z}, {x + cosf(a) * h * .16f, y + h * .66f, z + sinf(a) * h * .16f}, h * .012f, h * .006f, 5, false);
+    const vec3 e{h * .27f, h * .32f, h * .27f};
+    std::vector<vec3> tips{c + vec3{0, e.y * .70f, 0}, c + vec3{0, e.y * .15f, 0}};
+    m.cyl({x, y + h * .5f, z}, tips[0], h * .013f, h * .003f, 4, false);
+    for (int b = 0; b < 11; b++) {  // limbs all round, the lower ones first
+      const float a = 2.4f * b + r.r(-.3f, .3f), up = lerp(-.55f, .55f, b / 10.f) + r.r(-.1f, .1f), q = sqrtf(1 - up * up) * r.r(.66f, .88f);
+      tips.push_back(c + vec3{cosf(a) * q, up, sinf(a) * q} * e);
+      m.cyl({x, y + h * lerp(.30f, .50f, b / 10.f), z}, tips.back(), h * .009f, h * .003f, 3, false);
     }
-    m.foliage(c, {h * .27f, h * .34f, h * .27f}, 78, h * .185f, lc, r);
+    m.foliage(c, e, 91, h * .165f, lc, r, &tips);
     solid(SOL_CYL, {x, 0, z}, {.2f, 0, .2f}, 0, y - .5f, y + 3, y + 3, SF_WOOD, true);
   }
   static unsigned fall(Rng &r) {
