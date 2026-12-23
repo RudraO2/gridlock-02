@@ -3389,6 +3389,13 @@ struct Renderer {
     all.push_back(&dyn);
     for (auto &q : fades)
       if (!q.rest) all.erase(std::find(all.begin(), all.end(), q.m));
+    {  // the nearest first, so that what lies behind them is dropped before it gets a colour
+      auto gap = [&](const GpuMesh *m) {
+        const vec3 d{std::max(0.f, fabsf(m->c.x - v.eye.x) - m->h.x), std::max(0.f, fabsf(m->c.y - v.eye.y) - m->h.y), std::max(0.f, fabsf(m->c.z - v.eye.z) - m->h.z)};
+        return m == &dyn ? -1 : dot(d, d);
+      };
+      std::stable_sort(all.begin(), all.end(), [&](const GpuMesh *a, const GpuMesh *b) { return gap(a) < gap(b); });
+    }
     if (mirror) {  // mirrored scene for the puddles; only the part of the screen that shows them is worth drawing
       full(refl);
       glEnable(GL_SCISSOR_TEST);
@@ -3418,6 +3425,19 @@ struct Renderer {
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
     glEnable(GL_MULTISAMPLE);
     see(view, all, v.eye, px, 0, 1e9f, &veil);
+    {  // Walls are few triangles and hide most of the city: their depth alone goes first, a touch farther off than they are, and nothing behind them is ever
+       // coloured. A point costs far more than a corner, above all under lamps.
+      glEnable(GL_POLYGON_OFFSET_FILL);
+      glPolygonOffset(1, 1);
+      glDrawBuffer(GL_NONE);
+      depth.use();
+      depth.m("uVP", VP);
+      depth.f("uGust", gTime);
+      solidSides(FM_WALL, false);
+      play(FM_WALL);
+      glDrawBuffer(GL_COLOR_ATTACHMENT0);
+      glDisable(GL_POLYGON_OFFSET_FILL);
+    }
     opaque(scene, VP, v.eye, fw, fh, inMain);
     if (!fades.empty()) {
       static const GLbitfield some[] = {0, 1, 9, 11, 15};
