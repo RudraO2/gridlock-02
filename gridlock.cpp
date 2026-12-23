@@ -31908,8 +31908,8 @@ static void wheelBend(int kind, int w, const vec3 *d, float &toe,
   const VehSpec &s = VEH[kind];
   vec3 h{w < 2 ? s.axF : s.axR, s.wheelR, w & 1 ? s.track : -s.track};
   auto z = [&](float x, float y) { return latticeAt(s, d, {h.x + x, h.y + y, h.z}).z; };
-  toe = clampf((z(.5f, 0) - z(-.5f, 0)) * .9f, -.32f, .32f);
-  camber = clampf((z(0, .5f) - z(0, 0)) * 1.1f, -.42f, .42f);
+  toe = clampf((z(.5f, 0) - z(-.5f, 0)) * .7f, -.16f, .16f);
+  camber = clampf((z(0, .5f) - z(0, 0)) * .9f, -.26f, .26f);
 }
 
 enum VehPart {
@@ -45328,11 +45328,11 @@ struct Hull {
           if (j == 2) p.z *= tuck;
           shape[n0] = p;
           if (e == 0 || j != 1 || k == 0 || k == LZ - 1) skin[n++] = n0;
-          float cx = std::min(sx * (e == 0   ? .90f
-                                    : e == 1 ? .68f
-                                             : .20f),
-                              e == 0 ? .95f : .62f),
-                cz = k == 0 || k == LZ - 1 ? std::min(sz * .72f, .46f) : .22f, cy = j == 2 ? std::min(sy * .60f, .55f) : .16f;
+          float cx = std::min(sx * (e == 0   ? .64f
+                                    : e == 1 ? .44f
+                                             : .15f),
+                              e == 0 ? .66f : .42f),  // half a metre of crumple at the ends: it shows, and the wheels stay where they belong
+                cz = k == 0 || k == LZ - 1 ? std::min(sz * .52f, .32f) : .16f, cy = j == 2 ? std::min(sy * .50f, .42f) : .14f;
           lo[n0] = {i < 3 ? -.12f : -cx, -cy, k < 2 ? -.14f : -cz};
           hi[n0] = {i > 3 ? .12f : cx, j == 0 ? .22f : j == 2 && e == 1 && !tall ? .44f : .26f, k < 2 ? cz : .14f};
           give[n0] = e == 0 ? 1 : e == 1 ? .7f : j == 2 ? .5f : .34f;
@@ -45340,7 +45340,7 @@ struct Hull {
     vec3 b = h * h;
     float m = s.mass;
     invI = vec3{1 / (m * (b.y + b.z) * .42f), 1 / (m * (b.x + b.z) * .30f), 1 / (m * (b.x + b.y) * .34f)};
-    yield = m * 11.5f;
+    yield = m * 21;  // what it takes to bend it, as a pull on every node that is pressed on
     R = len(h) + .15f;
   }
 };
@@ -45379,7 +45379,7 @@ struct Shell {
   Vehicle *c = nullptr;
   const Hull *h = nullptr;
   vec3 X, Y, Z, O, G, lo, hi, P[LN], i0, i1, i2, v0;
-  float im = 0, work = 0, bang = 0, slide = 0;
+  float im = 0, work = 0, bang = 0, slide = 0, stout = 1;  // stout: counts for so many cars of its size when two meet
   vec3 at, away, l0, l1, slideP, slideV, move;
   int foe = -1;
   bool deep = false;  // work: energy lost to metal per kilogram; bang: hardest closing speed this tick, at: where, away: which way is out of the other body
@@ -45404,6 +45404,9 @@ struct Shell {
   }  // stands like a rock
   void set(Vehicle &v) {
     pose(v);
+    stout = v.driver == DR_PLAYER && v.s().cls == VC_CAR ? 1.4f : 1;  // whoever plays pushes his way through the traffic instead of sticking in it
+    im /= stout;
+    i0 = i0 / stout, i1 = i1 / stout, i2 = i2 / stout;
     work = bang = slide = 0;
     foe = -1;
     deep = false;
@@ -46211,12 +46214,12 @@ static void resolve(std::vector<Hit> &hits, float dt) {
     h.mt = kt > 0 ? 1 / kt : 0;
     h.left = h.depth - .012f;
     bool ca = a.c->s().cls == VC_CAR, cb = b && b->c->s().cls == VC_CAR;
-    if (h.v0 < 1.1f || !(ca || cb)) {
-      h.e = h.v0 > 1 ? .12f : 0;
+    if (h.v0 < 2.6f || !(ca || cb)) {  // at walking pace bumpers and doors spring back: a tap in the traffic leaves no dent
+      h.e = h.v0 > 1 ? .16f : 0;
       h.part = b ? .5f : 1;
       continue;
     }
-    float ya = ca ? a.h->yield : 1e9f, yb = cb ? b->h->yield : 1e9f;
+    float ya = ca ? a.h->yield * a.stout : 1e9f, yb = cb ? b->h->yield * b->stout : 1e9f;
     if (ca && cb) {
       const float A = ya, B = yb;
       if (fabsf(dot(h.n, a.Z)) > .7f) ya = std::min(A, B * 3.5f);
@@ -46453,8 +46456,8 @@ static void driveCar(Shell &b, float dt) {
     } else if (c.gear > 1 && a < gearTop(s, f, c.gear - 1) * (thr > .8f ? .72f : .5f))
       c.gear--;
   }
-  float fine = lerp(.5f, 1.f, sat((c.health - .08f) / .45f));
-  if (c.health < .25f && fmodf(gTime * 1.7f + c.id, 1.f) < .22f) fine *= .3f;  // a hurt engine loses power, then stutters
+  float fine = lerp(.70f, 1.f, sat(c.health / .28f));
+  if (c.health < .09f && fmodf(gTime * 1.7f + c.id, 1.f) < .16f) fine *= .45f;  // dents do not slow it down; an engine that smokes loses some power, and one about to burn stutters
   float push = 0;
   if (thr != 0 && c.shiftT <= 0 && x < 1.03f) {
     float q = std::max(x, .3f);
@@ -46506,10 +46509,11 @@ static void driveCar(Shell &b, float dt) {
     if (z > T * .85f && c.susp[w] < .8f && vd > slam) slam = vd, slamP = hub[w] - b.O;
     c.susp[w] = clampf(z / T, 0, 1.45f);  // past its stop the wheel goes up into the arch, not into the road
     bool front = w < 2;
-    float st = (front ? c.steer : 0) + c.toe[w], cs = cosf(st), sn = sinf(st);
+    const float toe = clampf(c.toe[w] * lerp(.10f, .03f, sat(c.health / .3f)), -.014f, .014f);  // a crooked wheel is there to be seen. Only a wreck pulls to one side
+    float st = (front ? c.steer : 0) + toe, cs = cosf(st), sn = sinf(st);
     vec3 u = norm(projPlane(X * cs + Z * sn, n)), r = cross(u, n);
     float vx = dot(vc, u), vy = dot(vc, r), hold = N0[w] / CAR_G / dt, over = N[w] / N0[w],
-          mu = s.grip * (front ? f.front : f.rear) * surfaceGrip(g[w].surf) * wet * (1.04f - .06f * std::min(over, 3.f)) * (1 - 1.1f * fabsf(c.toe[w])),
+          mu = s.grip * (front ? f.front : f.rear) * surfaceGrip(g[w].surf) * wet * (1.04f - .06f * std::min(over, 3.f)) * (1 - 1.1f * fabsf(toe)),
           F = mu * N[w];
     float drive = push * (front ? s.drive : 1 - s.drive) * .5f, stop = brk * s.brake * N[w] + (c.thr < .05f ? .045f : .012f) * N[w], fx_, fy;
     bool lock4 = c.in.hand && !front;
@@ -46570,8 +46574,8 @@ static void driveCar(Shell &b, float dt) {
   if (slam > 6.3f && c.hitT > .15f) {  // down hard from a height: the springs go solid, the floor buckles, things shake loose
     float full = 0;
     const vec3 l = b.turnIn(slamP);
-    dent(c, -1, l + vec3{0, .1f, 0}, {0, 1, 0}, clampf((slam - 6) * .022f, 0, .20f), full);
-    c.health = std::max(0.f, c.health - (slam - 6) * (slam - 6) * .0022f);
+    dent(c, -1, l + vec3{0, .1f, 0}, {0, 1, 0}, clampf((slam - 6) * .012f, 0, .10f), full);
+    c.health = std::max(0.f, c.health - (slam - 6) * (slam - 6) * .0008f);
     fx.sparks(b.O + slamP, c.v * .5f, 10);
     fx.dust(b.O + slamP, c.v * .2f, .3f);
     noiseAt(SX_CRASH, b.G, clampf(slam * .035f, .2f, .55f), .8f);
@@ -46677,18 +46681,18 @@ static void shed(Vehicle &c, float bang, vec3 out) {
     hood = std::max(hood, std::max(-D(LX - 1, 2, k).x * .8f, D(LX - 2, 2, k).y * 2));
     boot = std::max(boot, std::max(D(0, 2, k).x * .8f, D(1, 2, k).y * 2));
   }
-  test(VP_BUMP_F, f, .10f, bang > 9 ? .33f : 9);
-  test(VP_BUMP_R, b, .10f, bang > 9 ? .33f : 9);
-  test(VP_HOOD, hood, .20f, bang > 17 ? .52f : 9);
-  test(VP_TRUNK, boot, .20f, bang > 15 ? .50f : 9);
-  test(VP_LAMP_L, len(D(LX - 1, 1, 0)), 9, .07f);
-  test(VP_LAMP_R, len(D(LX - 1, 1, LZ - 1)), 9, .07f);
+  test(VP_BUMP_F, f, .20f, bang > 14 ? .36f : 9);
+  test(VP_BUMP_R, b, .20f, bang > 14 ? .36f : 9);
+  test(VP_HOOD, hood, .30f, bang > 24 ? .46f : 9);
+  test(VP_TRUNK, boot, .28f, bang > 20 ? .44f : 9);
+  test(VP_LAMP_L, len(D(LX - 1, 1, 0)), 9, .15f);
+  test(VP_LAMP_R, len(D(LX - 1, 1, LZ - 1)), 9, .15f);
   for (int part : {VP_DOOR_FL, VP_DOOR_FR, VP_DOOR_RL, VP_DOOR_RR}) {
     bool rt = part & 1 ? part == VP_DOOR_FR || part == VP_DOOR_RR : false;
     rt = part == VP_DOOR_FR || part == VP_DOOR_RR;
     int i = doorNode(c.s(), c.s().door.x + (part >= VP_DOOR_RL ? -1.05f : .1f));
     float z = D(i, 1, rt ? LZ - 1 : 0).z * (rt ? -1 : 1);
-    test(part, z, .13f, bang > 11 ? .30f : 9);
+    test(part, z, .19f, bang > 18 ? .29f : 9);
   }
   auto shake = [&](int i, int j, int k) {
     int n = (i * LY + j) * LZ + k;
@@ -46703,14 +46707,14 @@ static void shed(Vehicle &c, float bang, vec3 out) {
     gl = std::max(gl, shake(i, 2, 0));
     gt = std::max(gt, shake(i, 2, LZ - 1));
   }
-  test(VP_GLASS_F, gf, 9, .115f);
-  test(VP_GLASS_R, gr, 9, .17f);
-  test(VP_GLASS_L, gl, 9, .11f);
-  test(VP_GLASS_RT, gt, 9, .11f);
+  test(VP_GLASS_F, gf, 9, .15f);
+  test(VP_GLASS_R, gr, 9, .19f);
+  test(VP_GLASS_L, gl, 9, .14f);
+  test(VP_GLASS_RT, gt, 9, .14f);
   // A wheel hangs on by a lot of steel. Only the worst hits take one, never more than one of a car, and not while others still lie about
-  if (bang > 21 && !(c.broken >> VP_WHEEL_FL & 15) && debris.wheels() < 2) {
+  if (bang > 27 && !c.stolen && !(c.broken >> VP_WHEEL_FL & 15) && debris.wheels() < 2) {  // never the player's: on three wheels nobody has fun
     int worst = -1;
-    float most = .44f + .16f * nodeNoise(c.gen, 0, 7);
+    float most = .30f + .10f * nodeNoise(c.gen, 0, 7);
     for (int w = 0; w < 4; w++)
       if (float d = len(latticeAt(c.s(), c.d, wheelHub(c.kind, w, SUSP_REST, nullptr))); d > most) most = d, worst = w;
     if (worst >= 0) tearOff(c, VP_WHEEL_FL + worst, out + c.right() * (worst & 1 ? 2.f : -2.f));
@@ -46733,15 +46737,16 @@ static void aftermath(Vehicle &c) {
   const vec3 at = c.at({c.s().half.x * .8f, c.s().cy, 0});
   float in = 0;
   for (int q = 0; q < LZ; q++) in = std::max(in, -c.d[((LX - 1) * LY + 1) * LZ + q].x);
-  if (in > .22f && c.boil == 0 && c.kind != VK_BUS && c.kind != VK_SPORT) c.boil = r.r(16, 30), noiseAt(SX_SPRAY, at, .5f, .7f);
-  if (in > .28f && bang > 11 && c.stuck == 0 && r.chance(c.driver == DR_PLAYER ? .22f : .4f)) c.stuck = r.r(4, 12);
+  if (in > .30f && bang > 12 && c.boil == 0 && c.kind != VK_BUS && c.kind != VK_SPORT) c.boil = r.r(16, 30), noiseAt(SX_SPRAY, at, .5f, .7f);
+  if (in > .30f && bang > 15 && c.stuck == 0 && c.driver != DR_PLAYER && r.chance(.35f)) c.stuck = r.r(3, 8);
 }
 // After the contacts of a tick: health, parts, sound, sparks and the news.
 static void suffer(Shell &s, int by) {
   Vehicle &c = *s.c;
   float hard = c.kind == VK_BUS || c.kind == VK_TRUCK ? .55f : 1;
   if (s.work > .02f && !c.wrecked) {
-    c.health = std::max(0.f, c.health - s.work / 760 * hard);
+    // Joules per kilogram. The player's car takes some seven walls at 100 km/h before it burns, others rather fewer, and scrapes cost nothing but paint
+    c.health = std::max(0.f, c.health - std::max(0.f, s.work - .06f) / (c.driver == DR_PLAYER ? 2600.f : c.driver == DR_COP ? 1900.f : 1500.f) * hard);
     c.blame = by;
   }
   if (s.bang > 1.6f) {
@@ -46803,7 +46808,7 @@ static void upkeep(Vehicle &c, float dt) {
             fx.sparks(c.at({m.x, .03f, r.r(-.6f, .6f)}), c.v * .8f, 2);
           }
         }
-        if (r.chance((p == VP_HOOD ? sat((sp - 20) / 25) * 1.2f : .10f * sat(sp / 30)) * dt)) tearOff(c, p, p == VP_HOOD ? vec3{0, 6, 0} : vec3{0, 1, 0});
+        if (r.chance((p == VP_HOOD ? sat((sp - 28) / 20) * .8f : .04f * sat(sp / 30)) * dt)) tearOff(c, p, p == VP_HOOD ? vec3{0, 6, 0} : vec3{0, 1, 0});
       }
   if (c.hitT >= .35f && c.hitT - dt < .35f && c.hitV > 6.5f && !c.wrecked && c.s().cls == VC_CAR) aftermath(c);
   if (c.stuck > 0) {
