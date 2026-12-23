@@ -1,0 +1,260 @@
+name,pass,what,ms,triangles,calls,cover
+walk,main,P_BASE,1.8490,379204,172,0.539
+walk,main,P_WALL,1.4958,40664,89,0.471
+walk,main,P_GROUND,0.7994,3661,72,0.529
+walk,finish,POST,0.3960,1,1,0.000
+walk,ao,AO,0.2255,1,1,0.000
+walk,shadow 1,copy,0.2087,0,0,0.000
+walk,shadow 0,no colour,0.2056,277762,52,0.882
+walk,shadow 1,no colour,0.1953,370769,130,0.032
+walk,hdr,RESOLVE,0.1637,1,1,0.000
+walk,shadow 2,no colour,0.1217,199492,70,0.005
+walk,shadow 2,copy,0.1047,0,0,0.000
+walk,bloom,DOWN,0.0997,5,5,0.000
+walk,main,P_CUT,0.0977,21212,89,0.032
+walk,main,P_RICH,0.0882,2090,36,0.009
+walk,ao blur,BLUR,0.0870,1,1,0.000
+walk,main,clear,0.0859,0,0,0.000
+walk,main,P_PANE,0.0739,3130,10,0.067
+walk,depth,LINZ,0.0661,1,1,0.000
+walk,shadow 1,DEPTH,0.0419,15986,50,0.002
+walk,bloom,UP,0.0361,4,4,0.000
+walk,meter,METER,0.0344,1,1,0.000
+walk,shadow 0,DEPTH,0.0342,3864,18,0.008
+walk,shadow 2,DEPTH,0.0256,24744,27,0.001
+walk,shadow 0,clear,0.0177,0,0,0.000
+walk,main,SKY,0.0165,1,1,0.029
+walk,main,PART,0.0129,380,1,0.041
+person,main,P_BASE,1.5822,277530,142,0.705
+person,main,P_RICH,0.9866,358,33,0.270
+person,main,P_WALL,0.7166,14495,77,0.375
+person,main,P_GROUND,0.7131,1777,54,0.522
+person,finish,POST,0.4367,1,1,0.000
+person,ao,AO,0.2614,1,1,0.000
+person,shadow 1,no colour,0.2455,452797,105,0.004
+person,shadow 0,no colour,0.2173,303964,51,1.671
+person,shadow 1,copy,0.2076,0,0,0.000
+person,hdr,RESOLVE,0.1569,1,1,0.000
+person,shadow 2,no colour,0.1414,228904,75,0.000
+person,bloom,DOWN,0.1212,5,5,0.000
+person,shadow 2,copy,0.1036,0,0,0.000
+person,main,P_CUT,0.1011,9534,74,0.040
+person,ao blur,BLUR,0.0854,1,1,0.000
+person,main,clear,0.0852,0,0,0.000
+person,depth,LINZ,0.0615,1,1,0.000
+person,bloom,UP,0.0359,4,4,0.000
+person,meter,METER,0.0343,1,1,0.000
+person,main,P_PANE,0.0290,4394,13,0.008
+person,shadow 0,DEPTH,0.0233,738,23,0.000
+person,shadow 2,DEPTH,0.0160,14996,26,0.000
+person,shadow 0,clear,0.0152,0,0,0.000
+person,shadow 1,DEPTH,0.0130,3830,36,0.000
+person,main,SKY,0.0120,1,1,0.013
+person,main,PART,0.0049,402,1,0.004
+personnight,main,P_BASE,3.7064,248684,152,0.758
+personnight,main,P_RICH,1.7726,890,26,0.517
+personnight,main,P_WALL,1.2187,18217,60,0.554
+personnight,main,P_GROUND,0.9142,3159,66,0.375
+personnight,finish,POST,0.5009,1,1,0.000
+personnight,shadow 0,no colour,0.4269,285210,87,4.972
+personnight,ao,AO,0.2675,1,1,0.000
+personnight,air,AIR,0.2507,1,1,0.000
+personnight,shadow 1,no colour,0.2429,393059,113,0.000
+personnight,reflections,SSR,0.2342,1,1,0.000
+personnight,shadow 1,copy,0.2095,0,0,0.000
+personnight,hdr,SSRMIX,0.1910,1,1,0.000
+personnight,hdr,RESOLVE,0.1751,1,1,0.000
+personnight,shadow 2,no colour,0.1332,212444,74,0.000
+personnight,shadow 2,copy,0.1046,0,0,0.000
+personnight,hdr,mip levels,0.1007,0,0,0.000
+personnight,main,P_CUT,0.0989,6447,55,0.028
+personnight,bloom,DOWN,0.0982,5,5,0.000
+personnight,main,clear,0.0858,0,0,0.000
+personnight,ao blur,BLUR,0.0857,1,1,0.000
+personnight,depth,LINZ,0.0593,1,1,0.000
+personnight,bloom,UP,0.0358,4,4,0.000
+personnight,meter,METER,0.0342,1,1,0.000
+personnight,main,P_PANE,0.0302,1152,4,0.002
+personnight,shadow 1,DEPTH,0.0249,7456,48,0.000
+personnight,shadow 0,DEPTH,0.0229,974,17,0.000
+personnight,shadow 0,clear,0.0150,0,0,0.000
+personnight,main,SKY,0.0144,1,1,0.010
+personnight,shadow 2,DEPTH,0.0114,9822,24,0.000
+personnight,main,PART,0.0035,296,1,0.001
+personnight,air,HALO,0.0011,290,1,0.000
+row,main,P_BASE,2.1673,306442,74,0.711
+row,main,P_WALL,1.3920,18168,36,0.546
+row,main,P_GROUND,0.7000,144,8,0.472
+row,main,P_CUT,0.5081,32772,25,0.126
+row,finish,POST,0.4432,1,1,0.000
+row,mirror,P_BASE low,0.3073,259529,86,0.171
+row,ao,AO,0.2432,1,1,0.000
+row,shadow 1,copy,0.2104,0,0,0.000
+row,mirror,P_WALL low,0.1930,25517,58,0.207
+row,hdr,RESOLVE,0.1739,1,1,0.000
+row,ao blur,BLUR,0.1520,1,1,0.000
+row,shadow 0,no colour,0.1302,231902,47,0.384
+row,shadow 1,no colour,0.1153,203912,66,0.018
+row,shadow 2,no colour,0.1090,173013,67,0.000
+row,shadow 2,copy,0.1050,0,0,0.000
+row,bloom,DOWN,0.1021,5,5,0.000
+row,main,clear,0.0857,0,0,0.000
+row,depth,LINZ,0.0854,1,1,0.000
+row,shadow 0,DEPTH,0.0709,5472,13,0.052
+row,mirror,P_CUT low,0.0549,33802,58,0.015
+row,main,PART,0.0548,2806,1,0.057
+row,mirror,P_RICH low,0.0514,1772,34,0.002
+row,shadow 2,DEPTH,0.0393,32439,30,0.000
+row,bloom,UP,0.0365,4,4,0.000
+row,meter,METER,0.0349,1,1,0.000
+row,shadow 1,DEPTH,0.0240,6432,31,0.007
+row,shadow 0,clear,0.0155,0,0,0.000
+row,main,SKY,0.0111,1,1,0.005
+row,mirror,SKY,0.0076,1,1,0.004
+row,mirror,clear,0.0064,0,0,0.000
+row,mirror,PART,0.0051,2806,1,0.005
+row,main,P_RICH,0.0029,272,2,0.000
+row,mirror,P_GROUND low,0.0007,1091,32,0.000
+carnight,main,P_BASE,3.8311,473407,208,0.783
+carnight,main,P_WALL,1.6029,33746,67,0.491
+carnight,main,P_GROUND,1.0339,3427,67,0.431
+carnight,finish,POST,0.4346,1,1,0.000
+carnight,shadow 0,no colour,0.4345,399468,99,4.155
+carnight,reflections,SSR,0.4060,1,1,0.000
+carnight,hdr,SSRMIX,0.3421,1,1,0.000
+carnight,air,AIR,0.2933,1,1,0.000
+carnight,main,P_CUT,0.2871,19156,92,0.021
+carnight,shadow 1,no colour,0.2456,428643,150,0.000
+carnight,ao,AO,0.2396,1,1,0.000
+carnight,shadow 1,copy,0.2138,0,0,0.000
+carnight,main,P_PANE,0.1875,9358,9,0.059
+carnight,hdr,RESOLVE,0.1854,1,1,0.000
+carnight,shadow 2,no colour,0.1158,179393,81,0.000
+carnight,hdr,mip levels,0.1115,0,0,0.000
+carnight,shadow 2,copy,0.1070,0,0,0.000
+carnight,bloom,DOWN,0.1007,5,5,0.000
+carnight,main,clear,0.0892,0,0,0.000
+carnight,ao blur,BLUR,0.0874,1,1,0.000
+carnight,depth,LINZ,0.0734,1,1,0.000
+carnight,shadow 1,DEPTH,0.0700,23550,56,0.000
+carnight,main,P_RICH,0.0461,2866,44,0.000
+carnight,main,PART,0.0387,206,1,0.161
+carnight,bloom,UP,0.0369,4,4,0.000
+carnight,meter,METER,0.0353,1,1,0.000
+carnight,shadow 2,DEPTH,0.0283,24852,32,0.000
+carnight,shadow 0,DEPTH,0.0216,2208,30,0.000
+carnight,main,SKY,0.0170,1,1,0.014
+carnight,shadow 0,clear,0.0151,0,0,0.000
+carnight,air,HALO,0.0010,214,1,0.000
+rownight,main,P_BASE,3.0258,309057,74,0.708
+rownight,main,P_WALL,1.9389,18218,37,0.546
+rownight,main,P_GROUND,1.0317,144,8,0.475
+rownight,main,P_CUT,0.6692,32614,24,0.126
+rownight,shadow 0,no colour,0.6543,410121,112,3.375
+rownight,finish,POST,0.4324,1,1,0.000
+rownight,reflections,SSR,0.3989,1,1,0.000
+rownight,mirror,P_BASE low,0.3703,260513,87,0.177
+rownight,hdr,SSRMIX,0.3683,1,1,0.000
+rownight,mirror,P_WALL low,0.2674,25517,58,0.203
+rownight,air,AIR,0.2506,1,1,0.000
+rownight,ao,AO,0.2447,1,1,0.000
+rownight,shadow 1,copy,0.2110,0,0,0.000
+rownight,hdr,RESOLVE,0.1917,1,1,0.000
+rownight,shadow 1,no colour,0.1369,235240,108,0.007
+rownight,shadow 0,DEPTH,0.1271,18912,39,0.060
+rownight,hdr,mip levels,0.1188,0,0,0.000
+rownight,shadow 2,no colour,0.1091,174619,73,0.001
+rownight,shadow 2,copy,0.1052,0,0,0.000
+rownight,bloom,DOWN,0.1013,5,5,0.000
+rownight,shadow 1,DEPTH,0.0942,27122,50,0.007
+rownight,ao blur,BLUR,0.0872,1,1,0.000
+rownight,main,clear,0.0860,0,0,0.000
+rownight,depth,LINZ,0.0843,1,1,0.000
+rownight,mirror,P_CUT low,0.0609,34218,59,0.013
+rownight,main,PART,0.0585,2780,1,0.056
+rownight,shadow 2,DEPTH,0.0432,34439,29,0.001
+rownight,mirror,P_RICH low,0.0384,1772,34,0.002
+rownight,bloom,UP,0.0370,4,4,0.000
+rownight,meter,METER,0.0338,1,1,0.000
+rownight,shadow 0,clear,0.0158,0,0,0.000
+rownight,main,SKY,0.0131,1,1,0.005
+rownight,mirror,SKY,0.0110,1,1,0.004
+rownight,mirror,clear,0.0069,0,0,0.000
+rownight,main,P_RICH,0.0056,272,2,0.000
+rownight,mirror,P_GROUND low,0.0033,1091,32,0.000
+rownight,mirror,PART,0.0019,2780,1,0.005
+rownight,air,HALO,0.0011,240,1,0.000
+cars,main,P_BASE,2.9346,362912,107,0.764
+cars,main,P_WALL,1.4548,20805,40,0.512
+cars,main,P_CUT,0.8783,47748,40,0.159
+cars,main,P_GROUND,0.7624,332,21,0.445
+cars,finish,POST,0.4593,1,1,0.000
+cars,mirror,P_BASE low,0.3059,289569,116,0.082
+cars,ao,AO,0.2337,1,1,0.000
+cars,shadow 1,copy,0.2146,0,0,0.000
+cars,hdr,RESOLVE,0.1957,1,1,0.000
+cars,shadow 0,no colour,0.1901,252503,57,0.675
+cars,ao blur,BLUR,0.1629,1,1,0.000
+cars,mirror,P_WALL low,0.1420,28864,72,0.090
+cars,shadow 2,copy,0.1066,0,0,0.000
+cars,bloom,DOWN,0.1024,5,5,0.000
+cars,shadow 1,no colour,0.0995,178178,78,0.022
+cars,shadow 2,no colour,0.0950,152317,67,0.018
+cars,main,clear,0.0879,0,0,0.000
+cars,depth,LINZ,0.0874,1,1,0.000
+cars,shadow 0,DEPTH,0.0790,5860,20,0.055
+cars,mirror,P_RICH low,0.0603,1960,37,0.001
+cars,main,P_PANE,0.0556,1850,4,0.021
+cars,main,PART,0.0493,3232,1,0.078
+cars,shadow 2,DEPTH,0.0437,32174,32,0.006
+cars,mirror,P_CUT low,0.0429,40811,84,0.008
+cars,bloom,UP,0.0372,4,4,0.000
+cars,meter,METER,0.0350,1,1,0.000
+cars,main,SKY,0.0334,1,1,0.069
+cars,shadow 1,DEPTH,0.0293,6860,36,0.007
+cars,air,AIR,0.0292,1,1,0.000
+cars,shadow 0,clear,0.0155,0,0,0.000
+cars,mirror,PART,0.0089,3232,1,0.010
+cars,mirror,clear,0.0065,0,0,0.000
+cars,main,P_RICH,0.0047,272,2,0.000
+cars,mirror,SKY,0.0026,1,1,0.005
+cars,mirror,P_GROUND low,0.0008,1335,39,0.000
+carsnight,main,P_BASE,3.9441,360973,104,0.781
+carsnight,main,P_WALL,1.9374,20855,41,0.510
+carsnight,main,P_CUT,1.1941,47956,41,0.159
+carsnight,main,P_GROUND,1.0149,332,21,0.443
+carsnight,shadow 0,no colour,0.7343,395403,120,3.849
+carsnight,finish,POST,0.4526,1,1,0.000
+carsnight,reflections,SSR,0.3824,1,1,0.000
+carsnight,hdr,SSRMIX,0.3552,1,1,0.000
+carsnight,mirror,P_BASE low,0.3145,288411,116,0.083
+carsnight,air,AIR,0.2718,1,1,0.000
+carsnight,ao,AO,0.2380,1,1,0.000
+carsnight,shadow 1,copy,0.2187,0,0,0.000
+carsnight,hdr,RESOLVE,0.1997,1,1,0.000
+carsnight,mirror,P_WALL low,0.1799,28864,72,0.090
+carsnight,shadow 1,no colour,0.1230,213355,116,0.006
+carsnight,hdr,mip levels,0.1218,0,0,0.000
+carsnight,shadow 2,copy,0.1083,0,0,0.000
+carsnight,bloom,DOWN,0.1032,5,5,0.000
+carsnight,shadow 2,no colour,0.1025,149246,67,0.001
+carsnight,shadow 1,DEPTH,0.0998,29050,62,0.007
+carsnight,ao blur,BLUR,0.0893,1,1,0.000
+carsnight,main,clear,0.0891,0,0,0.000
+carsnight,depth,LINZ,0.0876,1,1,0.000
+carsnight,main,P_PANE,0.0848,1850,4,0.022
+carsnight,shadow 0,DEPTH,0.0639,18502,44,0.022
+carsnight,mirror,P_RICH low,0.0599,1960,37,0.001
+carsnight,main,SKY,0.0484,1,1,0.069
+carsnight,main,PART,0.0456,3032,1,0.076
+carsnight,mirror,P_CUT low,0.0439,40567,84,0.008
+carsnight,shadow 2,DEPTH,0.0404,34618,30,0.001
+carsnight,bloom,UP,0.0374,4,4,0.000
+carsnight,meter,METER,0.0349,1,1,0.000
+carsnight,shadow 0,clear,0.0163,0,0,0.000
+carsnight,mirror,clear,0.0066,0,0,0.000
+carsnight,mirror,PART,0.0059,3032,1,0.010
+carsnight,mirror,SKY,0.0058,1,1,0.005
+carsnight,main,P_RICH,0.0037,272,2,0.000
+carsnight,air,HALO,0.0011,224,1,0.000
+carsnight,mirror,P_GROUND low,0.0006,1335,39,0.000

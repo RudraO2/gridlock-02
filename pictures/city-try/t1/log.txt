@@ -1,0 +1,151 @@
+== 23 Dec 20:19:22 d4f16e0 Pavement: flags with trowelled borders, brushed middles and the odd new one, dirt  + changes : -g (path) -k skate,turtle,river,road,wall -p
+NVIDIA GeForce GTX 1650 with Max-Q Design/PCIe/SSE2, 4.1.0 NVIDIA 610.78, ready after 0.3 s
+shader FS_SCENE taken from the file
+city ready in 7.3 s, 589 MB
+skate                  GPU  7.96 (90% 11.15, 1615 MHz)  CPU 4.01 (90% 4.67) + tick 0.10  tri 1.33M, seen 0.44M  calls 1145  people 359 cars 42
+    [R.render 1.77, life.draw 1.43, R.dyn.upload 0.50, fx.emitQuads 0.10, cars.draw 0.08, W.draw 0.05]
+    [render: prepare 1.38, main 0.28, mirror 0.06, shadow 0 0.05, shadow 1 0.05, shadow 2 0.03]
+    pass             what                 ms triangles  calls  cover
+    main             P_BASE            2.116    338312    192   0.77
+    main             P_WALL            1.429     48435    108   0.44
+    main             P_GROUND          0.835      4025     83   0.36
+    main             P_CUT             0.616     42736    102   0.13
+    finish           POST              0.346         1      1   0.00
+    shadow 0         no colour         0.238    176162     43   1.66
+    mirror           P_BASE low        0.225    240474    108   0.06
+    mirror           P_WALL low        0.211     37372     56   0.03
+    shadow 1         copy              0.211         0      0   0.00
+    ao               AO                0.196         1      1   0.00
+    hdr              copy              0.150         0      0   0.00
+    shadow 1         no colour         0.108    204273     96   0.02
+    shadow 2         copy              0.106         0      0   0.00
+    bloom            DOWN              0.101         5      5   0.00
+    main             clear             0.086         0      0   0.00
+    ao blur          BLUR              0.086         1      1   0.00
+    shadow 2         no colour         0.081    131254     66   0.01
+    shadow 0         DEPTH             0.077     10090     17   0.06
+    depth            LINZ              0.076         1      1   0.00
+    main             P_PANE            0.072      2524      8   0.07
+    shadow 1         DEPTH             0.071     23040     47   0.01
+    mirror           P_CUT low         0.049     33179     66   0.01
+    main             PART              0.042      2600      1   0.04
+    main             SKY               0.038         1      1   0.09
+    bloom            UP                0.035         4      4   0.00
+    meter            METER             0.035         1      1   0.00
+    arriving: 136 ms of loading, 10 ms for the first step of the city, 8536 ms for the first picture.  The tool: 0.1 s loading, 0.1 living, 8.7 warming up, 1.0 measuring, 0.1 saving
+turtle                 GPU  7.35 (90%  7.73, 1725 MHz)  CPU 2.50 (90% 2.68) + tick 0.11  tri 0.80M, seen 0.26M  calls 500  people 346 cars 58
+    [life.draw 1.07, R.render 0.90, R.dyn.upload 0.39, cars.draw 0.06, W.draw 0.04]
+    [render: prepare 0.72, main 0.10, shadow 0 0.03, shadow 1 0.03]
+    pass             what                 ms triangles  calls  cover
+    main             P_WALL            1.908     11778     48   0.68
+    main             P_BASE            1.197    221954    109   0.41
+    main             P_GROUND          0.882       428     23   0.40
+    main             P_CUT             0.632     19308     38   0.09
+    finish           POST              0.339         1      1   0.00
+    shadow 1         copy              0.209         0      0   0.00
+    ao               AO                0.189         1      1   0.00
+    hdr              copy              0.146         0      0   0.00
+    shadow 0         no colour         0.135    131606     32   1.10
+    shadow 1         no colour         0.117    214407     89   0.02
+    hdr              mip levels        0.115         0      0   0.00
+    shadow 2         copy              0.105         0      0   0.00
+    bloom            DOWN              0.103         5      5   0.00
+    shadow 2         no colour         0.091    146668     69   0.01
+    main             clear             0.086         0      0   0.00
+    ao blur          BLUR              0.085         1      1   0.00
+    reflections      SSR               0.084         1      1   0.00
+    shadow 0         DEPTH             0.078      3502     10   0.04
+    hdr              SSRMIX            0.069         1      1   0.00
+    depth            LINZ              0.065         1      1   0.00
+    shadow 1         DEPTH             0.057     17190     25   0.01
+    shadow 2         DEPTH             0.038     34411     23   0.00
+    bloom            UP                0.035         4      4   0.00
+    meter            METER             0.034         1      1   0.00
+    arriving: 78 ms of loading, 11 ms for the first step of the city, 15 ms for the first picture.  The tool: 0.1 s loading, 0.1 living, 0.1 warming up, 0.8 measuring, 0.1 saving
+river                  GPU  5.82 (90%  6.08, 1735 MHz)  CPU 1.72 (90% 2.02) + tick 0.01  tri 0.42M, seen 0.42M  calls 1706  people 0 cars 0
+    [R.render 1.62, harbor.draw 0.05, cars.draw 0.03]
+    [render: prepare 1.13, main 0.50, shadow 0 0.03]
+    pass             what                 ms triangles  calls  cover
+    main             P_RICH            1.683     14386    301   0.33
+    main             P_WALL            1.052    157065    374   0.14
+    main             P_BASE            0.739    165496    352   0.12
+    reflections      SSR               0.330         1      1   0.00
+    finish           POST              0.322         1      1   0.00
+    hdr              SSRMIX            0.301         1      1   0.00
+    shadow 1         copy              0.208         0      0   0.00
+    main             SKY               0.193         1      1   0.51
+    hdr              copy              0.152         0      0   0.00
+    main             P_CUT             0.123     49290    297   0.01
+    hdr              mip levels        0.118         0      0   0.00
+    bloom            DOWN              0.108         5      5   0.00
+    shadow 2         copy              0.104         0      0   0.00
+    main             clear             0.085         0      0   0.00
+    main             P_GROUND          0.085     29116    356   0.01
+    ao blur          BLUR              0.082         1      1   0.00
+    ao               AO                0.059         1      1   0.00
+    depth            LINZ              0.058         1      1   0.00
+    shadow 0         no colour         0.045      1190      3   1.00
+    bloom            UP                0.035         4      4   0.00
+    meter            METER             0.034         1      1   0.00
+    arriving: 0 ms of loading, 1 ms for the first step of the city, 12 ms for the first picture.  The tool: 0.0 s loading, 0.0 living, 0.1 warming up, 0.6 measuring, 0.1 saving
+wall                   GPU  6.66 (90%  7.11, 1710 MHz)  CPU 2.45 (90% 2.79) + tick 0.08  tri 0.74M, seen 0.07M  calls 286  people 350 cars 49
+    [R.render 1.00, life.draw 0.84, R.dyn.upload 0.35, cars.draw 0.07, W.draw 0.05]
+    [render: prepare 0.85, main 0.09, shadow 0 0.04, shadow 1 0.03]
+    pass             what                 ms triangles  calls  cover
+    main             P_WALL            1.820      3727      9   1.29
+    main             P_GROUND          0.755       302     14   0.40
+    main             P_BASE            0.573     67944     13   0.33
+    main             P_CUT             0.486      1886      7   0.18
+    finish           POST              0.324         1      1   0.00
+    ao               AO                0.236         1      1   0.00
+    shadow 1         copy              0.213         0      0   0.00
+    ao blur          BLUR              0.166         1      1   0.00
+    shadow 0         no colour         0.164    178838     29   1.06
+    shadow 1         no colour         0.154    275668     74   0.04
+    hdr              copy              0.130         0      0   0.00
+    hdr              mip levels        0.109         0      0   0.00
+    shadow 2         copy              0.107         0      0   0.00
+    bloom            DOWN              0.100         5      5   0.00
+    shadow 2         no colour         0.099    157795     61   0.02
+    main             clear             0.087         0      0   0.00
+    hdr              SSRMIX            0.064         1      1   0.00
+    reflections      SSR               0.062         1      1   0.00
+    depth            LINZ              0.060         1      1   0.00
+    shadow 1         DEPTH             0.056     18418     25   0.01
+    shadow 0         DEPTH             0.054      3582     11   0.02
+    shadow 2         DEPTH             0.037     33623     24   0.01
+    bloom            UP                0.036         4      4   0.00
+    meter            METER             0.034         1      1   0.00
+    arriving: 137 ms of loading, 6 ms for the first step of the city, 13 ms for the first picture.  The tool: 0.1 s loading, 0.0 living, 0.1 warming up, 0.7 measuring, 0.1 saving
+road                   GPU  6.32 (90%  6.56, 1735 MHz)  CPU 3.47 (90% 4.07) + tick 0.08  tri 0.94M, seen 0.37M  calls 724  people 352 cars 56
+    [R.render 1.56, life.draw 1.27, R.dyn.upload 0.43, cars.draw 0.07, W.draw 0.05]
+    [render: prepare 1.27, main 0.24, shadow 0 0.04, shadow 1 0.02]
+    pass             what                 ms triangles  calls  cover
+    main             P_GROUND          1.575      4022     87   0.83
+    main             P_BASE            1.253    294697    162   0.29
+    main             P_WALL            0.590     38028    100   0.21
+    finish           POST              0.357         1      1   0.00
+    ao               AO                0.288         1      1   0.00
+    main             P_CUT             0.230     33000     96   0.02
+    shadow 1         copy              0.208         0      0   0.00
+    shadow 0         no colour         0.161    162874     30   0.89
+    hdr              copy              0.134         0      0   0.00
+    shadow 1         no colour         0.112    210895     56   0.03
+    hdr              mip levels        0.107         0      0   0.00
+    shadow 2         copy              0.104         0      0   0.00
+    bloom            DOWN              0.098         5      5   0.00
+    shadow 2         no colour         0.087    142690     54   0.01
+    main             clear             0.085         0      0   0.00
+    ao blur          BLUR              0.084         1      1   0.00
+    hdr              SSRMIX            0.063         1      1   0.00
+    depth            LINZ              0.063         1      1   0.00
+    reflections      SSR               0.062         1      1   0.00
+    shadow 0         DEPTH             0.057      3942     14   0.04
+    shadow 1         DEPTH             0.042     11908     21   0.01
+    shadow 2         DEPTH             0.038     34719     24   0.01
+    main             P_PANE            0.037      3208      8   0.02
+    bloom            UP                0.035         4      4   0.00
+    meter            METER             0.034         1      1   0.00
+    main             P_RICH            0.032      1290     54   0.01
+    arriving: 133 ms of loading, 7 ms for the first step of the city, 12 ms for the first picture.  The tool: 0.1 s loading, 0.0 living, 0.1 warming up, 0.8 measuring, 0.1 saving
+done in 21.6 s, 642 MB

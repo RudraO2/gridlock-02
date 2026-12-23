@@ -1,0 +1,20 @@
+# places for people, vehicles and effects (gfx-actors)
+hero      foot=265,300,-90 run=1.5 hour=17
+heroboard board=-60,0,0 speed=5 run=1 hour=17
+heronight foot=265,300,-90 run=1.5 hour=21.5
+rowday    eye=265,~1.45,297 look=-90,-3 fov=50 hour=17 level=0 put=people,6,265,293,90,.85,0
+rowback   eye=265,~1.45,297 look=-90,-3 fov=50 hour=17 level=0 put=people,6,265,293,-90,.85,1.3
+rownight  eye=265,~1.45,297 look=-90,-3 fov=50 hour=21.5 level=0 put=people,6,265,293,90,.85,0
+rowrain   eye=265,~1.45,297 look=-90,-3 fov=50 hour=15 rain=1 level=0 put=people,6,265,293,90,.85,1.3
+rowfar    eye=265,~1.6,318 look=-90,-1 fov=50 hour=17 level=0 put=people,12,265,293,90,.9,1.3
+faces     eye=265,~1.55,294.6 look=-90,0 fov=40 hour=17 level=0 put=people,4,265,293,90,.5,0
+facesnight eye=265,~1.55,294.6 look=-90,0 fov=40 hour=21.5 level=0 put=people,4,265,293,90,.5,0
+carsday   eye=257,~1.5,300 look=-52,-6 fov=55 hour=17 level=0 put=car,sedan,a01818,261.5,293,-70 put=car,muscle,0c0c10,266.5,291,-70 put=car,suv,e8e4d8,271,288,-70 put=car,sport,1c3c8c,262,284,-70
+carsback  eye=257,~1.5,300 look=-52,-6 fov=55 hour=17 level=0 put=car,sedan,a01818,261.5,293,110,brake put=car,muscle,0c0c10,266.5,291,110 put=car,suv,e8e4d8,271,288,110,left put=car,cab,-,262,284,110,brake+taxi
+carsnight eye=257,~1.5,300 look=-52,-6 fov=55 hour=21.5 level=0 put=car,sedan,a01818,261.5,293,-70,head put=car,muscle,0c0c10,266.5,291,110,brake put=car,suv,e8e4d8,271,288,-70,head+left put=car,cab,-,262,284,110,brake+taxi
+carsrain  eye=257,~1.5,300 look=-52,-6 fov=55 hour=15 rain=1 level=0 put=car,sedan,a01818,261.5,293,-70,head put=car,muscle,0c0c10,266.5,291,110,brake put=car,suv,e8e4d8,271,288,-70,head put=car,cab,-,262,284,110,brake+taxi
+carsbent  eye=257,~1.5,300 look=-52,-6 fov=55 hour=17 level=0 put=car,sedan,a01818,261.5,293,-70,bent put=car,muscle,0c0c10,266.5,291,110,bent put=car,suv,e8e4d8,271,288,-70,burnt put=car,cab,-,262,284,110,bent
+heroback  eye=265,~1.45,295.2 look=-90,-6 fov=42 hour=17 level=0 put=people,3,265,293,-90,.80,0
+legs      eye=265,~.75,295.4 look=-90,-6 fov=42 hour=17 level=0 put=people,4,265,293,-90,.80,1.3
+side      eye=265,~1.2,295.6 look=-90,-3 fov=46 hour=15 level=0 put=people,5,265,293,0,.80,1.3
+coats     eye=265,~1.2,296.4 look=-90,-3 fov=52 hour=15 rain=1 level=0 put=people,7,265,293,0,.80,1.3

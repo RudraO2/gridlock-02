@@ -1,0 +1,6 @@
+name,size,gpu,gpu90,mhz,cpu,cpu90,tick,triangles,seen,calls,people,cars,flicker,when,parts
+skate,1688x950,7.743,9.403,1662,4.450,5.311,0.111,1328357,440203,1145,359,42,0.000,20:15:42,"R.render 1.97, life.draw 1.60, R.dyn.upload 0.59, fx.emitQuads 0.11, cars.draw 0.09, W.draw 0.05; render: prepare 1.49, main 0.31, mirror 0.07, shadow 0 0.06, shadow 1 0.05, shadow 2 0.03"
+turtle,1688x950,7.058,7.327,1725,2.652,2.954,0.111,804477,256677,500,346,58,0.000,20:15:42,"life.draw 1.09, R.render 0.95, R.dyn.upload 0.41, cars.draw 0.07, W.draw 0.04; render: prepare 0.76, main 0.11, shadow 0 0.04, shadow 1 0.04"
+river,1688x950,5.569,5.672,1732,2.003,2.387,0.011,419821,415354,1706,0,0,0.000,20:15:42,"R.render 1.88, harbor.draw 0.05, cars.draw 0.03; render: prepare 1.30, main 0.57, shadow 0 0.04"
+midtown,1688x950,13.615,13.908,1737,5.098,5.589,0.134,1506238,530916,1430,372,58,0.000,20:32:41,"R.render 1.95, life.draw 1.81, R.dyn.upload 0.83, cars.draw 0.30, W.draw 0.04, drawRiders 0.03, harbor.draw 0.03; render: prepare 1.55, main 0.32, shadow 0 0.08, shadow 1 0.04, shadow 2 0.02"
+skynight,1688x950,14.613,15.163,1687,2.786,3.183,0.099,456221,142482,806,352,57,0.000,20:32:41,"R.render 1.89, life.draw 0.55, R.dyn.upload 0.16, cars.draw 0.07, W.draw 0.05, harbor.draw 0.02; render: prepare 1.55, main 0.25, shadow 0 0.05, shadow 1 0.04"

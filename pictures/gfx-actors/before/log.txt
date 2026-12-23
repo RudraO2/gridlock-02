@@ -1,0 +1,32 @@
+== 23 Dec 19:59:44  + changes : -k hero,rowday,rowback,faces,carsday,carsback,carsnight
+NVIDIA GeForce GTX 1650 with Max-Q Design/PCIe/SSE2, 4.1.0 NVIDIA 610.78, ready after 0.2 s
+city ready in 6.4 s, 571 MB
+hero                   GPU  7.14 (90%  8.85, 1670 MHz)  CPU 5.59 (90% 6.98) + tick 0.17  tri 1.68M, seen 0.48M  calls 944  people 380 cars 58
+    [R.render 1.93, life.draw 1.92, R.dyn.upload 1.01, cars.draw 0.34, player.draw 0.18, W.draw 0.05, traffic.drawSignals 0.04, police.draw 0.03]
+    [render: prepare 1.45, main 0.34, shadow 0 0.06, shadow 1 0.06]
+    arriving: 98 ms of loading, 20 ms for the first step of the city, 207 ms for the first picture.  The tool: 0.1 s loading, 0.1 living, 0.4 warming up, 0.8 measuring, 0.1 saving
+rowday                 GPU  6.70 (90%  6.85, 1740 MHz)  CPU 5.22 (90% 6.84) + tick 0.06  tri 1.70M, seen 0.54M  calls 875  people 378 cars 19
+    [life.draw 2.31, R.render 1.49, R.dyn.upload 1.23, cars.draw 0.08, W.draw 0.05, police.draw 0.03]
+    [render: prepare 1.22, main 0.25, shadow 0 0.06, shadow 1 0.05]
+    arriving: 97 ms of loading, 1 ms for the first step of the city, 20 ms for the first picture.  The tool: 0.1 s loading, 0.0 living, 0.2 warming up, 0.8 measuring, 0.1 saving
+rowback                GPU  6.80 (90%  7.02, 1740 MHz)  CPU 5.14 (90% 6.06) + tick 0.05  tri 1.70M, seen 0.54M  calls 860  people 378 cars 19
+    [life.draw 2.22, R.render 1.43, R.dyn.upload 1.25, cars.draw 0.07, W.draw 0.05, police.draw 0.03]
+    [render: prepare 1.15, main 0.22, shadow 0 0.05, shadow 1 0.04]
+    arriving: 87 ms of loading, 1 ms for the first step of the city, 16 ms for the first picture.  The tool: 0.1 s loading, 0.0 living, 0.2 warming up, 0.8 measuring, 0.1 saving
+faces                  GPU  7.03 (90%  7.26, 1730 MHz)  CPU 5.18 (90% 5.88) + tick 0.05  tri 1.68M, seen 0.52M  calls 816  people 373 cars 19
+    [life.draw 2.26, R.render 1.48, R.dyn.upload 1.17, cars.draw 0.07, W.draw 0.05, police.draw 0.03]
+    [render: prepare 1.15, main 0.24, shadow 0 0.05, shadow 1 0.04]
+    arriving: 93 ms of loading, 1 ms for the first step of the city, 16 ms for the first picture.  The tool: 0.1 s loading, 0.0 living, 0.2 warming up, 0.8 measuring, 0.1 saving
+carsday                GPU  6.85 (90%  7.05, 1740 MHz)  CPU 4.35 (90% 5.21) + tick 0.05  tri 1.62M, seen 0.52M  calls 926  people 374 cars 21
+    [R.render 1.68, life.draw 1.65, R.dyn.upload 0.73, cars.draw 0.08, W.draw 0.04, police.draw 0.03]
+    [render: prepare 1.32, main 0.27, shadow 0 0.06, shadow 1 0.05]
+    arriving: 77 ms of loading, 1 ms for the first step of the city, 15 ms for the first picture.  The tool: 0.1 s loading, 0.0 living, 0.1 warming up, 0.7 measuring, 0.1 saving
+carsback               GPU  6.73 (90%  7.24, 1740 MHz)  CPU 4.52 (90% 6.23) + tick 0.05  tri 1.64M, seen 0.53M  calls 966  people 375 cars 21
+    [life.draw 1.74, R.render 1.72, R.dyn.upload 0.79, cars.draw 0.09, W.draw 0.05, police.draw 0.03]
+    [render: prepare 1.39, main 0.29, shadow 0 0.07, shadow 1 0.05]
+    arriving: 79 ms of loading, 1 ms for the first step of the city, 14 ms for the first picture.  The tool: 0.1 s loading, 0.0 living, 0.1 warming up, 0.7 measuring, 0.1 saving
+carsnight              GPU 12.28 (90% 12.88, 1707 MHz)  CPU 4.93 (90% 5.87) + tick 0.05  tri 1.78M, seen 0.53M  calls 1037  people 348 cars 21
+    [R.render 2.11, life.draw 1.70, R.dyn.upload 0.81, cars.draw 0.09, W.draw 0.05, harbor.draw 0.03, police.draw 0.03, fx.emitQuads 0.02]
+    [render: prepare 1.65, main 0.29, shadow 0 0.09, shadow 1 0.03]
+    arriving: 86 ms of loading, 1 ms for the first step of the city, 18 ms for the first picture.  The tool: 0.1 s loading, 0.0 living, 0.2 warming up, 1.0 measuring, 0.1 saving
+done in 15.0 s, 590 MB

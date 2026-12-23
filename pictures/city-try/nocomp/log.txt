@@ -1,0 +1,64 @@
+== 23 Dec 20:29:30 d4f16e0 Pavement: flags with trowelled borders, brushed middles and the odd new one, dirt  + changes : -g (path) -k parkave,skynight -p
+NVIDIA GeForce GTX 1650 with Max-Q Design/PCIe/SSE2, 4.1.0 NVIDIA 610.78, ready after 0.3 s
+shader FS_SCENE taken from the file
+city ready in 6.7 s, 586 MB
+parkave                GPU  7.70 (90% 12.05, 1607 MHz)  CPU 3.36 (90% 3.79) + tick 0.11  tri 1.08M, seen 0.44M  calls 1072  people 369 cars 58
+    [R.render 1.55, life.draw 1.21, R.dyn.upload 0.43, cars.draw 0.09, W.draw 0.04]
+    [render: prepare 1.19, main 0.30, shadow 0 0.04, shadow 1 0.04]
+    pass             what                 ms triangles  calls  cover
+    main             P_WALL            2.612     56550    157   0.73
+    main             P_BASE            1.447    322016    257   0.54
+    main             P_GROUND          0.710      7508    114   0.30
+    main             P_CUT             0.539     46196    146   0.10
+    finish           POST              0.394         1      1   0.00
+    shadow 1         copy              0.209         0      0   0.00
+    shadow 0         DEPTH             0.168      7730     15   0.10
+    ao               AO                0.166         1      1   0.00
+    shadow 0         no colour         0.153    154310     36   0.86
+    shadow 1         no colour         0.146    277447    107   0.05
+    hdr              copy              0.143         0      0   0.00
+    main             P_RICH            0.125      5828     77   0.02
+    shadow 2         copy              0.105         0      0   0.00
+    bloom            DOWN              0.100         5      5   0.00
+    shadow 2         no colour         0.095    157152     66   0.01
+    main             clear             0.087         0      0   0.00
+    ao blur          BLUR              0.085         1      1   0.00
+    depth            LINZ              0.064         1      1   0.00
+    shadow 1         DEPTH             0.054     18472     45   0.02
+    main             P_PANE            0.046      2124      9   0.03
+    bloom            UP                0.036         4      4   0.00
+    meter            METER             0.035         1      1   0.00
+    shadow 2         DEPTH             0.033     27924     27   0.00
+    arriving: 71 ms of loading, 11 ms for the first step of the city, 533 ms for the first picture.  The tool: 0.1 s loading, 0.1 living, 0.7 warming up, 0.9 measuring, 0.1 saving
+skynight               GPU 15.94 (90% 17.44, 1740 MHz)  CPU 3.11 (90% 4.43) + tick 0.10  tri 0.46M, seen 0.14M  calls 806  people 352 cars 57
+    [R.render 2.10, life.draw 0.60, R.dyn.upload 0.17, cars.draw 0.08, W.draw 0.05, harbor.draw 0.02]
+    [render: prepare 1.78, main 0.29, shadow 0 0.06, shadow 1 0.04]
+    pass             what                 ms triangles  calls  cover
+    main             P_WALL           10.588     26622     97   2.62
+    main             P_BASE            1.026     90735    143   0.31
+    finish           POST              0.426         1      1   0.00
+    main             P_GROUND          0.361      3328     74   0.09
+    air              AIR               0.254         1      1   0.00
+    shadow 1         copy              0.208         0      0   0.00
+    reflections      SSR               0.177         1      1   0.00
+    main             P_CUT             0.164     18462     93   0.01
+    ao               AO                0.149         1      1   0.00
+    hdr              copy              0.132         0      0   0.00
+    hdr              SSRMIX            0.120         1      1   0.00
+    hdr              mip levels        0.109         0      0   0.00
+    shadow 0         DEPTH             0.109      6906     14   0.06
+    hdr              COPY              0.107         1      1   0.00
+    shadow 2         copy              0.103         0      0   0.00
+    main             P_RICH            0.099      3138     57   0.00
+    bloom            DOWN              0.098         5      5   0.00
+    main             clear             0.085         0      0   0.00
+    ao blur          BLUR              0.083         1      1   0.00
+    shadow 1         DEPTH             0.079     26488     42   0.01
+    shadow 2         no colour         0.065    107455     67   0.01
+    shadow 1         no colour         0.061     92548    115   0.02
+    depth            LINZ              0.055         1      1   0.00
+    shadow 0         no colour         0.044     46374     50   0.31
+    shadow 2         DEPTH             0.039     33804     23   0.00
+    bloom            UP                0.036         4      4   0.00
+    arriving: 76 ms of loading, 11 ms for the first step of the city, 21 ms for the first picture.  The tool: 0.1 s loading, 0.1 living, 0.2 warming up, 1.4 measuring, 0.1 saving
+done in 10.5 s, 647 MB

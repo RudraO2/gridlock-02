@@ -1,0 +1,67 @@
+== 23 Dec 20:36:37 107afaf Road greyer with fine stones instead of beige with a maze in it; window glass is d + changes : -g (path) -k skynight,midtown -p
+NVIDIA GeForce GTX 1650 with Max-Q Design/PCIe/SSE2, 4.1.0 NVIDIA 610.78, ready after 0.2 s
+shader FS_SCENE taken from the file
+city ready in 6.8 s, 562 MB
+midtown                GPU 14.29 (90% 14.82, 1715 MHz)  CPU 5.54 (90% 6.32) + tick 0.17  tri 1.51M, seen 0.53M  calls 1430  people 372 cars 58
+    [R.render 2.12, life.draw 1.96, R.dyn.upload 0.90, cars.draw 0.32, W.draw 0.05, drawRiders 0.04, harbor.draw 0.03]
+    [render: prepare 1.66, main 0.34, shadow 0 0.09, shadow 1 0.04, shadow 2 0.02]
+    pass             what                 ms triangles  calls  cover
+    main             P_BASE            4.259    417160    302   0.80
+    main             P_WALL            2.711     55992    169   0.70
+    main             P_GROUND          1.205      9333    152   0.31
+    shadow 0         no colour         0.439    357861    151   2.95
+    main             P_CUT             0.435     35330    148   0.03
+    finish           POST              0.384         1      1   0.00
+    reflections      SSR               0.318         1      1   0.00
+    air              AIR               0.277         1      1   0.00
+    hdr              SSRMIX            0.250         1      1   0.00
+    shadow 1         no colour         0.223    368544    153   0.00
+    main             P_RICH            0.211      8230     95   0.01
+    shadow 1         copy              0.208         0      0   0.00
+    ao               AO                0.182         1      1   0.00
+    hdr              copy              0.155         0      0   0.00
+    shadow 0         DEPTH             0.124     17742     57   0.02
+    shadow 2         no colour         0.119    193129     87   0.00
+    hdr              COPY              0.118         1      1   0.00
+    hdr              mip levels        0.116         0      0   0.00
+    main             P_PANE            0.114      4344     11   0.05
+    shadow 2         copy              0.104         0      0   0.00
+    bloom            DOWN              0.104         5      5   0.00
+    main             clear             0.086         0      0   0.00
+    ao blur          BLUR              0.084         1      1   0.00
+    depth            LINZ              0.072         1      1   0.00
+    shadow 1         DEPTH             0.061     20710     55   0.00
+    bloom            UP                0.035         4      4   0.00
+    arriving: 85 ms of loading, 24 ms for the first step of the city, 804 ms for the first picture.  The tool: 0.1 s loading, 0.1 living, 1.1 warming up, 1.4 measuring, 0.1 saving
+skynight               GPU 15.78 (90% 16.50, 1740 MHz)  CPU 3.06 (90% 3.82) + tick 0.09  tri 0.46M, seen 0.14M  calls 806  people 352 cars 57
+    [R.render 2.07, life.draw 0.60, R.dyn.upload 0.17, cars.draw 0.08, W.draw 0.05, harbor.draw 0.02]
+    [render: prepare 1.72, main 0.28, shadow 0 0.06, shadow 1 0.04]
+    pass             what                 ms triangles  calls  cover
+    main             P_WALL           10.353     26622     97   2.62
+    main             P_BASE            1.023     90735    143   0.31
+    finish           POST              0.479         1      1   0.00
+    main             P_GROUND          0.336      3328     74   0.09
+    air              AIR               0.278         1      1   0.00
+    shadow 1         copy              0.207         0      0   0.00
+    reflections      SSR               0.177         1      1   0.00
+    main             P_CUT             0.163     18462     93   0.01
+    ao               AO                0.149         1      1   0.00
+    hdr              copy              0.130         0      0   0.00
+    hdr              SSRMIX            0.120         1      1   0.00
+    shadow 0         DEPTH             0.110      6906     14   0.06
+    hdr              mip levels        0.107         0      0   0.00
+    shadow 2         copy              0.103         0      0   0.00
+    hdr              COPY              0.103         1      1   0.00
+    bloom            DOWN              0.100         5      5   0.00
+    main             clear             0.086         0      0   0.00
+    ao blur          BLUR              0.084         1      1   0.00
+    main             P_RICH            0.082      3138     57   0.00
+    shadow 1         DEPTH             0.079     26488     42   0.01
+    shadow 2         no colour         0.065    107455     67   0.01
+    shadow 1         no colour         0.061     92548    115   0.02
+    depth            LINZ              0.055         1      1   0.00
+    shadow 0         no colour         0.044     46374     50   0.31
+    shadow 2         DEPTH             0.039     33804     23   0.00
+    bloom            UP                0.036         4      4   0.00
+    arriving: 72 ms of loading, 8 ms for the first step of the city, 22 ms for the first picture.  The tool: 0.1 s loading, 0.1 living, 0.2 warming up, 1.5 measuring, 0.1 saving
+done in 11.6 s, 635 MB

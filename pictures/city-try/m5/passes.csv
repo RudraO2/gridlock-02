@@ -1,0 +1,65 @@
+name,pass,what,ms,triangles,calls,cover
+midtown,main,P_BASE,4.2663,417160,302,0.802
+midtown,main,P_WALL,2.2459,55992,169,0.696
+midtown,main,P_GROUND,1.1651,9333,152,0.308
+midtown,shadow 0,no colour,0.4391,357861,151,2.950
+midtown,main,P_CUT,0.4169,35330,148,0.031
+midtown,finish,POST,0.3497,1,1,0.000
+midtown,reflections,SSR,0.3186,1,1,0.000
+midtown,air,AIR,0.2766,1,1,0.000
+midtown,hdr,SSRMIX,0.2494,1,1,0.000
+midtown,shadow 1,no colour,0.2218,368544,153,0.000
+midtown,main,P_RICH,0.2150,8230,95,0.014
+midtown,shadow 1,copy,0.2076,0,0,0.000
+midtown,ao,AO,0.1821,1,1,0.000
+midtown,hdr,copy,0.1576,0,0,0.000
+midtown,bloom,DOWN,0.1287,5,5,0.000
+midtown,shadow 0,DEPTH,0.1236,17742,57,0.022
+midtown,hdr,COPY,0.1223,1,1,0.000
+midtown,hdr,mip levels,0.1223,0,0,0.000
+midtown,shadow 2,no colour,0.1194,193129,87,0.000
+midtown,main,P_PANE,0.1144,4344,11,0.046
+midtown,shadow 2,copy,0.1035,0,0,0.000
+midtown,ao blur,BLUR,0.0854,1,1,0.000
+midtown,main,clear,0.0854,0,0,0.000
+midtown,depth,LINZ,0.0704,1,1,0.000
+midtown,shadow 1,DEPTH,0.0613,20710,55,0.000
+midtown,bloom,UP,0.0371,4,4,0.000
+midtown,meter,METER,0.0340,1,1,0.000
+midtown,shadow 2,DEPTH,0.0198,17160,29,0.000
+midtown,main,SKY,0.0173,1,1,0.031
+midtown,main,PART,0.0170,526,1,0.032
+midtown,shadow 0,clear,0.0155,0,0,0.000
+midtown,air,HALO,0.0026,158,1,0.000
+skynight,main,P_WALL,8.2412,26622,97,2.624
+skynight,main,P_BASE,1.0501,90735,143,0.311
+skynight,finish,POST,0.3982,1,1,0.000
+skynight,main,P_GROUND,0.3260,3328,74,0.094
+skynight,air,AIR,0.2546,1,1,0.000
+skynight,shadow 1,copy,0.2072,0,0,0.000
+skynight,reflections,SSR,0.1788,1,1,0.000
+skynight,main,P_CUT,0.1650,18462,93,0.008
+skynight,ao,AO,0.1484,1,1,0.000
+skynight,hdr,copy,0.1309,0,0,0.000
+skynight,hdr,SSRMIX,0.1195,1,1,0.000
+skynight,shadow 0,DEPTH,0.1094,6906,14,0.064
+skynight,hdr,mip levels,0.1086,0,0,0.000
+skynight,hdr,COPY,0.1059,1,1,0.000
+skynight,shadow 2,copy,0.1033,0,0,0.000
+skynight,bloom,DOWN,0.0996,5,5,0.000
+skynight,main,clear,0.0855,0,0,0.000
+skynight,ao blur,BLUR,0.0836,1,1,0.000
+skynight,main,P_RICH,0.0809,3138,57,0.001
+skynight,shadow 1,DEPTH,0.0788,26488,42,0.013
+skynight,shadow 2,no colour,0.0657,107455,67,0.009
+skynight,shadow 1,no colour,0.0612,92548,115,0.023
+skynight,depth,LINZ,0.0544,1,1,0.000
+skynight,shadow 0,no colour,0.0435,46374,50,0.313
+skynight,shadow 2,DEPTH,0.0381,33804,23,0.005
+skynight,bloom,UP,0.0377,4,4,0.000
+skynight,meter,METER,0.0337,1,1,0.000
+skynight,main,SKY,0.0227,1,1,0.027
+skynight,main,P_PANE,0.0191,84,10,0.002
+skynight,shadow 0,clear,0.0147,0,0,0.000
+skynight,main,PART,0.0023,112,1,0.002
+skynight,air,HALO,0.0012,146,1,0.000
