@@ -17,6 +17,7 @@ struct Window {
   // The player has gone elsewhere: nothing stays pressed, the pointer is free and the street waits.
   void away() {
     held.none(game.in);
+    gamepad.none();
     front.press = false;
     grab(false);
     if (ready && game.mode == Game::PLAY) {
@@ -101,6 +102,7 @@ struct Window {
     static const bool log = getenv("GRIDLOCK_STATS") != nullptr;
     if (log && (e.type == GwEvent::KEY || e.type == GwEvent::LEFT || e.type == GwEvent::RIGHT))
       fprintf(stderr, "%.2f input type %d code %d %s, mode %d\n", now(), (int)e.type, e.code, e.down ? "down" : "up", (int)game.mode);
+    if (e.type == GwEvent::KEY || e.type == GwEvent::LEFT || e.type == GwEvent::RIGHT) gPad = false;  // back at the keyboard
     if (e.type == GwEvent::KEY) {
       held.set(e.code, e.down, in);
       return;
@@ -165,6 +167,8 @@ struct Window {
     const double t0 = now();
     const float dt = pace.step(t0);
     place();
+    gamepad.frame(game.in, dt, game.mode);
+    if (gPad) touched = t0;
     const View v = game.advance(dt);
     const double t1 = now();
     game.mix();

@@ -397,6 +397,7 @@ static void at(LPARAM l, float &x, float &y) {
   x = (float)GET_X_LPARAM(l) / std::max(1L, (long)r.right);
   y = (float)GET_Y_LPARAM(l) / std::max(1L, (long)r.bottom);
 }
+static bool padLook = true;  // a device has come or gone: see pollPad
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   float x, y;
   switch (m) {
@@ -509,6 +510,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER:
       send(GwEvent::TICK);
       return 0;
+    case WM_DEVICECHANGE:
+      padLook = true;
+      break;
     case WM_ERASEBKGND:
       return 1;
     case WM_PAINT:
@@ -604,12 +608,71 @@ void gwClose() {
   onEvent = nullptr;
   ShowWindow(wnd, SW_HIDE);
 }
+// ---- gamepad ----
+// XInput, found by name so that the game also starts where it is missing. Asking an empty slot takes Windows some milliseconds, so slots are only looked through
+// when a device has come or gone.
+GwPad gwPad;
+struct PadState {
+  DWORD n;
+  WORD b;
+  BYTE lt, rt;
+  SHORT lx, ly, rx, ry;
+};
+static DWORD(WINAPI *padGet)(DWORD, PadState *) = nullptr;
+static DWORD(WINAPI *padSet)(DWORD, WORD *) = nullptr;
+static int padAt = -1;
+static void pollPad() {
+  static bool first = true;
+  if (first) {
+    first = false;
+    for (const wchar_t *d : {L"xinput1_4.dll", L"xinput9_1_0.dll", L"xinput1_3.dll"})
+      if (HMODULE m = LoadLibraryW(d)) {
+        padGet = (decltype(padGet))(void *)GetProcAddress(m, "XInputGetState");
+        padSet = (decltype(padSet))(void *)GetProcAddress(m, "XInputSetState");
+        break;
+      }
+  }
+  PadState s = {};
+  if (padLook && padGet && padAt < 0)
+    for (int i = 0; i < 4 && padAt < 0; i++)
+      if (!padGet((DWORD)i, &s)) padAt = i;
+  padLook = false;
+  if (padAt < 0) return;
+  if (padGet((DWORD)padAt, &s)) {
+    padAt = -1;
+    gwPad = GwPad();
+    return;
+  }
+  auto stick = [](SHORT x, SHORT y, float dead, float &ox, float &oy) {
+    const float a = x / 32767.f, b = y / 32767.f, l = sqrtf(a * a + b * b), k = l < dead ? 0 : std::min(1.f, (l - dead) / (.98f - dead)) / l;
+    ox = a * k, oy = b * k;
+  };
+  stick(s.lx, s.ly, .20f, gwPad.lx, gwPad.ly);
+  stick(s.rx, s.ry, .18f, gwPad.rx, gwPad.ry);
+  gwPad.ry = -gwPad.ry;
+  gwPad.lt = std::max(0.f, (s.lt - 20) / 235.f), gwPad.rt = std::max(0.f, (s.rt - 20) / 235.f);
+  static const WORD bit[] = {0x1000, 0x2000, 0x4000, 0x8000, 0x100, 0x200, 0x40, 0x80, 0x10, 0x20, 1, 2, 4, 8};
+  unsigned b = 0;
+  for (int i = 0; i < 14; i++) b |= s.b & bit[i] ? 1u << i : 0;
+  gwPad.hits |= b & ~gwPad.buttons;
+  gwPad.buttons = b;
+  gwPad.on = true;
+}
+void gwRumble(float heavy, float light) {
+  static WORD was[2] = {};
+  if (!padSet || padAt < 0) return;
+  WORD v[2] = {(WORD)(std::min(1.f, std::max(0.f, heavy)) * 65535), (WORD)(std::min(1.f, std::max(0.f, light)) * 65535)};
+  if (abs(v[0] - was[0]) < 1500 && abs(v[1] - was[1]) < 1500 && (v[0] || !was[0]) && (v[1] || !was[1])) return;
+  was[0] = v[0], was[1] = v[1];
+  padSet((DWORD)padAt, v);
+}
 void gwPump() {
   MSG m;
   while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
     TranslateMessage(&m);
     DispatchMessageW(&m);
   }
+  pollPad();
 }
 void gwSize(int &w, int &h) {
   RECT r;

@@ -407,6 +407,148 @@ static void fingers() {
     if (q.id == 0) touch.down(1, q.x + 40, q.y + 20, 3), wait(.05f), touch.up(1, 3);
   wait(.1f);
   printf("menu: after a tap on RESUME the game is %s\n", game.mode == Game::PLAY ? "running" : "still waiting");
+  touch.down(1, 98, 98, 1), touch.up(1, 1);  // the small map opens the big one, the cross closes it
+  wait(.8f, "touch_map");
+  const bool map = game.mode == Game::PAUSE && front.page == Front::CHART;
+  touch.down(1, X() - 52, 52, 3), wait(.05f), touch.up(1, 3);
+  wait(.2f);
+  printf("map: %s, and after a tap on the cross the game is %s\n", map ? "open" : "NOT OPEN", game.mode == Game::PLAY ? "running" : "STILL WAITING");
+  game.mode = Game::PAUSE;
+  front.openPause();
+  front.go(Front::KEYS);
+  for (int g : {GU_FOOT, GU_BOARD, GU_MOTO}) front.tab = g, wait(.5f, fmt("touch_keys%d", g).c_str());
+  front.go(Front::OPTIONS);
+  wait(.5f, "touch_options");
+  game.mode = Game::PLAY;
+  for (const char *q : {"Show Mina a kickflip: SPACE to jump, then J", "Hold SPACE to crouch, let go to ollie", "The right mouse button aims, the left one fires. Hold [T] for all you carry", "Press SPACE at a wall or a fence to climb it"})
+    printf("hint: %s\n", fingerWords(q).c_str());
   gTouch = touch.on = false;
+}
+}  // namespace lab
+namespace lab {
+// The game with a gamepad that does not exist: what sticks, triggers and buttons do on foot, in a car, on a motorcycle, on the board and in the menus.
+static void padHands() {
+  auto wait = [&](float t, const char *n = nullptr) {
+    for (int k = (int)lroundf(t * 60); k-- > 0;) gamepad.frame(game.in, 1 / 60.f, game.mode), play(1 / 60.f);
+    if (n) shot(n, 2);
+  };
+  auto press = [&](int b, float t = .1f) {
+    gwPad.buttons |= 1u << b, gwPad.hits |= 1u << b;
+    wait(t);
+    gwPad.buttons &= ~(1u << b);
+    wait(.05f);
+  };
+  gwPad.on = true;
+  quiet();
+  alone = true;
+  player.toFoot({796, W.ground(796, 640, 5).y, 640}, -PI / 2);
+  player.board = true;
+  mcam.init = false;
+  wait(.4f);
+  gwPad.ly = .5f;
+  wait(1);
+  const float half = len(hero.v);
+  gwPad.ly = 1;
+  wait(.8f);
+  const float full = len(hero.v);
+  gwPad.buttons = 1;
+  wait(1.2f);
+  shot("pad_strip", 2);
+  printf("walking: %.1f m/s with the stick half way, %.1f at its end, %.1f with A\n", half, full, len(hero.v));
+  gwPad.buttons = 0, gwPad.ly = 0;
+  wait(.8f);
+  const float y0 = mcam.yaw;
+  gwPad.rx = 1;
+  wait(.5f);
+  gwPad.rx = 0;
+  printf("looking: %.0f degrees in half a second\n", fabsf(wrapPi(mcam.yaw - y0)) / RAD);
+  arm(WP_PISTOL), arm(WP_SHOTGUN), arm(WP_GRENADE), arm(WP_SMG);
+  mcam.yaw = hero.yaw = -PI / 2;
+  gwPad.lt = 1;
+  wait(.7f);
+  gwPad.rt = 1;
+  wait(.4f, "pad_fire");
+  gwPad.lt = gwPad.rt = 0;
+  printf("firing: %d of 30 left after .4 s, light motor %.2f\n", hero.clip[WP_SMG], gamepad.small);
+  gwPad.buttons = 1u << Gamepad::LB;
+  wait(.3f);
+  gwPad.rx = -.8f;
+  wait(.3f, "pad_circle");
+  gwPad.buttons = 0, gwPad.rx = 0;
+  wait(.4f);
+  printf("circle: %s in his hands\n", ARMS[hero.weapon].name);
+  for (float t : {.4f, 1.f}) {
+    const int i = seat(VK_SEDAN, {796, 0, 640}, -PI / 2);
+    wait(.4f);
+    gwPad.rt = t;
+    wait(3);
+    printf("car: %.0f km/h after 3 s with the trigger at %.1f\n", len(cars.v[i].v) * KMH, t);
+    if (t == 1) gwPad.lx = .4f, wait(.5f, "pad_car"), printf("     steering %.3f with the stick at .4\n", cars.v[i].in.steer);
+    gwPad.rt = gwPad.lx = 0;
+    gwPad.lt = .3f;
+    wait(.1f);
+    printf("     brake %.2f with the left trigger at .3\n", cars.v[i].in.brk);
+    gwPad.lt = 0;
+    for (auto &c : cars.v) c.on = false;
+    hero.veh = -1;
+  }
+  player.toFoot({796, W.ground(796, 640, 5).y, 640}, -PI / 2);
+  wait(.5f);
+  press(Gamepad::LEFT);
+  wait(1.2f);
+  gwPad.rt = 1;
+  wait(1.5f, "pad_board");
+  gwPad.rt = 0;
+  gwPad.buttons = 1;
+  wait(.35f);
+  gwPad.buttons = 0;
+  wait(.12f);
+  press(Gamepad::B, .1f);
+  wait(1);
+  printf("board: mode %d, last trick %s\n", (int)hero.mode, sk8.cb.names.empty() ? "none" : sk8.cb.names.back().c_str());
+  press(Gamepad::START, .1f);
+  const bool stopped = game.mode == Game::PAUSE;
+  wait(.4f, "pad_pause");
+  gwPad.ly = -1;
+  wait(.1f);
+  gwPad.ly = 0;
+  wait(.1f);
+  gwPad.ly = -1;
+  wait(.1f);
+  gwPad.ly = 0;
+  press(Gamepad::A, .1f);
+  wait(.5f, "pad_keys");
+  printf("menus: START %s, two lines down and A opens page %d (controls is %d)", stopped ? "pauses" : "DOES NOT PAUSE", (int)front.page, (int)Front::KEYS);
+  press(Gamepad::B, .1f);
+  press(Gamepad::B, .1f);
+  printf(", B twice: %s\n", game.mode == Game::PLAY ? "back in the street" : "NOT BACK");
+  for (const char *q : {"Press W to push", "Press F next to any car to take it", "The right mouse button aims, the left one fires. Hold [T] for all you carry"}) {
+    printf("hint:");
+    for (auto &l : Hud::set(18, q, 900))
+      for (auto &w : l) printf(w.key ? " [%s]" : " %s", w.key ? ink.mark(w.s).c_str() : w.s.c_str());
+    printf("\n");
+  }
+  gPad = false;
+  gwPad = GwPad();
+}
+}  // namespace lab
+namespace lab {
+// The front layer of the app's icon on a phone, 432 square with nothing important outside the middle two thirds: phones cut it round, square or in between.
+static void icon() {
+  const int N = 432;
+  std::vector<uint8_t> px((size_t)N * N * 4, 0);
+  CGContextRef g = CGBitmapContextCreate(px.data(), N, N, 8, N * 4, CGColorSpaceCreateDeviceRGB(), kCGImageAlphaPremultipliedLast);
+  Paint p{g, (float)N, (float)N};
+  for (int j = 0; j < 2; j++)
+    for (int i = 0; i < 24; i++) p.fill((i + j) % 2 ? 0xf7f0de : 0x14131a, i * 18.f, 84 + j * 18.f, 18.5f, 18.5f);
+  p.text("GRID", F_IMPACT, 104, 216, 279, 0x14131a, 196);
+  p.text("LOCK", F_IMPACT, 104, 216, 183, 0x14131a, 196);
+  p.disc(0xe5361f, 282, 140, 42, 37);
+  p.text("'02", F_MARK, 62, 280, 141, 0xffffff, 68, 0, 0x14131a, 6, .12f);
+  CGContextRelease(g);
+  const char *d = getenv("LAB_PICS") ? getenv("LAB_PICS") : "work/lab-pics";
+  FILE *f = fopen((std::string(d) + "/icon.rgba").c_str(), "wb");
+  if (f) fwrite(px.data(), 1, px.size(), f), fclose(f);
+  printf("icon.rgba, %d square, alpha premultiplied\n", N);
 }
 }  // namespace lab

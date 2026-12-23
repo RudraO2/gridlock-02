@@ -393,11 +393,16 @@ struct Input {
   float mx = 0, my = 0;
   int wheel = 0;
   float sx = 0, sy = 0;  // a stick: to the right and ahead, -1..1; 0 when nobody touches it
+  float gas = 0;         // both triggers of a gamepad: gas above 0, brake below; 0 leaves it to the keys
   float side() const { return sx != 0 ? sx : (down[K_RIGHT] ? 1.f : 0) - (down[K_LEFT] ? 1.f : 0); }
+  float go() const { return gas != 0 ? gas : (down[K_UP] ? 1.f : 0) - (down[K_DOWN] ? 1.f : 0); }
   float ahead() const { return sy != 0 || sx != 0 ? sy : (down[K_UP] ? 1.f : 0) - (down[K_DOWN] ? 1.f : 0); }
 };  // mx, my: mouse travel since the last tick, points. wheel: notches of the mouse wheel, up is positive
 
 static bool gTouch = false;  // somebody plays with his fingers: there are buttons on the picture and no keys in the hints
+static bool gPad = false;    // or with a gamepad
+static bool gMenu = false;   // the hints being drawn are those of the menus, where a gamepad's buttons mean something else
+static float gBuzz = 0;      // what its light motor should do for a moment, 0..1: shots
 static float gTime = 0;  // world time in seconds; drives water, signs and signals (rewinds during replay)
 
 // ============================================================================
@@ -39971,7 +39976,10 @@ struct Voices {
   std::vector<Clip> c;
   std::vector<uint8_t> file;
   uint32_t rate = 24000;
-  Voices(const char *res, const char *path) {
+  const char *res, *path;
+  Voices(const char *res, const char *path) : res(res), path(path) {}
+  void open() {  // not before the game starts: a phone hands over the files of the app later than it runs the constructors
+    if (!c.empty()) return;
     const uint8_t *p = nullptr;
     size_t n = 0;
 #ifdef GW_PLATFORM
@@ -47501,12 +47509,13 @@ static struct {
 // Turns the player's keys into controls. Call once per tick for the bike being ridden.
 static VehCtl bikeCtl(const Input &in, const Vehicle &c) {
   VehCtl k;
-  bool w = in.down[K_UP], s = in.down[K_DOWN];
+  const float go_ = in.go();
+  bool w = in.down[K_UP] || go_ > 0, s = in.down[K_DOWN] || go_ < 0;
   float sp = c.speed();
-  k.thr = w ? 1.f : 0;
+  k.thr = w ? in.gas > 0 ? in.gas : 1.f : 0;
   if (s) {
     if (sp > .8f || w)
-      k.brk = c.s().cls == VC_BICYCLE && gBikes[c.id].man > 0 ? 0 : 1;
+      k.brk = c.s().cls == VC_BICYCLE && gBikes[c.id].man > 0 ? 0 : in.gas < 0 ? -in.gas : 1;
     else
       k.thr = -.6f;
   }
@@ -57792,6 +57801,7 @@ struct Player {
     windedT -= dt;
     float top = sneaking ? 1.6f : scope > .4f ? 1.2f : aiming ? hero.weapon == WP_ROCKET ? 2.1f : in.down[K_AIM] || in.down[K_Q] ? longGun(hero.weapon) ? 2.5f : 3.0f : 3.5f : sprint ? 7.1f : 4.0f;
     if (slope.y < .9f) top *= lerp(.55f, 1.f, sat((slope.y - .6f) / .3f));
+    if ((in.sx != 0 || in.sy != 0) && !sprint) top *= clampf((wl - .1f) / .5f, .3f, 1);  // a stick that is only pushed a little: a stroll
     actT += dt;
     if (act == A_ROLL) {
       hv = yawDir(hero.yaw) * lerp(4.6f, 3.4f, sat(actT / actD));
@@ -58687,6 +58697,7 @@ struct Player {
     fx.flash(muzzle(), d, w == WP_SHOTGUN || w == WP_SNIPER ? 1.8f : w == WP_REVOLVER ? 1.6f : w == WP_ROCKET ? 2.4f : w == WP_RIFLE ? 1.25f : 1, hero.v);
     gEvents.push(EV_SHOT, m, 1, -1, 0);
     shake = std::max(shake, clampf(s.climb * 5, .05f, .24f));
+    gBuzz = std::max(gBuzz, clampf(s.climb * 14, .3f, 1));
     const float lift = s.climb * (hero.mode != PM_FOOT ? .5f : sneaking ? .7f : 1) * r.r(.85f, 1.15f);
     rise = rise + vec2{lift, lift * r.r(-.45f, .5f)};
     bloom = std::min(s.most, bloom + s.bloom);
@@ -59360,19 +59371,19 @@ struct Player {
     if (c.door != 0) c.door = sgn(c.door) * std::max(0.f, fabsf(c.door) - dt * 3.6f);
     const bool two = c.s().cls != VC_CAR, air = !(c.contact[0] || c.contact[1] || c.contact[2] || c.contact[3]);
     VehCtl k;
-    float v = c.speed(), go_ = axis(in, K_UP, K_DOWN);
+    float v = c.speed(), go_ = in.go();
     if (smash(c, v, two)) return;
     if (wire <= 0 && !hero.dead) {
       if (go_ > 0) {
         if (v < -1.5f)
-          k.brk = 1;
+          k.brk = go_;
         else
-          k.thr = 1;
+          k.thr = go_;
       } else if (go_ < 0) {
         if (v > 1.2f)
-          k.brk = 1;
+          k.brk = -go_;
         else
-          k.thr = -1;
+          k.thr = go_;
       }
     } else
       k.hand = true;
@@ -64672,7 +64683,7 @@ struct ModeCam {
       pitch = clampf(pitch - k.x, -1.15f, 1.25f);
       yaw = wrapPi(yaw + k.y);
     }
-    if (gTouch && player.aiming && player.lockNpc < 0 && !ended && dt > 0) {
+    if ((gTouch || gPad) && player.aiming && player.lockNpc < 0 && !ended && dt > 0) {
       int n = -1, c = -1;
       if (player.pick(player.camEye, player.camDir, 55, .985f, n, c) && n >= 0) {
         const vec3 e = norm(player.chestOf(n) - player.camEye);
@@ -72017,6 +72028,7 @@ struct Cap {
   std::string k;
 };
 static std::vector<Cap> gCaps;
+static const char *padKey(const std::string &);  // the button of a gamepad that does what this key does
 struct Ink {
   struct V {
     float x, y, u, v, k[4], m[2];
@@ -72854,9 +72866,13 @@ struct Ink {
 
   // ---- small parts used everywhere ----
   char label[27] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  bool named = false;  // the names are the ones of the buttons already
   std::string mark(std::string k) const {
-    if (gTouch) {  // nobody has a keyboard: what a tap on it does
-      static const std::pair<const char *, const char *> t[] = {{"F", "GO"}, {"E", "TAP"}, {"Z", "TAPE"}, {"SPACE", "OK"}, {"ESC", "BACK"}, {"W", "UP"}, {"S", "DOWN"}, {"T", "AGAIN"}, {"M", "MAP"}, {"R", "LOAD"}, {"G", "BOARD"}, {"Q", "LOCK"}};
+    if (named) return k;
+    if (gPad) {
+      if (const char *q = padKey(k)) return q;
+    } else if (gTouch) {  // nobody has a keyboard: what a tap on it does
+      static const std::pair<const char *, const char *> t[] = {{"F", "GO"}, {"E", "TAP"}, {"Z", "TAPE"}, {"SPACE", "OK"}, {"ESC", "BACK"}, {"W", "UP"}, {"S", "DOWN"}, {"A", "LEFT"}, {"D", "RIGHT"}, {"T", "AGAIN"}, {"M", "MAP"}, {"R", "LOAD"}, {"G", "BOARD"}, {"Q", "LOCK"}};
       for (auto &q : t)
         if (k == q.first) return q.second;
     }
@@ -72935,7 +72951,11 @@ struct KeySheet {
 #else
 #define FULL_KEY "CMD F"
 #endif
+static const KeySheet *fingerSheet(int), *padSheet(int);
+static std::string fingerWords(const std::string &), padWords(const std::string &);
 static const KeySheet &keySheet(int g) {
+  if (gPad) return *padSheet(g);
+  if (gTouch) return *fingerSheet(g);
   static const KeyGroup GAME = {"GAME",
                                 {{"M", "City map"},
                                  {"TAB", "This list"},
@@ -73055,6 +73075,13 @@ static const KeySheet &keySheet(int g) {
        {{"TAPE", {{"Z C", "New camera angles"}, {"SPACE P", "Back to the game"}, {"B", "Music on / off"}, {"TAB", "This list"}}}}}};
   return S[g];
 }
+#if defined(__ANDROID__) || defined(GRIDLOCK_LAB)
+#include "android/words.inc"
+#else
+static const KeySheet *fingerSheet(int) { return nullptr; }
+static std::string fingerWords(const std::string &s) { return s; }
+#endif
+#include "shared/pad_words.inc"
 
 struct Hud {
   typedef Ink::Fx Fx;
@@ -73168,7 +73195,8 @@ struct Hud {
       if (b == k) return true;
     return before.size() == 1 && isKey(before, "press") && !isdigit((unsigned char)w[0]);
   }
-  static std::vector<std::vector<Tok>> set(float z, const std::string &s, float room) {
+  static std::vector<std::vector<Tok>> set(float z, const std::string &text, float room) {
+    const std::string s = gPad ? padWords(text) : gTouch ? fingerWords(text) : text;
     std::vector<std::vector<Tok>> o(1);
     std::string w, before;
     float x = 0;
@@ -73232,7 +73260,8 @@ struct Hud {
   float strip(float cx, float y, float room, const std::vector<KeyRow> &row, float z = 12.5f) {
     const float gap = 15;
     auto wide = [&](const KeyRow &r) { return ink.keysW(r.k, z) + 6 + ink.width(FN_BODY, z * 1.2f, r.d) + gap; };
-    const KeyRow last{"TAB", "All keys"};
+    const KeyRow last = gPad ? KeyRow{"START", "Menu"} : KeyRow{"TAB", "All keys"};
+    ink.named = gPad;
     float w = wide(last) - gap;
     std::vector<KeyRow> show;
     for (auto &r : row) {
@@ -73250,10 +73279,15 @@ struct Hud {
       ink.text(FN_BODY, z * 1.2f, x, y, C(Ink::PAPER), r.d);
       x += ink.width(FN_BODY, z * 1.2f, r.d) + gap;
     }
+    ink.named = false;
     return w;
   }
   // Fills a box with a mode's keys in columns; returns the height used.
   static float list(int g, float x, float y, float w, float h, float z = 16, bool draw = true) {
+    struct Named {
+      Named() { ink.named = gPad; }
+      ~Named() { ink.named = false; }
+    } names;
     const KeySheet &k = keySheet(g);
     const float rh = z * 1.5f, hh = z * 1.75f;
     size_t rows = 0;
@@ -73753,8 +73787,9 @@ struct Hud {
       Fx f = ol(2.8f, Ink::NIGHT, 2);
       f.track = .02f;
       Ink::Turn r(ink, 30, y, -.03f);
-      ink.text(FN_MARK, 30, 30 - 20 * (1 - sat(distT * 3)), y, C(0xffffff, a), n, -1, f);
-      take(28, y - 24, ink.width(FN_MARK, 30, n, .02f), 42);
+      const float z = gTouch ? std::min(30.f, 30 * 146 / ink.width(FN_MARK, 30, n, .02f)) : 30;  // there the hints stand beside it
+      ink.text(FN_MARK, z, 30 - 20 * (1 - sat(distT * 3)), y, C(0xffffff, a), n, -1, f);
+      take(28, y - 24, ink.width(FN_MARK, z, n, .02f), 42);
     }
     if (nameT < 3.6f && dialA > .1f) {
       float q = sat(nameT * 4) * sat((3.6f - nameT) * 2.4f), z = 29;
@@ -75278,7 +75313,7 @@ struct Chart {
     }
     if (!press) drag = false;
     if (drag) {
-      if (len(cur - grabAt) > 5) moved = true;
+      if (len(cur - grabAt) > (gTouch ? 14 : 5)) moved = true;
       if (moved) look = grabLook - (cur - grabAt) * (1 / mag);
     }
     float hx = ink.W * .5f / mag, hz = ink.H * .5f / mag, x0 = MAP_X0 - 130, x1 = MAP_X1 + 130, z0 = MAP_Z0 - 30, z1 = MAP_Z1 + 30;
@@ -75286,13 +75321,13 @@ struct Chart {
     look.y = z1 - z0 < 2 * hz ? (z0 + z1) * .5f : clampf(look.y, z0 + hz, z1 - hz);
     if ((click && !moved) || ok) {
       vec2 w = view().back(cur);
-      if (gDash.pinOn && len(view().to({gDash.pin.x, gDash.pin.z}) - cur) < 16) {
+      if (gDash.pinOn && len(view().to({gDash.pin.x, gDash.pin.z}) - cur) < (gTouch ? 34 : 16)) {
         gDash.pinOn = false;
         flash = "PIN REMOVED";
         snd_ = 2;
       } else {
         vec3 p{w.x, 0, w.y};
-        float bd = 15;
+        float bd = gTouch ? 30 : 15;
         auto near = [&](const Blip &b) {
           float d = len(view().to({b.p.x, b.p.z}) - cur);
           if (d < bd) {
@@ -75345,7 +75380,7 @@ struct Chart {
     used.clear();
     const float k = mag;
     // panels first, so that names keep clear of them
-    const float lw = 196, lx = W_ - lw - 24;
+    const float lw = 196, lx = W_ - lw - (gTouch ? 104 : 24);  // the way out is in the corner
     std::vector<std::pair<int, std::string>> leg;
     std::vector<unsigned> lc;
     static const char *what[] = {"",         "Destination", "Phone job", "Police", "Vehicle", "Spray shop", "Weapons", "Hospital", "Police station",
@@ -75496,9 +75531,11 @@ struct Chart {
     struct K {
       const char *k, *d;
     };
+    if (gTouch) ink.text(FN_BODY, 17, x, y, Ink::C(Ink::PAPER), gDash.pinOn ? "Drag to move, two fingers to zoom. A tap sets the pin, a tap on it takes it off" : "Drag to move, two fingers to zoom. A tap sets a pin");
     for (auto &e :
-         {K{"W A S D", "Move"}, K{"Q E", "Zoom"}, K{"ENTER", gDash.pinOn && len(eye.to({gDash.pin.x, gDash.pin.z}) - cur) < 16 ? "Remove pin" : "Set a pin"},
-          K{"R", "Find me"}, K{"M", "Back"}}) {
+         gTouch ? std::vector<K>()
+                : std::vector<K>{K{"W A S D", "Move"}, K{"Q E", "Zoom"}, K{"ENTER", gDash.pinOn && len(eye.to({gDash.pin.x, gDash.pin.z}) - cur) < 16 ? "Remove pin" : "Set a pin"},
+                                 K{"R", "Find me"}, K{"M", "Back"}}) {
       x += ink.keys(x, y, e.k, 13) + 8;
       ink.text(FN_BODY, 16, x, y, Ink::C(Ink::PAPER), e.d);
       x += ink.width(FN_BODY, 16, e.d) + 24;
@@ -76290,6 +76327,7 @@ struct Front {
   // ---- how it looks ----
   static vec4 C(unsigned h, float a = 1) { return Ink::C(h, a); }
   static void foot(const std::vector<KeyRow> &r) {
+    if (gTouch) return;  // everything on the page can be tapped
     float x = 60, y = ink.H - 36;
     for (auto &e : r) {
       x += ink.keys(x, y, e.k, 13) + 8;
@@ -76632,8 +76670,10 @@ struct Front {
       hud.ending();
     }
     if (tape) hud.tape(replay, dt);
-    if (!play && !tape) draw(s, dt);
-    if (play && gTouch) touchDraw(s);
+    gMenu = !play && !tape;
+    if (gMenu) draw(s, dt);
+    gMenu = false;
+    if (!tape && gTouch) touchDraw(s);
     ink.flush();
   }
 };
@@ -76643,6 +76683,9 @@ static Front front;
 static void touchDraw(const Snap &s) { touch.draw(s); }
 #else
 static void touchDraw(const Snap &) {}
+#endif
+#ifdef GW_PLATFORM
+#include "shared/gamepad.inc"
 #endif
 // ---- between the running game and the file ------------------------------------
 // take() reads everything SaveData knows out of the modules, apply() puts it back: he stands outside home, healthy and unknown to the police, and the phone is
@@ -76868,6 +76911,8 @@ struct Game {
   bool again = false;  // the weather to come back to; again: the same moment is shown once more
   // show is called between the stages with the share of the work that is done, so that the window can say something meanwhile.
   void init(const std::function<void(float)> &show = [](float) {}) {
+    voices.open();
+    effects.open();
     ink.init();
     R.makeNoise();
     show(.1f);

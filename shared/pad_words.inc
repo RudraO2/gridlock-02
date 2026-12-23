@@ -1,0 +1,64 @@
+// What the hints and the list of controls say to somebody with a gamepad in his hands. The names of the keys are the ones of the keyboard sheet: padKey says which button
+// does the same just now, padSheet is the whole list.
+static const char *padKey(const std::string &k) {
+  typedef std::pair<const char *, const char *> P;
+  static const P ALL[] = {{"ESC", "START"}, {"P", "START"}, {"ENTER", "A"}, {"M", "BACK"}, {"C", "UP"}, {"V", "R3"}, {"Z", "A"}, {"TAB", "START"}, {"F", "Y"}, {"E", "RIGHT"}, {"T", "LB"}},
+                 FOOT[] = {{"SPACE", "X"}, {"SHIFT", "A"}, {"G", "LEFT"}, {"J", "RT"}, {"CLICK", "RT"}, {"K", "B"}, {"R", "B"}, {"Q", "RB"}, {"X", "L3"}, {"W", "STICK"}},
+                 BOARD[] = {{"SPACE", "A"}, {"SHIFT", "LB"}, {"G", "LEFT"}, {"J", "X"}, {"K", "B"}, {"L", "Y"}, {"N", "RB"}, {"W", "RT"}, {"S", "LT"}, {"R", "B"}},
+                 WHEELS[] = {{"SPACE", "RB"}, {"SHIFT", "LB"}, {"H", "L3"}, {"B", "LEFT"}, {"J", "X"}, {"CLICK", "X"}, {"K", "B"}, {"L", "Y"}, {"W", "RT"}, {"S", "LT"}, {"R", "B"}};
+  static const P MENU[] = {{"W", "UP"}, {"S", "DOWN"}, {"A", "LB"}, {"D", "RB"}, {"ENTER", "A"}, {"ESC", "B"}, {"Q", "LT"}, {"E", "RT"}, {"R", "X"}, {"M", "B"}, {"MOUSE", "STICK"}};
+  if (k == "E" && places.shop >= 0) return "A";
+  if (k == "F" && places.shop >= 0) return "B";
+  auto in = [&](const P *p, size_t n) -> const char * {
+    for (size_t i = 0; i < n; i++)
+      if (k == p[i].first) return p[i].second;
+    return nullptr;
+  };
+  if (gMenu)
+    if (const char *q = in(MENU, std::size(MENU))) return q;
+  if (const char *q = hero.mode == PM_BOARD ? in(BOARD, std::size(BOARD)) : hero.riding() ? in(WHEELS, std::size(WHEELS)) : in(FOOT, std::size(FOOT))) return q;
+  return in(ALL, std::size(ALL));
+}
+static std::string padWords(const std::string &s) {
+  static const std::pair<const char *, const char *> W[] = {
+      {"The right mouse button aims, the left one fires. Hold [T] for all you carry", "[LT] aims, [RT] fires. Hold [LB] for all you carry"},
+      {"Right button looks through the glass. SHIFT holds your breath.", "LT looks through the glass. A holds your breath."},
+      {"In the air: [S] [W] flip the bike, [J] [K] [L] are tricks", "In the air the stick flips the bike, [X] [B] are tricks"},
+      {"[A] [D] Swing, [SPACE] jump, [E] let go", "The stick swings, [A] jumps, [RIGHT] lets go"},
+      {"[J] punch, or hold [SHIFT] and run for the cab", "[RT] punches, or hold [A] and run for the cab"}};
+  for (auto &q : W)
+    if (s == q.first) return q.second;
+  return s;
+}
+static const KeySheet *padSheet(int g) {
+  static const KeyGroup GAME = {"GAME", {{"BACK", "City map"}, {"START", "Pause, options"}, {"UP", "Camera"}, {"R3", "Look back"}}};
+  static const KeySheet S[GU_N] = {
+      {"ON FOOT", IC_WALK, {{"STICK", "Move"}, {"A", "Sprint"}, {"X", "Jump"}, {"Y", "Take a ride"}, {"LEFT", "Skateboard"}, {"RT", "Punch"}, {"BACK", "Map"}},
+       {{"MOVE", {{"STICK", "Walk"}, {"A", "Sprint"}, {"X", "Jump, climb, vault"}, {"L3", "Crouch, sneak"}, {"R3", "Look back"}}},
+        {"RIDES, SHOPS", {{"Y", "Get in, steal it"}, {"LEFT", "Drop the skateboard"}, {"RIGHT", "Buy, answer, go in"}}},
+        {"FIGHT", {{"LT", "Aim"}, {"RT", "Fire, punch"}, {"LB", "Hold: all weapons, right stick"}, {"DOWN", "Next weapon"}, {"B", "Reload, or kick"}, {"RB", "Lock on, next one"}, {"A", "Aiming: roll aside"}}},
+        GAME}},
+      {"SKATEBOARD", IC_BOARD, {{"RT", "Push"}, {"STICK", "Steer"}, {"A", "Ollie"}, {"X B Y", "Flips"}, {"RB", "Grab"}, {"LB", "Manual"}, {"LEFT", "Step off"}},
+       {{"RIDE", {{"RT", "Push"}, {"LT", "Brake"}, {"STICK", "Steer, spin, balance"}, {"A", "Hold, let go to ollie"}, {"LB", "Hold: manual"}, {"RIGHT", "Grab a car's bumper"}}},
+        {"IN THE AIR", {{"X", "Kickflip"}, {"B", "Heelflip"}, {"Y", "Shove-it"}, {"X", "Stick left: 360 flip"}, {"X", "Stick up: hardflip"}, {"X", "Stick down: impossible"}, {"RB", "Hold: indy grab"}}},
+        {"BOARD", {{"LEFT", "Step off"}, {"Y", "Take a ride"}}},
+        GAME}},
+      {"BMX", IC_BMX, {{"RT", "Pedal"}, {"STICK", "Steer"}, {"A", "Hop"}, {"X B Y", "Tricks"}, {"LB", "Manual"}, {"Y", "Get off"}, {"BACK", "Map"}},
+       {{"RIDE", {{"RT", "Pedal"}, {"LT", "Brake"}, {"STICK", "Steer, spin in the air"}, {"A", "Hold, let go: bunny hop"}, {"LB", "Manual, the stick balances"}, {"A", "Hold at a wall: wall ride"}}},
+        {"IN THE AIR", {{"STICK", "Down: backflip"}, {"STICK", "Up: frontflip"}, {"X", "Barspin"}, {"B", "Tailwhip"}, {"Y", "Hold: tabletop"}}},
+        {"BIKE", {{"Y", "Get off"}, {"L3", "Bell"}}},
+        GAME}},
+      {"MOTORCYCLE", IC_MOTO, {{"RT", "Gas"}, {"LT", "Brake"}, {"STICK", "Lean"}, {"RB", "Slide"}, {"LB", "Wheelie"}, {"Y", "Get off"}, {"LEFT", "Radio"}, {"BACK", "Map"}},
+       {{"RIDE", {{"RT", "Gas"}, {"LT", "Brake, reverse"}, {"STICK", "Lean into the bend"}, {"RB", "Rear brake: slide"}, {"LB", "Wheelie, the stick balances"}}},
+        {"IN THE AIR", {{"STICK", "Down: backflip"}, {"STICK", "Up: frontflip"}, {"X", "Hold: heel clicker"}, {"B", "Hold: nac-nac"}}},
+        {"BIKE", {{"Y", "Get off"}, {"L3", "Horn"}, {"X", "Shoot"}, {"LEFT", "Next radio station"}}},
+        GAME}},
+      {"CAR", IC_CAR, {{"RT", "Gas"}, {"LT", "Brake"}, {"STICK", "Steer"}, {"RB", "Handbrake"}, {"Y", "Get out"}, {"LEFT", "Radio"}, {"BACK", "Map"}, {"L3", "Horn"}},
+       {{"DRIVE", {{"RT", "Gas"}, {"LT", "Brake, reverse"}, {"STICK", "Steer"}, {"RB", "Handbrake"}}},
+        {"CAR", {{"Y", "Get out, bail at speed"}, {"L3", "Horn, siren in a patrol car"}, {"B", "Back on the wheels"}, {"LEFT", "Next radio station"}}},
+        {"SHOOT", {{"LB", "Aim"}, {"X", "Fire"}, {"DOWN", "Next weapon"}, {"B", "Reload"}}},
+        GAME}},
+      {"IN THE WATER", IC_SWIM, {{"STICK", "Swim"}, {"A", "Faster"}, {"X", "Climb out"}, {"BACK", "Map"}}, {{"SWIM", {{"STICK", "Swim"}, {"A", "Faster"}, {"X", "Climb out at the bank"}}}, GAME}},
+      {"REPLAY", IC_TAPE, {{"A", "New angles"}, {"B", "Back"}}, {{"TAPE", {{"A", "New camera angles"}, {"B", "Back to the game"}}}}}};
+  return &S[g];
+}

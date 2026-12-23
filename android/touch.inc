@@ -23,6 +23,7 @@ struct Touch {
   float trickT = 0, rim = 0, pinch = 0, used = 99, alpha = 1;
   vec2 stick;
   float loadT = 0;
+  int mode = 1;
 
   static float dist(vec2 a, vec2 b) { return sqrtf((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
   void tap(int k) { pulse[k] = 3; }
@@ -44,6 +45,10 @@ struct Touch {
   // ---- which buttons there are ----
   void layout(const Snap &s) {
     pad.clear();
+    if (pointed(mode)) {
+      if (front.page != Front::HOME) pad.push_back({K_PAUSE, -1, "", ink.W - 52, 52, 30, HOLD});  // out of a page of the menu, or of the map
+      return;
+    }
     if (missions.talking() || places.busy() || hero.dead || hero.busted) return;
     const float W = ink.W, H = ink.H;
     auto add = [&](int key, int icon, const char *name, float dx, float dy, float r, int kind = HOLD) { pad.push_back({key, icon, name, W - dx, H - dy, r, kind}); };
@@ -87,6 +92,7 @@ struct Touch {
     }
     pad.push_back({K_PAUSE, -1, "", W - 240, 38, 24, HOLD});
     pad.push_back({K_CAM, IC_TAPE, "", W - 300, 38, 24, HOLD});
+    if (hero.riding() && hero.veh >= 0 && cars.v[hero.veh].s().cls != VC_BICYCLE) pad.push_back({K_MUSIC, IC_RADIO, "", W - 360, 38, 24, HOLD});
   }
 
   // ---- fingers ----
@@ -98,8 +104,15 @@ struct Touch {
     q->id = id;
     q->p0 = q->p = q->q = {x, y};
     on = gTouch = true;
+    gPad = false;
     used = 0;
     if (pointed(mode)) {
+      for (const Pad &p : pad)
+        if (front.page != Front::HOME && dist({p.x, p.y}, {x, y}) < p.r + 14) {
+          q->what = NONE;
+          tap(p.key);
+          return;
+        }
       q->what = MENU;
       int n = 0;
       for (Finger &o : f) n += o.id >= 0 && o.what == MENU;
@@ -142,7 +155,7 @@ struct Touch {
       if (p.kind == TOGGLE) {
         bool &t = p.key == K_AIM ? aim : duck;
         t = !t;
-      } else if (p.key == K_PAUSE || p.key == K_CAM)
+      } else if (p.key == K_PAUSE || p.key == K_CAM || p.key == K_MUSIC)
         tap(p.key), q->pad = -1;
       return;
     }
@@ -220,8 +233,9 @@ struct Touch {
   }
 
   // Once a picture, before the game moves on.
-  void frame(Input &in, float dt, int mode, const Snap &s) {
+  void frame(Input &in, float dt, int now, const Snap &s) {
     if (!on) return;
+    mode = now;
     layout(s);
     used += dt;
     bool want[K_COUNT] = {};
@@ -279,7 +293,11 @@ struct Touch {
         in.sx = st.x, in.sy = 0;
       else
         in.sx = st.x, in.sy = st.y;
-      if (s.mode == PM_BOARD || hero.mode == PM_RAGDOLL) want[K_UP] |= st.y > .75f && hero.mode == PM_RAGDOLL;
+      // up and down on the stick: balance on two wheels, flips in the air
+      const Vehicle *c = s.mode == PM_BIKE && hero.veh >= 0 ? &cars.v[hero.veh] : nullptr;
+      if ((s.mode == PM_BOARD && sk8.manual) || (c && (want[K_MANUAL] || !(c->contact[0] || c->contact[1] || c->contact[2] || c->contact[3]))))
+        want[K_UP] |= st.y > .4f, want[K_DOWN] |= st.y < -.4f;
+      want[K_UP] |= hero.mode == PM_RAGDOLL && st.y > .75f;
       if (next && s.mode != PM_BOARD) in.wheel -= 1;
       if (trick >= 0 && (trickT -= dt) <= 0) tap(trick), trick = -1;
       if (hero.dead || hero.busted) aim = duck = false;
@@ -298,7 +316,7 @@ struct Touch {
 
   // ---- drawing, under the finger ----
   void draw(const Snap &s) {
-    if (!on || player.wheelOn || places.shop >= 0) return;
+    if (!on || player.wheelOn || (places.shop >= 0 && !pointed(mode))) return;
     Ink::Dim d(ink, alpha * (hero.dead || hero.busted ? 0 : 1));
     for (const Finger &q : f)
       if (q.id >= 0 && q.what == STICK) {
@@ -327,6 +345,8 @@ struct Touch {
           const vec2 e{k & 1 ? 0.f : k ? -1.f : 1.f, k & 1 ? (k > 1 ? -1.f : 1.f) : 0.f};
           ink.line({p.x + e.x * p.r * .26f, p.y + e.y * p.r * .26f}, {p.x + e.x * p.r * .62f, p.y + e.y * p.r * .62f}, 2.6f, c);
         }
+      } else if (p.key == K_PAUSE && pointed(mode)) {
+        for (float q : {-1.f, 1.f}) ink.line({p.x - 9, p.y - 9 * q}, {p.x + 9, p.y + 9 * q}, 3.4f, c);
       } else if (p.key == K_PAUSE) {
         for (float q : {-5.f, 5.f}) ink.box(p.x + q - 2.6f, p.y - 9, 5.2f, 18, 1.5f, c);
       } else if (p.icon >= 0)

@@ -237,6 +237,8 @@ void gwLoadGL(void *(*get)(const char *), bool es) {
 }
 
 #ifndef __ANDROID__
+GwPad gwPad;
+void gwRumble(float, float) {}
 // ============================================================================
 //  The test rig on Linux: no window, no input; sound is asked for by the test itself; packed files come from the folders they are kept in
 // ============================================================================

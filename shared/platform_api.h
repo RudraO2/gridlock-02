@@ -116,4 +116,17 @@ double gwNow();
 void gwSleep(double seconds);
 bool gwWaits();  // the driver says it holds pictures back for the screen
 void gwSetup();  // before anything else
+// A gamepad. Filled by gwPump.
+struct GwPad {
+  bool on = false;
+  float lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;  // sticks and triggers without their dead middle; ly up is positive, ry down
+  unsigned buttons = 0, hits = 0;  // bits: A B X Y, both shoulders, both sticks pressed, start, back, the cross up down left right. hits: pressed since somebody last looked
+};
+extern GwPad gwPad;
+void gwRumble(float heavy, float light);  // 0..1, until it is told otherwise
+#ifdef __ANDROID__
+void gwSwapEvery(int n);  // show a picture on every n-th beat of the screen
+// Fingers: what is 0 down, 1 moved, 2 up, 3 taken away by the system; x and y are shares of the picture from the top left.
+extern void (*gwFinger)(int what, int id, float x, float y);
+#endif
 
