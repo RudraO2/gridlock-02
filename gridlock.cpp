@@ -1391,15 +1391,20 @@ static const char *FS_UP = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex; uniform float uK; void main(){ vec2 e=1./vec2(textureSize(uTex,0)); vec3 c=texture(uTex,q).rgb*4.; c+=(texture(uTex,q+vec2(e.x,0)).rgb+texture(uTex,q-vec2(e.x,0)).rgb+texture(uTex,q+vec2(0,e.y)).rgb+texture(uTex,q-vec2(0,e.y)).rgb)*2.; c+=texture(uTex,q+e).rgb+texture(uTex,q-e).rgb+texture(uTex,q+vec2(e.x,-e.y)).rgb+texture(uTex,q+vec2(-e.x,e.y)).rgb; o=vec4(c*uK/16.,1.); }
 )GLSL";
 static const char *FS_POST = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter; uniform sampler2DMS uDepth; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar;
+in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter; uniform sampler2DMS uDepth; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar,uCrisp;
 float lin(vec2 u){ ivec2 sz=textureSize(uDepth); float z=texelFetch(uDepth,clamp(ivec2(u*vec2(sz)),ivec2(0),sz-1),0).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 scene(vec2 u){ return textureLod(uTex,u,0.).rgb; }
+// The picture a little sharper than it was drawn, which also makes up for being stretched to the size of the window. Works on what the eye will see, not on
+// light; where a point already stands out from its neighbours it holds back, so that no edge gets a rim.
+vec3 seen(vec2 u){ vec3 c=scene(u)*uExp; return c/(1.+max(c.r,max(c.g,c.b))); }
+vec3 crisp(vec2 u){ vec2 e=1./vec2(textureSize(uTex,0)); vec3 c=seen(u),l=seen(u-vec2(e.x,0.)),r=seen(u+vec2(e.x,0.)),d=seen(u-vec2(0.,e.y)),t=seen(u+vec2(0.,e.y)); vec3 lo=min(c,min(min(l,r),min(d,t))),hi=max(c,max(max(l,r),max(d,t))),k=sqrt(clamp(min(lo,1.-hi)/max(hi,1e-4),0.,1.)); float w=-uCrisp*min(k.r,min(k.g,k.b));
+  c=clamp((c+(l+r+d+t)*w)/(1.+4.*w),lo*.85,min(hi*1.1,.99)); return c/((1.-max(c.r,max(c.g,c.b)))*uExp); }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 void main(){ vec2 u=q; float t=uTime;
   if(uVhs>.01){ vec2 c=u-.5; float r2=dot(c*vec2(uRes.x/uRes.y,1.),c*vec2(uRes.x/uRes.y,1.)); u=.5+c*(1.-.15*uVhs+.13*uVhs*r2); float ln=floor(u.y*240.); u.x+=(h21(vec2(ln,floor(t*30.)))-.5)*.0012*uVhs; float tr=smoothstep(.03,.0,abs(fract(u.y*.4+t*.09)-.5)); u.x+=tr*(h21(vec2(ln,floor(t*24.)))-.35)*.0035*uVhs; }
   vec3 c;
   if(uDof>.01){ float z=lin(u),coc=clamp((z-uFocus)/z*uDof,-1.,1.); float mr=.012; vec3 s=vec3(0); float w=0.; float ph=h21(gl_FragCoord.xy)*6.28; for(int i=0;i<36;i++){ float r=sqrt((float(i)+.5)/36.),a=float(i)*2.39996+ph; vec2 v=u+vec2(cos(a)*uRes.y/uRes.x,sin(a))*r*mr; float zz=texture(uZ,v).r; float cc=clamp((zz-uFocus)/zz*uDof,-1.,1.); if(zz>z+.3) cc=min(abs(cc),abs(coc)); float k=smoothstep(r-.15,r+.15,abs(cc))+.004; s+=min(scene(v),vec3(12.))*k; w+=k; } c=s/w; c=mix(scene(u),c,smoothstep(.02,.10,max(abs(coc),.0)+.02)); }
-  else c=scene(u);
+  else c=uCrisp>0.?crisp(u):scene(u);
   if(uVhs>.01){ vec2 e=vec2(.0015*uVhs,0.); c.r=mix(c.r,scene(u+e).r,.8); c.b=mix(c.b,scene(u-e).b,.8); }
   c+=texture(uBloom,u).rgb*(1.+.7*uVhs)*mix(.080,.115,uNight);
   c+=min(uSunCol*vec3(.35,.34,.31),vec3(1.))*texture(uAO,u).g*.24*uSunS.z;
@@ -3586,6 +3591,7 @@ struct Renderer {
     post.f("uSat", v.sat);
     post.f("uNear", nearZ);
     post.f("uFar", farZ);
+    post.f("uCrisp", v.vhs > .01f || !tier ? 0.f : .13f);
     tri();
     halos.clear();
     clockStop();
