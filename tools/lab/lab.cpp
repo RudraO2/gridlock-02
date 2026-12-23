@@ -1,0 +1,35 @@
+// Plays the real game by script, without window, sound or graphics card, and prints or draws what happens. See lab.sh.
+#define GAME_TEST
+#include "../../gridlock.cpp"
+#include "screen.inc"
+#include "tests.inc"
+#include "looks.inc"
+
+int main(int n, char **a) {
+  const std::string what = n > 1 ? a[1] : "";
+  auto num = [&](int i, float o) { return n > i ? (float)atof(a[i]) : o; };
+  static const char *LOOK[] = {"wreck", "menus"};
+  bool look = getenv("LAB_SEE");
+  for (auto q : LOOK) look |= what == q;
+  if (look) {
+    int w = 1280, h = 720;
+    if (const char *z = getenv("LAB_SIZE")) sscanf(z, "%dx%d", &w, &h);
+    lab::screen(w, h);
+  } else
+    gwLoadGL(nullptr, false);
+  snd.begun = true;  // no sound is made
+  game.init();
+  front.title = false;
+  const int one = (int)num(2, -1);
+  if (what == "drive") lab::drive(one < 0 ? 0 : one, one < 0 ? VK_SPORTBIKE : one + 1);
+  else if (what == "crash") lab::crash();
+  else if (what == "kerb") lab::kerb();
+  else if (what == "lock") lab::lock((int)num(2, 0), num(3, 20));
+  else if (what == "why") lab::why(num(2, 60));
+  else if (what == "wreck") lab::wreck((int)num(2, VK_SEDAN), num(3, 0));
+  else if (what == "menus") lab::menus();
+  else printf("lab drive [kind] | crash | kerb | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus\n");
+  fflush(stdout);
+  W.shut();
+  _exit(0);
+}

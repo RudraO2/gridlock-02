@@ -36,6 +36,8 @@
 
 #if defined(_WIN32)
 #include "windows/platform.h"  // see windows/build.bat
+#elif defined(__ANDROID__) || defined(GRIDLOCK_LAB)
+#include "android/platform.h"  // see android/build.sh, and tools/lab for playing it by script
 #elif defined(__APPLE__)
 #define GL_SILENCE_DEPRECATION
 #include <AudioToolbox/AudioToolbox.h>
@@ -39831,7 +39833,7 @@ struct Voices {
   Voices(const char *res, const char *path) {
     const uint8_t *p = nullptr;
     size_t n = 0;
-#ifdef _WIN32
+#ifdef GW_PLATFORM
     p = gwPack(res, n);
 #endif
     if (!p) {
@@ -43295,7 +43297,7 @@ struct Mixer {
   Radio radio;
   std::atomic<bool> music{true};
   std::atomic<int> station{0};
-#ifdef _WIN32
+#ifdef GW_PLATFORM
   GwAudio *unit = nullptr;
 #else
   AudioUnit unit = nullptr;
@@ -44422,7 +44424,7 @@ struct Audio : Mixer {
     while (!unit && !settled()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     Mixer::render(L, Rr, n);
   }  // offline: waits for the sounds to be made
-#ifdef _WIN32
+#ifdef GW_PLATFORM
   void start() {
     prepare();
     radio.start((double)(time(nullptr) % 90000));
@@ -75329,6 +75331,8 @@ struct Window {
   bool full() const { return msg<unsigned long>(win, "styleMask") & (1UL << 14); }
   bool seen() const { return msg<unsigned long>(win, "occlusionState") & 2; }
   bool inside(CGPoint q, float edge) const {
+#elif defined(__ANDROID__) && !defined(GAME_TEST)
+#include "android/window.inc"
     const CGSize b = msgRect(view, "bounds").size;
     return q.x >= edge && q.y >= edge && q.x < b.width - edge && q.y < b.height;
   }
