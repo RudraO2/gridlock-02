@@ -922,7 +922,7 @@ vec2 wakeRings(vec2 p){ vec2 g=vec2(0.); for(int i=0;i<8;i++){ vec4 q=uRip[i]; i
 // ---- rooms behind glass ----
 #if defined(P_WALL)||defined(P_RICH)
 vec3 pack(float h){                                // printed packaging: a handful of ink colours rather than a rainbow
-  const vec3 K[10]=vec3[10](vec3(.52,.07,.05),vec3(.62,.44,.09),vec3(.60,.57,.50),vec3(.07,.14,.36),vec3(.09,.27,.12),vec3(.58,.24,.06),vec3(.25,.15,.08),vec3(.55,.48,.36),vec3(.10,.30,.34),vec3(.44,.10,.16)); return desat(K[int(fract(h)*9.99)],.88);
+  const vec3 K[10]=vec3[10](vec3(.52,.07,.05),vec3(.62,.44,.09),vec3(.60,.57,.50),vec3(.07,.14,.36),vec3(.09,.27,.12),vec3(.58,.24,.06),vec3(.25,.15,.08),vec3(.55,.48,.36),vec3(.10,.30,.34),vec3(.44,.10,.16)); return desat(K[int(fract(h)*9.99)],.74)*(.78+.30*fract(h*77.3));
 }
 // Light of a lit room by its hash: mostly warm bulbs, some tubes, a few televisions.
 vec3 bulb(float r,float office){ vec3 h=fract(r*vec3(157.31,263.17,419.83)),c=mix(mix(vec3(1.0,.62,.31),vec3(1.0,.80,.54),h.x),vec3(.80,.94,.98),step(1.-.22-.45*office,h.y)); if(h.z*(1.-office)>.955) c=vec3(.34,.50,.95)*(.65+.35*h11(floor(uTime*3.+r*90.)+r)); return c; }
@@ -1018,7 +1018,7 @@ vec3 interior(vec3 N,vec3 V,vec2 uv,float dist,float fw,float sh){
   // goods in the window itself, standing on the sill in daylight
   if(!net&&!wash&&!cuts&&!dine&&!bar_){ float tw=.42/d.z; vec3 w=p+d*tw; float g=w.x/.62; vec2 id=vec2(floor(g),si); float a=h21(id),bw=mix(.10,.24,h21(id+3.)),bh=.62+mix(.12,.50,h21(id+5.)); if(tw<k&&a>.42&&w.y<bh&&abs(fract(g)-.5)*.62<bw){ vec2 e=vec2(abs(fract(g)-.5)*.62/bw,(w.y-.6)/(bh-.6)); c=pack(h21(id+8.)); c=mix(c,pack(h21(id+13.)),step(.42,e.y)*step(e.y,.74)*step(e.x,.78)); c*=.75+.25*e.y; h=w; k=tw; glow=0.; } }
   float sy=h.y+uSun.y*h.z/max(-sl.z,.05); float beam=sl.z<0.&&h.z>.05?step(.62,sy)*step(sy,2.7)*sh:0.; if(h.z<.05) beam=0.;
-  vec3 light=tone*uGain*(.34+.50*smoothstep(-.2,3.,h.y))*mix(1.,.66,h.z/D)+vec3(.24,.26,.30)*uPal[16].w*exp(-h.z*.9)+uSunCol*beam*.42; return c*(light+tone*uGain*glow*.80);
+  float dy=uPal[16].w; vec3 light=tone*uGain*(.34+.50*smoothstep(-.2,3.,h.y))*mix(1.,.66,h.z/D)*mix(1.,.40-.10*h.z/D,dy)+vec3(.24,.26,.30)*dy*exp(-h.z*.9)+uSunCol*beam*.42; return c*(light+tone*uGain*glow*mix(.80,.62,dy));      // by day the eye is set to the street, and a shop is a dim room
 }
 // ---- moving pictures on the big screens. u: 0..1 each way, a: width over height ----
 float word(vec2 q,float k,float w){ q=q/vec2(w,w*.25)+.5; if(min(q.x,q.y)<0.||max(q.x,q.y)>1.) return 0.; return texture(uWords,vec2((mod(k,4.)+q.x)*.25,.25+(floor(k*.25)+1.-q.y)*.125)).r; }       // printed word k centred on the origin, w wide and a quarter as high
@@ -1216,8 +1216,8 @@ void main(){
 #ifdef P_RICH
   if(id==5){                                       // shop glass with a dressed interior behind it
     float lit,sh=shadowAt(vP,N); vec3 inn=interior(N,V,uv,dist,fw,sh);
-    float wob=(nsl(uv*vec2(.055,.04),3.)-.5)*.05; vec3 n2=normalize(N+vec3(wob,wob*.6,-wob)); vec3 R=reflect(-V,n2); float F=.05+.95*pow(1.-clamp(dot(N,V),0.,1.),5.); F=mix(F,1.,.10);
-    vec3 e=ENV(R,.10); float s=pow(max(dot(R,uSun),0.),900.)*sh; float dirt=ns(uv*vec2(.21,.33))*.25+smoothstep(1.0,.55,uv.y)*.5; vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,.2,0.,dl,sl);
+    float wob=(nsl(uv*vec2(.055,.04),3.)-.5)*.05; vec3 n2=normalize(N+vec3(wob,wob*.6,-wob)); vec3 R=reflect(-V,n2); float F=.05+.95*pow(1.-clamp(dot(N,V),0.,1.),5.); F=mix(F,1.,mix(.10,.21,uPal[16].w));      // and the street stands in its window
+    vec3 e=ENV(R,.06); float s=pow(max(dot(R,uSun),0.),900.)*sh; float dirt=ns(uv*vec2(.21,.33))*.25+smoothstep(1.0,.55,uv.y)*.5; vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,.2,0.,dl,sl);
     vec3 c=mix(inn*.90*(1.-F)+e*F,vec3(.30,.27,.22)*(ambient(N,vP.y)*.4+uSunCol*sh*.2),dirt*.10)+uSunCol*s*6.+sl*.6+dl*.05; oC=out_(c,0.); return;
   } else if(id==30){                               // video billboard: LED dots up close
     if(dot(vN.xyz,V)<0.){ oC=out_(vec3(.045,.047,.050)*(.7+.6*ns(vP.xz*.7+vP.y*1.3))*(ambient(N,vP.y)+uSunCol*max(dot(N,uSun),0.)*shadowAt(vP,N)),0.); return; }
@@ -1274,7 +1274,8 @@ void main(){
 #endif
 
 #ifdef P_BASE
-  if(id==7){                                // metal; param = bare metal amount
+  if(id==0&&par>.9){ ao=.30; emi*=mix(1.,.40,uPal[16].w); }      // the room of a shop: little of the sky gets in, and by day its lamps are weak beside the street
+  else if(id==7){                                // metal; param = bare metal amount
     metal=par; float s=ns(uv*vec2(.7,3.)); rough=clamp(rough*(.75+.5*s),.05,1.); alb*=.82+.3*s; float rust=smoothstep(.60,.86,ns(uv*vec2(.37,.21)+vP.zx*.043)*.65+ns(uv*vec2(1.9,.55))*.45)*(1.-par); alb=mix(desat(alb,.82)*mix(.92,1.,par),vec3(.16,.075,.035),rust*.40); clear=(1.-par)*.35*(1.-rust);
   } else if(id==8||id==9){                         // planks / skate-lite plywood
     if(id==8&&par>.5){ float br=ns(uv*vec2(1.7,.30)); alb*=.45+1.0*br; rough=.95; if(hi) { bh=br*close; bk=.010; }; }      // bark: furrows running up the trunk
@@ -9235,7 +9236,7 @@ struct Kit {
     float a = x0 + .3f, b = x0 + w - .3f;
     MB pane(&glass);
     pane.X = m.X;
-    pane.st = S(0x6a7c78, M_PANE, .08f);
+    pane.st = S(0x6a7c78, M_PANE, .08f, 0, .08f);
     m.st = kick;
     m.bbox({a, 0, -.25f}, {dx, bh, 0}, 16);
     m.bbox({dx + dw, 0, -.25f}, {b, bh, 0}, 16);
@@ -9270,7 +9271,10 @@ struct Kit {
       glassSeg(a, dx);
       glassSeg(dx + dw, b);
       pane.quad({dx + .1f, .12f, -.68f}, {dx + dw - .1f, .12f, -.68f}, {dx + dw - .1f, gt, -.68f}, {dx + .1f, gt, -.68f});
+      const size_t v0 = m.out->v.size();
       shopRoom(m, a, b, si, r, open);
+      for (size_t i = v0; i < m.out->v.size(); i++)
+        if (m.out->v[i].m[0] == M_PLAIN) m.out->v[i].m[3] = 255;  // tells the shader that this lies indoors
       m.st = S(s.trim, M_METAL, .5f, 0, .1f);
       m.bbox({dx, 0, -.75f}, {dx + .1f, gt, -.65f});
       m.bbox({dx + dw - .1f, 0, -.75f}, {dx + dw, gt, -.65f});
