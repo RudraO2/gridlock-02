@@ -1367,13 +1367,17 @@ static const char *FS_METER = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex,uZ; uniform float uRate; void main(){ float s=0.,w=0.; for(int y=0;y<11;y++)for(int x=0;x<17;x++){ vec2 u=(vec2(x,y)+.5)/vec2(17.,11.),c=u-vec2(.5,.42); float k=exp(-dot(c,c)*5.)*(texture(uZ,u).r>3000.?.25:1.); s+=k*log2(clamp(lum(textureLod(uTex,u,0.).rgb)*uExp,.006,2.5)); w+=k; }
   float want=exp2(clamp((log2(mix(.185,.074,uNight))-s/w)*mix(.42,.30,uNight),-.55,mix(.55,.70,uNight))); if(!(want>.05&&want<20.)) want=1.; float m=s/w; if(!(abs(m)<50.)) m=0.; o=vec4(want,m,0.,clamp(uRate,0.,1.)); }
 )GLSL";
+// Occlusion: how much of the light from all round reaches a point. In two slices through the line of sight it looks for the horizon on both sides and takes
+// the share of the open sky between them, weighted by the angle to the surface. Things more than a stride away do not count.
 static const char *FS_AO = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uZ; uniform mat4 uP;
+in vec2 q; out vec4 o; uniform sampler2D uZ; uniform mat4 uP; uniform int uSteps;
 vec3 pos(vec2 u){ u=floor(u*uRes); float z=texture(uZ,(u+.5)/uRes).r; u=(u+.25)/uRes; return vec3((u*2.-1.)*z/vec2(uP[0][0],uP[1][1]),-z); }      // rebuilt where the depth was taken, else flat ground shades itself in bands
 void main(){ vec3 p=pos(q); if(-p.z>120.){ o=vec4(1); return; } vec2 e=1./uRes; vec3 a=pos(q+vec2(e.x,0))-p,b=p-pos(q-vec2(e.x,0)),c=pos(q+vec2(0,e.y))-p,d=p-pos(q-vec2(0,e.y)); vec3 dx=abs(a.z)<abs(b.z)?a:b,dy=abs(c.z)<abs(d.z)?c:d; vec3 n=normalize(cross(dx,dy));
-  float R=.80, occ=0.; vec2 g=mod(gl_FragCoord.xy,4.); float ph=(g.x+g.y*4.)*.3927+mod(g.x*7.+g.y*3.,5.); float sr=min(R*uP[1][1]*.5/max(-p.z,.3),.16);
-  for(int i=0;i<12;i++){ float t=(float(i)+.5)/12.; float an=ph+float(i)*2.39996; vec2 u=q+vec2(cos(an)*uRes.y/uRes.x,sin(an))*sr*sqrt(t); vec3 v=pos(u)-p; float l=length(v); occ+=max(dot(n,v)/(l+1e-4)-.09,0.)*smoothstep(R*1.6,R*.2,l); }
-  float ao=clamp(1.-occ/12.*2.2,0.,1.); o=vec4(mix(ao,1.,smoothstep(50.,110.,-p.z)),-p.z/120.,0.,1.); }
+  const float R=1.4; float sr=min(R*uP[1][1]*.5/max(-p.z,.3),.20),vis=0.; vec3 v=normalize(-p); ivec2 g=ivec2(gl_FragCoord.xy); float turn=float((((g.x+g.y)&3)<<2)+(g.x&3))/16.,off=(float((g.y-g.x)&3)+.5)*.25;      // every pixel of a 4 x 4 block looks another way; the blur takes their mean
+  for(int k=0;k<2;k++){ float a=(float(k)+turn)*1.5708; vec2 w=vec2(cos(a),sin(a)); vec3 D=vec3(w,0.),O=D-v*dot(D,v),ax=normalize(cross(O,v)),pn=n-ax*dot(n,ax); float pl=length(pn)+1e-5,cn=clamp(dot(pn,v)/pl,0.,1.),nn=sign(dot(O,pn))*acos(cn); vec2 lo=vec2(cos(nn-1.5708),cos(nn+1.5708)),h=lo; w*=vec2(uRes.y/uRes.x,1.);
+    for(int i=0;i<uSteps;i++){ float t=(float(i)+off)/float(uSteps); vec2 s=w*max(sr*t*t,1.4/uRes.y*(float(i)+1.)); vec3 b=pos(q-s)-p,f=pos(q+s)-p; vec2 l=vec2(length(b),length(f))+1e-4; h=max(h,mix(lo,vec2(dot(b,v),dot(f,v))/l,clamp(1.5-1.5*l/R,0.,1.))); }
+    vec2 H=vec2(-acos(clamp(h.x,-1.,1.)),acos(clamp(h.y,-1.,1.))); vis+=pl*.25*dot(cn+2.*H*sin(nn)-cos(2.*H-nn),vec2(1.)); }
+  float ao=clamp(vis*.5,0.,1.); ao*=mix(1.,ao,.35); o=vec4(mix(ao,1.,smoothstep(50.,110.,-p.z)),-p.z/120.,0.,1.); }
 )GLSL";
 static const char *FS_BLUR = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex,uZ; uniform vec3 uSunS;
@@ -3473,6 +3477,7 @@ struct Renderer {
     full(aoT);
     common(ao, v.eye, (float)aoT.w, (float)aoT.h);
     ao.m("uP", P);
+    ao.i("uSteps", 2 + tier);
     tri();
     full(aoB);
     common(blur, v.eye, (float)aoT.w, (float)aoT.h);
