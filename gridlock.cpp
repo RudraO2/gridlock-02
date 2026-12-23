@@ -45267,7 +45267,7 @@ struct Feel {
   float red, pull;
 };  // tyre grip front and rear, share of cornering force that rolls the body, steering quickness, handbrake turn, wheelspin the engine may cause, gears, red
     // line, extra pull for the heavy ones
-static const Feel FEEL[VK_SPORTBIKE] = {{1.02f, 1.06f, .95f, 1.0f, 1.00f, .96f, 4, 5400, 1},      {1.02f, 1.08f, .92f, 1.0f, 1.00f, .94f, 4, 5600, 1},
+static const Feel FEEL[VK_SPORTBIKE] = {{1.02f, 1.10f, .92f, 1.0f, 1.00f, .94f, 4, 5400, 1},      {1.02f, 1.08f, .92f, 1.0f, 1.00f, .94f, 4, 5600, 1},
                                         {1.04f, 1.08f, .85f, 1.25f, 1.05f, .95f, 5, 6400, 1.15f}, {1.06f, 1.10f, .45f, 1.45f, 1.05f, .96f, 6, 8000, 1},
                                         {1.05f, 1.00f, .80f, 1.15f, 1.20f, 1.35f, 4, 6200, 1},    {.98f, 1.08f, 1.0f, .85f, .85f, .93f, 5, 5400, 1},
                                         {.96f, 1.08f, .95f, .75f, .70f, .93f, 5, 5600, 1},        {1.05f, 1.07f, .70f, 1.2f, 1.10f, 1.02f, 5, 6000, 1},
@@ -46413,7 +46413,7 @@ static void driveCar(Shell &b, float dt) {
   float wb = s.axF - s.axR, V = sqrtf(sp * sp + side * side), beta = V > 3 && c.gear > 0 ? atan2f(side, sp) * sat((V - 3) / 5) : 0,
         lock = std::min(s.steer, atanf(wb * CAR_G * s.grip * 1.12f / std::max(a * a, 1.f)) + .055f), want = c.in.steer * lock;
   if (sp > 3) want = clampf(want + clampf(beta * .62f, -.42f, .42f), -s.steer, s.steer);
-  float quick = (fabsf(want) < fabsf(c.steer) || want * c.steer < 0 ? 11 : 6.5f) * f.turn;
+  float quick = (fabsf(want) < fabsf(c.steer) || want * c.steer < 0 ? 12 : 8) * f.turn;
   c.steer = damp(c.steer, want, quick, dt);
   // engine and automatic gearbox
   float fwd = 0;
@@ -46570,7 +46570,11 @@ static void driveCar(Shell &b, float dt) {
   auto yaw = [&](float r) { c.w -= b.Y * r; };
   float turn = -dot(c.w, b.Y);
   if (down >= 2) {  // the arcade part: the handbrake throws the tail round, and slides catch themselves unless the player keeps asking for them
-    if (c.in.hand && V > 4 && turn * c.in.steer < 1.7f) yaw(c.in.steer * 4.2f * f.hand * sat(V / 9) * dt);
+    if (c.in.hand && V > 4) {  // up to some 70 degrees across the road it comes round willingly, there it hangs: a second of handbrake is a corner, not a pirouette
+      const float across = turn * beta < 0 ? smooth(.75f, 1.35f, fabsf(beta)) : 0;
+      if (turn * c.in.steer < 1.7f) yaw(c.in.steer * 4.2f * f.hand * sat(V / 9) * (1 - across) * dt);
+      yaw(-turn * std::min(1.f, 5.5f * across * dt));
+    }
     if (!c.in.hand && V > 4) {
       const bool past = fabsf(beta) > 1.62f;
       const float al = past ? beta - sgn(beta) * PI : beta;  // past broadside he swings on round, tail first, instead of back
