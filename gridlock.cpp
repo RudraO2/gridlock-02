@@ -33246,9 +33246,23 @@ struct CarBuild {
     m.st = pan;
     m.bbox({x0, y0, -w}, {x1, y0 + .02f, w});
     m.bbox({x0 - .01f, y0, -w}, {x0 + .01f, yt, w});
-    m.st = S(paint.col * .35f, M_PLAIN, .7f);
+    m.st = S(paint.col * .24f, M_PLAIN, .8f);
     for (float q_ : {-1.f, 1.f}) {
-      m.bbox({x0, y0, q_ * w - .01f}, {x1, yt - .03f, q_ * w + .01f});
+      const float L_ = x1 - x0, z = q_ * w;  // the walls fall with the bonnet and end well behind the nose: a crumpled front must not be pierced by them
+      const vec3 a{x0, y0, z}, b{x0, yt - .03f, z}, c{x0 + L_ * .55f, yt - .07f, z * .97f}, d{x1 - .2f, lerp(y0, yt, .5f), z * .9f}, e{x1 - .2f, y0, z * .9f};
+      for (int s = 0; s < 2; s++) {  // seen from both sides
+        const vec3 f = a + (e - a) * .55f;
+        if ((q_ > 0) == !s) {
+          m.quad(a, f, c, b);
+          m.quad(f, e, d, c);
+        } else {
+          m.quad(b, c, f, a);
+          m.quad(c, d, e, f);
+        }
+      }
+      m.st = S(0x0b0b0c, M_PLAIN, .9f);  // behind a lamp that is gone it is dark
+      m.box({x1 - .30f, lerp(y0, yt, .52f), q_ * (w * .88f - .2f)}, {.02f, (yt - y0) * .24f, .2f});
+      m.st = S(paint.col * .24f, M_PLAIN, .8f);
       m.cyl({(x0 + x1) * .5f, y0, q_ * (w - .08f)}, {(x0 + x1) * .5f - .03f, yt - .05f, q_ * (w - .11f)}, .09f, .07f, 12);
     }
     float xc = lerp(x0, x1, .45f), L = std::min(.62f, (x1 - x0) * .62f);
