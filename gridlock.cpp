@@ -1424,6 +1424,17 @@ void main(){
     if(id==19){ vec4 nw=texture(uNoise,p*.31+.3); float wn=.30+.22*trk+.16*(ns(p*.17)-.5),k=smoothstep(wn-.05,wn+.07,(1.-g)*.45+nw.b*.35+nw.r*.42)*(1.-.85*ck);      // worn off the tops of the stones, most where the wheels run
        a=mix(a,desat(alb,.82)*(.55+.30*q+.16*g)*(.90+.20*n1.b),mix(k*.90,.72*(1.-.35*trk),smoothstep(.05,.3,fg))); rough=.75; }
     if(way&&par>.96){ vec4 nw=texture(uNoise,p*.31+.3); float y=max(bar(t,-.15,.055,fd.x),bar(t,.15,.055,fd.x)),wh=bar(abs(t),4.18,.055,fd.x),k=smoothstep(.22,.40,(1.-g)*.45+nw.b*.35+nw.r*.42)*(1.-.8*ck); a=mix(a,(y>wh?vec3(.46,.27,.035):vec3(.47,.46,.42))*(.62+.30*q+.16*g),max(y,wh)*mix(k*.9,.62,smoothstep(.05,.3,fg))); }      // the mountain road brings its own: s and t are known here, so its lines cost no triangles
+    if(road&&!way&&id==2&&uCam.y>18.){      // Traffic as one sees it from the air. Real cars are only near by; beyond them the roads carry painted ones: rows of parked ones, and others that keep to their lanes and go the right way
+      vec2 to=uCam.xz-p; float dh=length(to),f=smoothstep(230.,300.,dh)*smoothstep(.07,.16,(uCam.y-vP.y)/dh); if(f>0.){
+        float ow=abs(t)-hw+1.05,key=av?ai:bw?77.:40.+zi,dir=av?(ai==0.||ai==9.?-sign(t):ai==2.||ai==4.||ai==6.||ai==8.||ai==11.||ai==13.?-1.:1.):bw?1.:hs>7.?sign(t):mod(zi,2.)>.5?1.:-1.; bool park=ow>-1.05; if(park) dir=sign(t);
+        float C=park?6.4:15.,k=(s-(park?0.:dir*(7.5+3.*h11(key*1.7+li))*uTime))/C,i=floor(k),h=h21(vec2(i+key*17.,li*5.3+key+(park?dir*9.:0.))),on=f*step(h,park?.78:(.62-.26*uNight)*(.25+1.5*h11(floor(i/8.)+key*3.1+li)));
+        vec2 c=vec2(((k-i-.5)*C+(park?0.:(fract(h*91.7)-.5)*6.))*dir,park?ow:ln); float body=inside(c,-vec2(2.2,.84),vec2(2.2,.84),fd)*on,pane=(inside(c,vec2(.35,-.66),vec2(1.,.66),fd)+inside(c,vec2(-1.75,-.66),vec2(-1.3,.66),fd))*on;
+        float j=fract(h*37.3)+(park?.24:0.); vec3 hue=j<.30?vec3(.60,.34,.02):j<.48?vec3(.48,.48,.46):j<.66?vec3(.022,.023,.026):j<.82?vec3(.19,.20,.21):j<.92?vec3(.03,.05,.13):j<1.02?vec3(.21,.02,.018):vec3(.05,.08,.05);
+        a=mix(a*(1.-.55*inside(c,-vec2(2.7,1.35),vec2(2.7,1.35),fd+.4)*on),mix(hue,vec3(.015,.02,.025),min(pane,1.)*.85),body); rough=mix(rough,.5,body);
+        if(uNight>.01){
+          float ls=(fract(s/26.+.5)-.5)*26.; emi+=uPal[17].rgb*(5.*f*uNight*inside(vec2(ls,abs(t)-hw+1.5),vec2(-.3,-.22),vec2(.3,.22),fd));      // the street lamps themselves, over the kerb
+          if(!park){ float face=dot(av||bw?vec2(0.,dir):vec2(dir,0.),to/dh),wh=smoothstep(-.15,.15,face); vec2 e=vec2(c.x-mix(-2.2,2.2,wh),abs(c.y)-.55),b=vec2((c.x-8.)/4.2,c.y/1.3);
+            emi+=(mix(vec3(1.,.07,.02),vec3(1.,.90,.70),wh)*(26.*inside(e,-vec2(.17),vec2(.17),fd))+vec3(1.,.88,.66)*(.16*exp(-dot(b,b))))*(on*uNight*uGain); } } } }
     alb=a; if(vP.y<3.&&p.y>-7.) wet=puddle(p); film=pools(p); if(film.x>0.){ float r=smoothstep(-.75,-.25,e+(q-.5)*.7)*smoothstep(.35,.85,uWet)*step(-8.,e); film.y=max(film.y,r); film.z=max(film.z,r*.4); }      // rain runs off along the kerb
     if(hi&&fg<.05) { bh=(g*.55*(1.-smoothstep(.002,.007,fg))+n1.b*.55*(1.-smoothstep(.003,.0085,min(fp.x,fp.y))))*(1.-seal)+l*.3-ck*.6+seal*.3-cut*.35; bk=.0042*(1.-smoothstep(.01,.05,fg)); };
   } else if(id==3){                                // sidewalk flags: a brushed middle in a border smoothed with the trowel, joints, gum, stains, a hairline crack here and a new flag there
@@ -15990,6 +16001,30 @@ struct Kit {
       prop(PR_BENCH, {q + s * 1.7f, CURB, z + 8}, west ? -PI / 2 : PI / 2);
     }
   }
+  // Here the road goes on, but not for him: barriers across it with striped boards and lamps, from xa to xb. told: with a sign that says so
+  void closed(float xa, float xb, float z, bool told) {
+    MB m = mb();
+    const int n = std::max(1, (int)roundf((xb - xa) / 2.7f));
+    for (int i = 0; i < n; i++) {
+      const float a = lerp(xa, xb, i / (float)n) + .05f, b = lerp(xa, xb, (i + 1) / (float)n) - .05f, mid = (a + b) * .5f;
+      m.st = S(rgb(0xb4aea2) * (i & 1 ? .92f : 1.f), M_STONE, .9f, 0, .5f);
+      m.bbox({a, 0, z - .30f}, {b, .28f, z + .30f}, 4);
+      m.quad({a, .28f, z + .30f}, {b, .28f, z + .30f}, {b, .42f, z + .12f}, {a, .42f, z + .12f}), m.quad({b, .28f, z - .30f}, {a, .28f, z - .30f}, {a, .42f, z - .12f}, {b, .42f, z - .12f});
+      m.bbox({a, .42f, z - .12f}, {b, .84f, z + .12f}, 4);
+      if (i % 2) continue;
+      m.st = S(0x4a4e50, M_METAL, .6f, 0, .3f);
+      for (float x : {a + .25f, b - .25f}) m.bbox({x - .025f, .84f, z - .025f}, {x + .025f, 1.62f, z + .025f}, 4);
+      for (float y : {1.02f, 1.36f})
+        for (int k = 0; k < 7; k++) {
+          m.st = S(k & 1 ? 0xf2efe6 : 0xe4571a, M_PLAIN, .45f);
+          m.bbox({lerp(a, b, k / 7.f), y, z - .045f}, {lerp(a, b, (k + 1) / 7.f), y + .21f, z + .045f});
+        }
+      m.st = S(0xffa224, M_GLOW, .4f, .55f);
+      m.ball({mid, 1.74f, z}, {.10f, .10f, .07f}, 8, 6);
+      if (i || !told) continue;
+      for (float q : {-1.f, 1.f}) sign({mid - q * .95f, 1.9f, z + q * .05f}, {q * 1.9f, 0, 0}, {0, .58f, 0}, East::tClosed, 0, {1, 1, 1}, true);
+    }
+  }
   void edge(bool north, int i, float x0, float x1, float z0, float z1) {
     roads(x0, x1, z0, z1);
     const float road = north ? stZ(ST_HI) : stZ(ST_LO);
@@ -16010,8 +16045,24 @@ struct Kit {
     }
     Rng r(b.id * 3);
     float zb = north ? z0 : z1 - 22;
-    const float sw = (x1 - x0) / roundf((x1 - x0) / 22), bw = sw - 1;
-    for (float x = x0; x < x1 - 1; x += sw) {
+    // A row of houses closes the map between the avenues. Along these, and by the river, one looks on into the city beyond (Outer).
+    const bool west = i < 0, east = i + 1 >= AV_N;
+    const float front = north ? zb + 22 : zb, xa = west ? x1 : x0 + avHW(i) + WALK_AV, xb = east ? x0 : x1 - avHW(i + 1) - WALK_AV, sw = (xb - xa) / std::max(1.f, roundf((xb - xa) / 22)), bw = sw - 1;
+    if (!west) closed(x0, x0 + avHW(i), front, true);
+    if (!east) closed(x1 - avHW(i + 1), x1, front, false);
+    if (west || east) {  // a wire fence across the strip of park by the river
+      const float a = west ? SHORE_W + .2f : x0 + avHW(i), b = west ? x1 - avHW(i + 1) : SHORE_E - .2f;
+      fence({a, CURB, front}, {b, CURB, front}, 2.4f);
+    }
+    if (!west && !east) {
+      const float za = north ? z0 : zb - WALK_ST, zc = north ? front + WALK_ST : z1;
+      padPoly({{xa - WALK_AV, za}, {xb + WALK_AV, za}, {xb + WALK_AV, zc}, {xa - WALK_AV, zc}}, CURB, S(0xa8a49e, M_SIDEWALK, .9f), S(0x8a8c8f, M_STONE, .8f, 0, 1), CURB);
+      if (!farView) {
+        solidBox({xa - WALK_AV, -.5f, za}, {xb + WALK_AV, CURB, zc}, SF_CONCRETE);
+        prop(PR_LAMP, {xa - WALK_AV + .7f, CURB, front + (north ? 2.5f : -2.5f)}, PI), prop(PR_LAMP, {xb + WALK_AV - .7f, CURB, front + (north ? 2.5f : -2.5f)}, 0);
+      }
+    }
+    for (float x = xa; x < xb - 1; x += sw) {
       float h = 14 + r.r(0, 24) + centre(x, road) * 70;
       m.st = S(rgb(0x8a7c6a) * r.r(.7f, 1.2f), M_FACADE, .9f, 0, r.i(5) / 8.f);
       for (float q : {zb, zb + 22}) {
@@ -29441,8 +29492,8 @@ struct Kit {
     // north and west, low in the east.
     static float rimWater(float x, float z) {  // above 0 inside the water, metres from its bank
       const float n = -3000 - z, s = z - 3000;
-      if (n > 0) return 396 - fabsf(x + 874 + 520 * smooth(700, 2500, n)) + 90 * (landNoise(x * .002f, z * .002f) - .5f) - 900 * smooth(2300, 3000, n);
-      if (s > 0) return std::min(2500 + 500 * (landNoise(x * .0011f + 9, 3) - .5f) - s, std::min(x + 1290 + .22f * s, 2900 + 260 * (landNoise(z * .002f, 8) - .5f) - x));
+      if (n >= 0) return 396 - fabsf(x + 874 + 520 * smooth(700, 2500, n)) + 90 * (landNoise(x * .002f, z * .002f) - .5f) - 900 * smooth(2300, 3000, n);
+      if (s >= 0) return std::min(2500 + 500 * (landNoise(x * .0011f + 9, 3) - .5f) - s, std::min(x + 1290 + .22f * s, 2900 + 260 * (landNoise(z * .002f, 8) - .5f) - x));
       return -999;
     }
     static float rimY(float x, float z) {
@@ -29453,6 +29504,7 @@ struct Kit {
         const float D = 2350 + 1150 * k + 560 * (landNoise(a * 5 + k * 7, k + 2.f) - .5f), q = (d - D) / (430 + 90 * k), b = 1 / (1 + q * q * (1 + q * q));
         y += high * (.75f + .42f * k) * b * (.38f + .95f * landNoise(a * 13 + k * 31, 5) + .30f * (landNoise(x * .0035f + k, z * .0035f) - .5f));
       }
+      y = lerp(.05f, y, smooth(0, 320, std::max(n, std::max(s, e))));  // it begins as flat as the town ends
       return lerp(y, -9, smooth(-140, 10, w));
     }
     static float rimWood(float x, float z) { return smooth(-190, -260, rimWater(x, z)) * std::max(smooth(26, 48, rimY(x, z)), smooth(.60f, .72f, landNoise(x * .0051f, z * .0051f))); }
@@ -29468,6 +29520,7 @@ struct Kit {
           if (std::max({rimWater(x, z), rimWater(u, z), rimWater(x, v), rimWater(u, v), rimWater((x + u) / 2, (z + v) / 2)}) > -40) m.quad({x, WATER_Y, v}, {u, WATER_Y, v}, {u, WATER_Y, z}, {x, WATER_Y, z});
         }
       Rng r((uint32_t)(int)(t.x0 * 7 + t.z0));
+      if (t.z0 >= -3000 && t.z1 <= 3000) Outer(k, t, Outer::EAST).thin();
       for (int i = 0; i < 230; i++) {  // the next towns, thinning out
         const bool out_ = t.z0 >= -3000 && t.z1 <= 3000;
         const float f = r.f() * r.f(), x = out_ ? lerp(t.x0, t.x0 + 2600, f) : r.r(t.x0, std::min(t.x1, 5200.f)), z = out_ ? r.r(t.z0, t.z1) : t.z0 > 0 ? lerp(t.z0, t.z0 + 2600, f) : lerp(t.z1, t.z1 - 2600, f), y = rimY(x, z);
@@ -29529,7 +29582,338 @@ struct Kit {
         }
     }
   };
+  // ---- the city beyond the map ----
+  // What one sees from a roof, from a boat and above all from the air: blocks with streets between them, rows of houses back to back with yards in between, something on every roof.
+  // Nobody gets there (see `outside`), so there is only this one version of it, without solids. The asphalt under it draws its own lanes and crossings.
+  struct Outer {
+    enum { SOUTH, NORTH, EAST };
+    Kit &k;
+    Rect t;
+    int part;
+    MB m;
+    Rng r;
+    bool turn, fine;  // turn: the rows run north and south. fine: near enough to tell a stair head from a tank
+    Outer(Kit &k_, const Rect &t_, int p)
+        : k(k_), t(t_), part(p), m(k_.mb()), r((uint32_t)(int)(t_.x0 * 31 + t_.z0 * 7)), turn(p == EAST), fine(p == EAST ? t_.x0 < 2400 : p == SOUTH ? t_.z0 < 1500 : t_.z1 > -1500) {}
+
+    // ---- the ground ----
+    static constexpr float TIP = 2960, MID = 715, QX = 2176, QU = 190, QV = 84;  // where the island ends, its middle; the first street across the river, and how far its streets lie apart
+    static float half(float z) {  // south of the map the island narrows to its tip
+      const float q = sat((z - 2050) / (TIP - 2050));
+      return (SHORE_E - MID) * sqrtf(1 - q * q) * (1 - .25f * q);
+    }
+    bool dry(float x0, float x1, float z0, float z1) const {  // so far from the water that a house can stand there
+      const float h = std::min(half(z0), half(z1)) - 24;
+      return part != SOUTH || (x0 > MID - h && x1 < MID + h);
+    }
+    vec3 at(float u, float v, float y) const { return turn ? vec3{v, y, u} : vec3{u, y, v}; }
+    void pave(float u0, float u1, float v0, float v1, float y, const Finish &f) {
+      if (turn) std::swap(u0, v0), std::swap(u1, v1);
+      m.st = f;
+      m.quad({u0, y, v1}, {u1, y, v1}, {u1, y, v0}, {u0, y, v0});
+    }
+    static Finish lawn_() { return S(0x687a40, M_GRASS, .95f); }
+    static Finish road() { return S(0x3a3a3c, M_ASPHALT, .9f); }
+    void island() {  // streets from shore to shore, along the water a strip of green behind a wall
+      const float g = (t.z1 - t.z0) / ceilf((t.z1 - t.z0) / 40);
+      for (float z = t.z0; z < std::min(t.z1, TIP) - 1; z += g) {
+        const float e = z + g;
+        auto in = [&](float x) { return clampf(x, t.x0, t.x1); };
+        auto strip = [&](float a0, float a1, float b0, float b1, float y, const Finish &f) {  // from a to b, at z and at e
+          m.st = f;
+          if (in(b0) - in(a0) > .5f || in(b1) - in(a1) > .5f) m.quad({in(a1), y, e}, {in(b1), y, e}, {in(b0), y, z}, {in(a0), y, z});
+        };
+        const float h0 = half(z), h1 = half(e);
+        strip(MID - h0, MID - h1, MID + h0, MID + h1, -.05f, road());
+        for (float s : {-1.f, 1.f}) {
+          const float q0 = MID + s * h0, q1 = MID + s * h1, x = (q0 + q1) * .5f;
+          if (x < t.x0 - 1 || x > t.x1 + 1 || (s < 0 ? t.x1 : t.x0) == x) continue;
+          const float a = std::min(20.f, h1);
+          s < 0 ? strip(q0, q1, q0 + a, q1 + a, CURB, lawn_()) : strip(q0 - a, q1 - a, q0, q1, CURB, lawn_());
+          m.st = S(0x7c766a, M_STONE, .95f, 0, .6f);
+          s < 0 ? m.quad({q0, RIVERBED, z}, {q1, RIVERBED, e}, {q1, CURB + .5f, e}, {q0, CURB + .5f, z}) : m.quad({q1, RIVERBED, e}, {q0, RIVERBED, z}, {q0, CURB + .5f, z}, {q1, CURB + .5f, e});
+          for (float q = z + 4; q < e; q += 13) tree(lerp(q0, q1, (q - z) / g) - s * r.r(6, 15), q, .7f);
+        }
+      }
+    }
+    void tree(float u, float v, float s) {  // its portrait, as in the woods
+      const vec3 p = at(u, v, 0);
+      Plant q;
+      q.p = p, q.kind = (uint8_t)(r.chance(.6f) ? GR_OAK : r.chance(.6f) ? GR_MAPLE : GR_BIRCH), q.var = 1, q.yaw = r.r(0, TAU), q.size = s * r.r(.8f, 1.3f), q.rank = (uint8_t)r.i(256);
+      Woods::paint(q, Woods::hue(q.kind, p.x, p.z, r));
+      Flora::card(m, q);
+    }
+
+    // ---- houses ----
+    static float high(int floors) { return 3.4f * floors + .5f; }
+    Finish wall(char of) {
+      auto pick = [&](std::initializer_list<unsigned> l) { return rgb(*(l.begin() + r.i((int)l.size()))) * r.r(.92f, 1.06f); };
+      auto face = [&](vec3 c, int style) { return S(c, M_FACADE, .9f, 0, style / 8.f); };
+      switch (of) {
+        case 'R': return face(pick({0x7a3c2e, 0x8a4a36, 0x6e3a30, 0x9a5a40, 0xa8765a, 0xb89a78, 0xc0ae94, 0x94867a, 0x6a4434, 0xb8a890}), r.chance(.35f) ? 7 : 0);
+        case 'L': return face(pick({0x8a6a50, 0xa08468, 0x7a5040, 0x9c9080, 0xb0a288, 0x8c7460, 0xc0b298}), 6);
+        case 'A': return r.chance(.55f) ? face(pick({0xc0b49c, 0xa88e74, 0x9a9890, 0xd0c8b6, 0x8a5844}), 1) : face(pick({0xd4d0c4, 0xb2b6b2, 0xb8a890, 0xa87a62}), 2);
+        case 'P': return face(pick({0x8e5a46, 0xa07058, 0xb09a80, 0x96604a}), 2);
+        case 'O': return face(pick({0xb4a890, 0x9ea09c, 0xd2cdbf, 0xc9b68e, 0xb0aca2}), r.chance(.5f) ? 3 : r.chance(.6f) ? 1 : 4);
+        case 'G': return S(pick({0x6a7478, 0x4a4038, 0x9aa2a6, 0x2a2c30}), M_CURTAIN, .1f, 0, r.i(6) / 8.f);
+        default: return face(pick({0x8a8478, 0x7c5a48, 0x9a958a, 0x84604c}), 6);
+      }
+    }
+    // One body: four walls that are pictures of windows, and a roof of its own colour. row: its neighbours stand against both ends of it, where it has no windows
+    void body(float u0, float u1, float v0, float v1, float y0, float y1, const Finish &f, bool row = false) {
+      float x0 = u0, x1 = u1, z0 = v0, z1 = v1;
+      if (turn) x0 = v0, x1 = v1, z0 = u0, z1 = u1;
+      if (!dry(x0, x1, z0, z1)) return;
+      const float bay = f.mat == M_CURTAIN ? 1.6f : 3.2f, u = (1 + r.i(88)) * 64.f;
+      auto side = [&](vec2 a, vec2 b, bool party) {
+        const float w = fabsf(b.x - a.x) + fabsf(b.y - a.y), L = std::max(1.f, roundf(w / bay)) * bay;
+        m.st = party ? S(f.col * .84f, M_BRICK, .9f, 0, .5f) : f;
+        m.quadUV({a.x, y0, a.y}, {b.x, y0, b.y}, {b.x, y1, b.y}, {a.x, y1, a.y}, party ? vec4{0, y0, w, y1} : vec4{u, y0, u + L, y1});
+      };
+      side({x0, z1}, {x1, z1}, row && turn), side({x1, z1}, {x1, z0}, row && !turn), side({x1, z0}, {x0, z0}, row && turn), side({x0, z0}, {x0, z1}, row && !turn);
+      static const unsigned tar[] = {0x3c3a38, 0x4a4744, 0x5e5850, 0x8a8a86, 0x55504a, 0xb0aca2};
+      m.st = S(rgb(tar[r.i(6)]) * r.r(.9f, 1.1f), M_ROOF, .9f, 0, 1);
+      m.quad({x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0});
+      if (!fine || x1 - x0 < 8 || z1 - z0 < 8) return;
+      for (int i = (x1 - x0) * (z1 - z0) > 480 ? 2 : 1; i-- > 0;) {  // stair heads and machines
+        const float a = r.r(x0 + 1.2f, x1 - 5.2f), b = r.r(z0 + 1.2f, z1 - 5.2f);
+        m.st = S(rgb(0x7a7468) * r.r(.7f, 1.2f), M_BRICK, .9f, 0, .5f);
+        m.bbox({a, y1, b}, {a + r.r(2.4f, 4), y1 + r.r(2, 3.4f), b + r.r(2.4f, 4)}, 4);
+      }
+      if (y1 < 19 || !r.chance(.4f)) return;
+      const vec3 p{r.r(x0 + 2.5f, x1 - 2.5f), y1, r.r(z0 + 2.5f, z1 - 2.5f)};  // a tank on its legs
+      m.st = S(0x23282a, M_METAL, .7f);
+      m.bbox(p - vec3{1.1f, 0, 1.1f}, p + vec3{1.1f, 3.2f, 1.1f}, 12);
+      m.st = S(rgb(0x6a5236) * r.r(.7f, 1.2f), M_WOOD, .9f, 0, .2f);
+      m.cyl(p + vec3{0, 3.2f, 0}, p + vec3{0, 6.4f, 0}, 1.75f, 1.65f, 8, false);
+      m.st = S(0x3c3834, M_ROOF);
+      m.cyl(p + vec3{0, 6.4f, 0}, p + vec3{0, 7.8f, 0}, 1.85f, .05f, 8, false);
+    }
+    // Houses side by side along a street, lo to hi floors high, a few at a time built together. v: where their fronts stand; deep: how far back they reach, below 0 towards smaller v
+    void row(float u0, float u1, float v, float deep, int lo, int hi, char of) {
+      for (float u = u0; u < u1 - 3;) {
+        float w = 3.2f * (of == 'R' ? 4 + r.i(7) : 5 + r.i(8));
+        if (u1 - u - w < 11) w = u1 - u;
+        const float d = deep * r.r(.84f, 1.12f);
+        body(u, u + w - .05f, std::min(v, v + d), std::max(v, v + d), 0, high(lo + r.i(hi - lo + 1)), wall(of), true);
+        u += w;
+      }
+    }
+    void tower(float u0, float u1, float v0, float v1, float h) {  // it steps back as it rises, and has something to show for it at the top
+      const bool glass = r.chance(.28f);
+      const Finish f = wall(glass ? 'G' : 'O');
+      const int n = glass ? 1 : h > 90 ? 4 : 3;
+      float y = 0;
+      for (int i = 0; i < n; i++) {
+        const float e = i + 1 == n ? h : h * (.34f + .52f * (i + r.r(-.25f, .25f)) / (n - 1)), a = i * .095f * (u1 - u0), b = i * .085f * (v1 - v0);
+        body(u0 + a, u1 - a, v0 + b, v1 - b, y, e, f), y = e;
+      }
+      const float a = (n - 1) * .095f * (u1 - u0), b = (n - 1) * .085f * (v1 - v0), U = (u0 + u1) * .5f, V = (v0 + v1) * .5f;
+      const vec3 c = at(U, V, h);
+      if (!dry(c.x, c.x, c.z, c.z)) return;
+      if (glass || h < 80 || r.chance(.4f)) {
+        m.st = S(0x5a5a58, M_METAL, .6f, 0, .4f);
+        const vec3 p = at((u1 - u0) * .22f, (v1 - v0) * .22f, 0);
+        m.bbox(c - p, c + p + vec3{0, r.r(4, 8), 0}, 4);
+        return;
+      }
+      const vec3 p = at((u1 - u0) * .5f - a - 1, (v1 - v0) * .5f - b - 1, 0), top = c + vec3{0, h * r.r(.10f, .22f), 0};
+      m.st = S(r.chance(.6f) ? 0x5f9080 : 0x6a625a, M_ROOF, .7f, 0, 1);
+      const vec3 q[4] = {c + vec3{-p.x, 0, p.z}, c + vec3{p.x, 0, p.z}, c + vec3{p.x, 0, -p.z}, c + vec3{-p.x, 0, -p.z}};
+      for (int i = 0; i < 4; i++) m.quad(q[i], q[(i + 1) & 3], top, top);
+      m.st = S(0x9a9a94, M_METAL, .5f, 0, .5f);
+      m.cyl(top - vec3{0, 2, 0}, top + vec3{0, h * .10f, 0}, .5f, .12f, 5, false);
+    }
+
+    // ---- blocks ----
+    // R rows of old houses, L lofts, A apartment houses, P towers on a lawn, W works, T towers, S a square
+    void block(float u0, float u1, float v0, float v1, char of) {
+      const vec3 a = at(u0, v0, 0), b = at(u1, v1, 0);
+      if (dry(a.x, b.x, a.z, b.z)) pave(u0, u1, v0, v1, CURB, S(rgb(0xa8a49e) * r.r(.92f, 1.04f), M_SIDEWALK, .9f));
+      u0 += 4.6f, u1 -= 4.6f, v0 += 3.8f, v1 -= 3.8f;
+      const float L = u1 - u0, D = v1 - v0, mid = (v0 + v1) * .5f;
+      if (of == 'S') {
+        if (!dry(a.x, b.x, a.z, b.z)) return;
+        pave(u0, u1, v0, v1, CURB + .02f, lawn_());
+        const Finish way = S(0x9a8f80, M_PAVER, .8f);
+        pave(u0, u1, mid - 2, mid + 2, CURB + .05f, way), pave((u0 + u1) * .5f - 2, (u0 + u1) * .5f + 2, v0, v1, CURB + .05f, way);
+        for (int i = 0; i < 34; i++) tree(r.r(u0 + 3, u1 - 3), r.chance(.5f) ? r.r(v0 + 3, mid - 4) : r.r(mid + 4, v1 - 3), 1);
+        return;
+      }
+      if (of == 'P') {
+        if (dry(a.x, b.x, a.z, b.z)) pave(u0, u1, v0, v1, CURB + .02f, lawn_());
+        const int n = std::max(1, (int)(L / 58));
+        const float h = high(11 + r.i(10)), w = std::min(21.f, D * .5f - 1);
+        const Finish f = wall('P');
+        for (int i = 0; i < n; i++) {
+          const float c = u0 + (i + .5f) * L / n;
+          body(c - 21, c + 21, mid - 6.5f, mid + 6.5f, 0, h, f), body(c - 6.5f, c + 6.5f, mid - w, mid + w, 0, h + .7f, f);
+          for (int j = 0; j < 7; j++) tree(c + r.r(9, 27) * (j & 1 ? 1 : -1), mid + r.r(10, D * .5f) * (j & 2 ? 1 : -1), .85f);
+        }
+        return;
+      }
+      if (of == 'W') {
+        pave(u0, u1, v0, v1, CURB + .01f, S(0x6a6862, M_ASPHALT, .95f));
+        for (float u = u0, w; u < u1 - 9; u += w) {
+          w = r.r(22, 58);
+          if (u1 - u - w < 16) w = u1 - u;
+          if (r.chance(.16f)) continue;
+          const float h = r.r(6, 14), d = r.chance(.6f) ? D : D * r.r(.5f, .8f);
+          body(u, u + w - 1.5f, v0, v0 + d, 0, h, wall('W'));
+          if (!r.chance(.12f)) continue;
+          m.st = S(0x8a5444, M_BRICK, .9f, 0, .5f);
+          const vec3 c = at(u + w * .5f, v0 + d * .5f, h);
+          m.cyl(c, c + vec3{0, r.r(14, 30), 0}, 1.8f, 1.2f, 8, false);
+        }
+        return;
+      }
+      if (of == 'T') {
+        const vec3 c = (a + b) * .5f;
+        const float d = expf(-sq_((c.x - 700) / 330) - sq_((c.z - 2640) / 210));
+        for (float u = u0, w; u < u1 - 12; u += w) {
+          w = r.r(34, 60);
+          if (u1 - u - w < 27) w = u1 - u;
+          const int n = r.chance(.45f) ? 2 : 1;
+          for (int i = 0; i < n; i++) tower(u, u + w - 2, v0 + i * D / n, v0 + (i + 1) * D / n - (n > 1 ? 1.5f : 0), 34 + 44 * r.f() + d * (40 + 165 * r.f() * r.f()));
+        }
+        return;
+      }
+      const bool old = of == 'R';
+      const float end = L > 90 && !turn ? 27 : 0, deep = std::min(D * .5f - 1, old ? turn ? 13.f : 16.f : 25.f);
+      const int lo = turn ? 2 : old ? 4 : of == 'A' ? 6 : 5, hi = turn ? of == 'A' ? 7 : 3 : old ? 5 : of == 'A' ? 13 : 12;
+      if (D > 2 * deep + 3 && dry(a.x, b.x, a.z, b.z)) pave(u0 + end, u1 - end, v0 + deep, v1 - deep, CURB + .02f, turn ? lawn_() : S(rgb(0x6c6a58) * r.r(.8f, 1.1f), M_STONE, .95f, 0, .5f));
+      row(u0 + end, u1 - end, v0, deep, lo, hi, of), row(u0 + end, u1 - end, v1, -deep, lo, hi, of);
+      for (int s = 0; s < (end > 0 ? 2 : 0); s++)  // the ends look at the avenues and are taller
+        for (float v = v0, w; v < v1 - 3; v += w) {
+          w = 3.2f * (5 + r.i(6));
+          if (v1 - v - w < 11) w = v1 - v;
+          const bool big = r.chance(old ? .16f : .3f);
+          body(s ? u1 - end : u0, s ? u1 : u0 + end, v, v + w - .05f, 0, high(big ? 12 + r.i(9) : lo + 1 + r.i(hi - lo + 1)), wall(big ? 'A' : of));
+        }
+      if (!dry(a.x, b.x, a.z, b.z)) return;
+      for (int i = 0; i < (old ? 7 : 2); i++) tree(r.r(u0 + end, u1 - end), mid + r.r(-4, 4), .8f);
+      for (int i = 0; i < (old ? 6 : 2); i++) tree(r.r(u0, u1), r.chance(.5f) ? v0 - 2 : v1 + 2, .6f);
+    }
+    static float sq_(float x) { return x * x; }
+    char kind(float x, float z) {  // which part of the town this is
+      const float q = r.f();
+      if (part == SOUTH) {
+        for (const vec2 &s : {vec2{880, 1482}, {880, 1786}, {528, 1938}, {1408, 1710}, {1056, 1558}})
+          if (fabsf(x - s.x) < 50 && fabsf(z - s.y) < 30) return 'S';
+        if (z > 2380) return fabsf(x - 700) < 430 ? 'T' : q < .5f ? 'L' : 'A';
+        if (x > 1500) return q < .5f ? 'P' : q < .8f ? 'A' : 'R';
+        if (x < -90) return q < .45f ? 'W' : q < .8f ? 'L' : 'R';
+        if (x > 420 && x < 1000 && z < 1880) return q < .72f ? 'L' : q < .92f ? 'A' : 'T';
+        if (z > 1960 && x < 900) return q < .75f ? 'L' : 'R';
+        return q < .74f ? 'R' : q < .90f ? 'A' : 'L';
+      }
+      if (part == NORTH) return z > -2000 ? q < .5f ? 'A' : q < .97f ? 'R' : 'P' : q < .62f ? 'R' : q < .82f ? 'P' : q < .97f ? 'A' : 'S';
+      if (x < 2330) return q < .82f ? 'W' : q < .92f ? 'P' : 'R';
+      return q < .66f ? 'R' : q < .78f ? 'W' : q < .86f ? 'P' : q < .95f ? 'A' : 'S';
+    }
+    void build() {
+      if (part == EAST) return east();
+      if (part == SOUTH)
+        island();
+      else {
+        pave(t.x0, t.x1, t.z0, t.z1, -.05f, road());
+        m.st = S(0x7c766a, M_STONE, .95f, 0, .6f);
+        if (t.x0 <= SHORE_W) m.quad({SHORE_W, RIVERBED, t.z0}, {SHORE_W, RIVERBED, t.z1}, {SHORE_W, CURB + .5f, t.z1}, {SHORE_W, CURB + .5f, t.z0}), pave(SHORE_W, SHORE_W + 22, t.z0, t.z1, CURB, lawn_());
+        if (t.x1 >= SHORE_E) m.quad({SHORE_E, RIVERBED, t.z1}, {SHORE_E, RIVERBED, t.z0}, {SHORE_E, CURB + .5f, t.z0}, {SHORE_E, CURB + .5f, t.z1}), pave(SHORE_E - 16, SHORE_E, t.z0, t.z1, CURB, lawn_());
+      }
+      for (int i = 0; i + 1 < AV_N; i++)
+        for (int n = part == SOUTH ? 8 : ST_HI + 1; n < (part == SOUTH ? 32 : 87); n++) {
+          const float x0 = avX(i) + avHW(i), x1 = avX(i + 1) - avHW(i + 1), z0 = stZ(n + 1) + stHW(n + 1), z1 = stZ(n) - stHW(n), x = avX(i) + AV_P * .5f, z = stZ(n) - ST_P * .5f;
+          if (!t.has(x, z) || (part == NORTH && z > -1444 && x > 264 && x < 792)) continue;
+          block(x0, x1, part == SOUTH ? std::max(z0, 1175.f) : z0, part == NORTH ? std::min(z1, -1099.f) : z1, kind(x, z));  // the first row stands behind the houses that close the map
+        }
+    }
+    // Across the East River: works and sheds along the water, then street after street of low houses with trees between them, here and there flats on a lawn.
+    void east() {
+      m.st = road();
+      m.quad({t.x0, 0, t.z1}, {t.x1, 0, t.z1}, {t.x1, 0, t.z0}, {t.x0, 0, t.z0});
+      m.st = S(0x7c766a, M_STONE, .95f, 0, .6f);
+      if (t.x0 < QX) m.quad({t.x0, RIVERBED, t.z0}, {t.x0, RIVERBED, t.z1}, {t.x0, .5f, t.z1}, {t.x0, .5f, t.z0});
+      for (int i = 0; i < 32; i++)
+        for (int j = 0; j < 15; j++) {
+          const float u0 = i * QU - 3040 + 8, u1 = u0 + QU - 16, v0 = QX + j * QV, v1 = v0 + QV - 14, u = (u0 + u1) * .5f, v = (v0 + v1) * .5f;
+          if (!t.has(v, u) || (j == 0 && u1 > -410 && u0 < -220)) continue;  // the power station
+          if (i == 10 && v0 < 2780)  // where the bridge comes down
+            block(u0, -1062, v0, v1, 'W'), block(-1018, u1, v0, v1, 'W');
+          else if (j == 3 && i == 14)
+            block(u0, u1, v0, v1, 'S'), body(u - 20, u + 20, v - 20, v + 20, 0, 196, wall('G'));  // one tower of glass all by itself
+          else
+            block(u0, u1, v0, v1, kind(v, u));
+        }
+    }
+    // Where the town ends it thins out into the country, on ground that rises and falls: the farther out, the fewer houses.
+    void thin() {
+      for (int i = 0; i < 32; i++)
+        for (int j = 15; j < 36; j++) {
+          const float u0 = i * QU - 3040 + 8, f = (j - 14) / 21.f;
+          for (int s = 0; s < 2; s++)
+            for (float u = u0, w; u < u0 + QU - 30; u += w) {
+              w = r.r(24, 52);
+              if (r.f() < .10f + .95f * f) continue;
+              const float v = QX + j * QV + s * 57, y = Highlands::rimY(v + 6, u + w * .5f);
+              if (Highlands::rimWater(v, u) > -60) continue;
+              const bool flat_ = r.chance(.07f);
+              body(u, u + w - 2, v, v + 12, y - 6, y + high(flat_ ? 7 + r.i(8) : 2 + r.i(2)), wall(flat_ ? 'P' : 'R'), !flat_);
+              if (r.chance(.6f)) tree(u + r.r(0, w), v + r.r(16, 30), .9f);
+            }
+        }
+    }
+    // A bridge hung from two towers a and b over the water, its roadway down on the ground at x0 and x1. stone: old ones with pointed arches; else steel.
+    void span(float z, float x0, float a, float b, float x1, bool stone) {
+      const float deck = 40, top = stone ? 84 : 98, w = 9.5f;
+      const Finish st = stone ? S(0x9c8e78, M_STONE, .9f, 0, .7f) : S(0x5c7484, M_METAL, .6f, 0, .2f);
+      auto slab = [&](float u, float v, float yu, float yv) {
+        m.st = road();
+        m.quad({u, yu, z + w}, {v, yv, z + w}, {v, yv, z - w}, {u, yu, z - w});
+        m.st = stone ? S(0x7a6e5c, M_STONE, .9f, 0, .6f) : st;
+        for (float s : {-1.f, 1.f}) strut(m, {u, yu - .4f, z + s * w}, {v, yv - .4f, z + s * w}, .8f, 3.4f);
+        m.st = S(0x3a3834, M_METAL, .8f);
+        m.quad({v, yv - 1.6f, z + w}, {u, yu - 1.6f, z + w}, {u, yu - 1.6f, z - w}, {v, yv - 1.6f, z - w});
+      };
+      slab(a, b, deck, deck), slab(x0, a, .3f, deck), slab(b, x1, deck, .3f);
+      for (int e = 0; e < 2; e++)  // the ramps stand on piers
+        for (float x = e ? b + 34 : a - 34; e ? x < x1 - 40 : x > x0 + 40; x += e ? 34 : -34) {
+          m.st = st;
+          const float y = deck * (e ? (x1 - x) / (x1 - b) : (x - x0) / (a - x0));
+          m.bbox({x - 1.5f, -8, z - w + 1}, {x + 1.5f, y - 1.5f, z + w - 1}, 12);
+        }
+      for (float x : {a, b}) {
+        m.st = st;
+        if (stone) {
+          for (float q : {-w - 1.5f, 0.f, w + 1.5f}) m.bbox({x - 4.5f, -9, z + q - 2.6f}, {x + 4.5f, top - 12, z + q + 2.6f}, 4);
+          m.bbox({x - 5, top - 12, z - w - 4.6f}, {x + 5, top, z + w + 4.6f});
+          m.bbox({x - 6, -9, z - w - 6}, {x + 6, 8, z + w + 6}, 4);
+        } else {
+          for (float q : {-w - 1.f, w + 1.f}) m.bbox({x - 2, -9, z + q - 1.3f}, {x + 2, top, z + q + 1.3f}, 4);
+          for (float y : {deck + 14, top - 16, top - 3}) m.bbox({x - 1.6f, y, z - w}, {x + 1.6f, y + 3, z + w}, 48);
+        }
+      }
+      m.st = stone ? S(0x4a4640, M_METAL, .7f) : st;
+      for (float s : {-1.f, 1.f}) {
+        const float q = z + s * (w + 1);
+        const int n = 18;
+        auto low = [&](int i) { const float f = i / (float)n * 2 - 1; return vec3{lerp(a, b, i / (float)n), deck + 5 + (top - deck - 6) * f * f, q}; };
+        for (int i = 0; i < n; i++) strut(m, low(i), low(i + 1), .9f, .9f);
+        strut(m, {a, top - 1, q}, {lerp(x0, a, .12f), deck * .12f + 2, q}, .9f, .9f), strut(m, {b, top - 1, q}, {lerp(x1, b, .12f), deck * .12f + 2, q}, .9f, .9f);
+        for (int i = 1; i < n; i++) strut(m, low(i), {low(i).x, deck, q}, .35f, .35f);
+      }
+    }
+  };
   void horizon() {
+    {
+      Outer o(*this, {0, 1, 0, 1}, Outer::NORTH);
+      o.span(2280, 1500, 1822, 2132, 2450, false), o.span(2660, 1190, 1525, 2085, 2420, true);
+      o.m.st = Outer::road();  // the road down from the old bridge to the north of the map
+      o.m.quad({2420, 42, -1028}, {2790, .3f, -1028}, {2790, .3f, -1052}, {2420, 42, -1052});
+      o.m.st = S(0x7a7464, M_METAL, .6f);
+      for (float z : {-1052.f, -1028.f}) strut(o.m, {2420, 42, z}, {2790, .8f, z}, .8f, 2.6f);
+      for (float x = 2440; x < 2740; x += 36) o.m.bbox({x - 1.5f, 0, -1050}, {x + 1.5f, 42 * (2790 - x) / 370 - 1, -1030}, 12);
+    }
     MB m = mb();
     m.st = S(0x62723e, M_GRASS, .95f);
     auto q = [&](float a, float b, float c, float d, float y) {
@@ -29599,13 +29983,6 @@ struct Kit {
       }
     }
     // across the East River: low works, four striped chimneys, a soft-drink sign in lights, and a cantilever bridge going over
-    m.st = S(0x6a6e66, M_STONE, .9f);
-    m.bbox({2160, -9, -3000}, {3400, .4f, 3000}, 4);
-    for (int i = 0; i < 360; i++) {
-      float x = 2172 + r.f() * r.f() * 900, z = r.r(-2700, 2700), h = r.r(8, 26) + (r.chance(.05f) ? r.r(20, 60) : 0), w = r.r(20, 60), d = r.r(16, 50);
-      m.st = S(rgb(r.chance(.5f) ? 0x8a5a48 : 0x8a8478) * r.r(.75f, 1.15f), M_FACADE, .9f, 0, r.chance(.6f) ? 6 / 8.f : r.i(8) / 8.f);
-      m.bbox({x, 0, z}, {x + w, h, z + d}, 4);
-    }
     for (int k = 0; k < 4; k++)
       for (int j = 0; j < 5; j++) {
         m.st = S(j == 4 ? 0xc8301f : j == 3 ? 0xf0ece2 : 0xa8a298, M_STONE, .8f);
@@ -29640,34 +30017,6 @@ struct Kit {
       m.st = S(0x7a7464, M_METAL, .6f);
       for (float z : {BZ - 12, BZ + 12}) lathe(m, {x, 94, z}, {0, 1, 0}, {{1.4f, 0}, {.9f, 5}, {.05f, 14}}, 6);
     }
-    for (int s = 0; s < 2; s++)
-      for (int i = 0; i < 240; i++) {
-        float x = r.r(-440, 1860), z = s ? r.r(1250, 2900) : r.r(-2900, -1640), u = 1 - std::min(1.f, fabsf(x - 700) / 1300),
-              h = r.r(16, 44) + (r.chance(.18f) ? u * r.r(20, s ? 150 : 60) : 0), w = r.r(26, 60), d = r.r(26, 60);
-        m.st = S(rgb(r.chance(.5f) ? 0x8a6a58 : 0xa09684) * r.r(.75f, 1.1f), M_FACADE, .9f, 0, r.i(8) / 8.f);
-        m.bbox({x, 0, z}, {x + w, h, z + d}, 4);
-      }
-    m.st = S(0x55555a, M_ASPHALT, .9f);
-    m.bbox({SHORE_W, -9, 1174}, {SHORE_E, -.05f, 3000}, 4);
-    m.bbox({SHORE_W, -9, -3000}, {SHORE_E, -.05f, -1420}, 4);
-    // north of 60th Street the blocks go on either side of the park
-    for (int e = 0; e < 2; e++) m.bbox({e ? 792.f : SHORE_W, -9, -1420}, {e ? SHORE_E : 264.f, -.05f, -1098}, 4);
-    static const unsigned hue[] = {0x8a6a58, 0xa09684, 0x7a4a3c, 0xb8a888, 0x94816c, 0x9a5f48};
-    for (int i = 0; i + 1 < AV_N; i++)
-      for (int k = 0; k < 6; k++) {
-        const float x0 = avX(i) + 13, x1 = avX(i + 1) - 13, z1 = -1106.f - k * 76;
-        if (x1 > 120 && x0 < 930 && (k < 5 || (x0 > 264 && x1 < 792))) continue;
-        m.st = S(0xa8a094, M_SIDEWALK, .95f);
-        m.bbox({x0 - 5, -.2f, z1 - 65}, {x1 + 5, .2f, z1 + 5}, 4);
-        for (int row = 0; row < 2; row++)
-          for (float x = x0; x < x1 - 1;) {
-            float w = r.r(15, 38), h = r.r(15, 36) + (r.chance(.16f) ? r.r(16, 60) : 0), za = z1 - row * 32 - 28;
-            if (x1 - x - w < 12) w = x1 - x;
-            m.st = S(rgb(hue[r.i(6)]) * r.r(.8f, 1.12f), M_FACADE, .9f, 0, r.i(8) / 8.f);
-            m.bbox({x, 0, za}, {x + w - .3f, h, za + 28}, 4);
-            x += w;
-          }
-      }
   }
 
   // ---- the East River front ----
@@ -30090,15 +30439,16 @@ struct Kit {
     MB m = mb();
     m.st = S(0x2a4a50, M_RIVER, .05f, 0, .3f);
     for (float x = -3400; x < 3400; x += 200)
-      if (x < SHORE_W || x + 200 > SHORE_E)
-        for (float z = -3000; z < 3000; z += 200) m.quad({x, WATER_Y, z + 200}, {x + 200, WATER_Y, z + 200}, {x + 200, WATER_Y, z}, {x, WATER_Y, z});
+      for (float z = -3000; z < 3000; z += 200)
+        if (x < SHORE_W || x + 200 > SHORE_E || z >= 2000)  // round the tip of the island as well
+          m.quad({x, WATER_Y, z + 200}, {x + 200, WATER_Y, z + 200}, {x + 200, WATER_Y, z}, {x, WATER_Y, z});
     horizon();
   }
 };
 // ---- the loaded city ---------------------------------------------------------
 static void paintBikes();
 static void paintPlaces();
-enum TileKind { TK_BLOCK, TK_SHORE, TK_EAST, TK_PARK, TK_EDGE_N, TK_EDGE_S, TK_BRIDGE, TK_JERSEY, TK_WATER, TK_HILL, TK_RIDGE, TK_MASSIF };
+enum TileKind { TK_BLOCK, TK_SHORE, TK_EAST, TK_PARK, TK_EDGE_N, TK_EDGE_S, TK_BRIDGE, TK_JERSEY, TK_WATER, TK_HILL, TK_RIDGE, TK_MASSIF, TK_OUTER };
 struct Tile {
   enum State { EMPTY, QUEUED, BUILT, LIVE };
   int id = 0;
@@ -30425,6 +30775,15 @@ struct World {
     for (int j = 0; j < 20; j++)
       for (int i = 0; i < 4; i++) addTile(TK_JERSEY, i, j, -1960 + 175.f * i, -1960 + 175.f * (i + 1), -1500 + 135.f * j, -1500 + 135.f * (j + 1));
     addTile(TK_WATER, 0, 0, MAP_X0 - 1500, MAP_X1 + 1500, MAP_Z0 - 1500, MAP_Z1 + 1500);
+    typedef Kit::Outer OU;  // the city beyond the map, a few blocks to a tile
+    const float col[] = {SHORE_W, avX(4), avX(7), avX(10), SHORE_E}, south[] = {1174, 1520, 1976, 2432, OU::TIP}, north[] = {-3000, -2508, -1976, -1420};
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) addTile(TK_OUTER, OU::SOUTH, 0, col[i], col[i + 1], south[j], south[j + 1]);
+      for (int j = 0; j < 3; j++) addTile(TK_OUTER, OU::NORTH, 0, col[i], col[i + 1], north[j], north[j + 1]);
+      if (i != 1) addTile(TK_OUTER, OU::NORTH, 0, i == 2 ? 792 : col[i], i ? col[i + 1] : 264, -1420, -1098);  // on both sides of the park
+    }
+    for (int j = 0; j < 8; j++)
+      for (int i = 0; i < 3; i++) addTile(TK_OUTER, OU::EAST, 0, i ? OU::QX + OU::QV * 5 * i - 7 : 2160, i < 2 ? OU::QX + OU::QV * 5 * (i + 1) - 7 : 3400, -3040 + 760.f * j, -3040 + 760.f * (j + 1));
     typedef Kit::Highlands HL;
     for (int j = 0; j < HL::NZ; j++)
       for (int i = 0; i < HL::NX; i++) addTile(TK_HILL, i, j, Hills::X0 + HL::SIDE * i, Hills::X0 + HL::SIDE * (i + 1), Hills::Z0 + HL::SIDE * j, Hills::Z0 + HL::SIDE * (j + 1));
@@ -30453,7 +30812,7 @@ struct World {
       for (float z : {-8600.f, 3000.f}) addTile(TK_RIDGE, 0, 1, -1960 + i * 3500.f, -1960 + (i + 1) * 3500.f, z, z + 5600);
     addTile(TK_RIDGE, 0, 1, 3400, 8540, -3000, 3000);
   }
-  static bool distant(TileKind k) { return k == TK_WATER || k == TK_RIDGE || k == TK_MASSIF; }  // only ever seen from afar
+  static bool distant(TileKind k) { return k == TK_WATER || k == TK_RIDGE || k == TK_MASSIF || k == TK_OUTER; }  // only ever seen from afar
   static void buildNear(const Tile &t, Kit &k) {
     switch (t.kind) {
       case TK_BLOCK:
@@ -30525,6 +30884,9 @@ struct World {
       }
       case TK_WATER:
         k.waterFar();
+        break;
+      case TK_OUTER:
+        Kit::Outer(k, {t.x0, t.x1, t.z0, t.z1}, t.a).build();
         break;
     }
   }
@@ -30788,7 +31150,7 @@ struct World {
         if (kind == TK_HILL) return;  // when he comes near
         Kit k;
         buildFar(*tile[a + i], k);
-        far[i] = cook(k.mesh, kind == TK_RIDGE || kind == TK_MASSIF ? 960 : 128);
+        far[i] = cook(k.mesh, kind == TK_RIDGE || kind == TK_MASSIF || kind == TK_OUTER ? 960 : 128);
       });
       std::vector<GpuMesh *> to;
       for (size_t i = 0; i < far.size(); i++) to.push_back(&tile[a + i]->far);

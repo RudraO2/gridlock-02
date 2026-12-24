@@ -222,3 +222,15 @@ Flicker of the lean state (llvmpipe): skate 4.8, turtle 4.2, lofts 3.1, wall 4.5
 | the one after | paint wears off the stones instead of in blots; river grey-green and lit from inside; calmer road grain | Fifth Avenue, jersey, river, bridge, river at night |
 
 Still open: baked brick (C10), neon that keeps its width far away (C11), C13 far view, C14 street furniture (grates, hydrants, bags, newspaper boxes).
+
+## 12. The city beyond the map (24 December)
+Before the helicopter nobody saw it from above, and it was a plain of asphalt with 240 boxes strewn over it. Now:
+- **`Kit::Outer`** builds blocks on the same grid of avenues and streets south to the tip of the island, north past the park, and across the East River. A block has a character (`kind`): rows of old houses with yards and trees, lofts, apartment houses, towers on a lawn, works, squares, and downtown (`tower`), which is the skyline at the end of every avenue. South of the map the island narrows to a tip (`half`), with a strip of green along the water; two suspension bridges (`span`) cross the East River; beyond Queens the houses thin out into the country (`thin`).
+- It is there in one version only, without solids, because nobody gets there (`outside` in section 29 of the code). Tiles of kind `TK_OUTER`, 55 of them, 225,000 triangles, 16 MB. `lab sizes` lists what every kind of tile takes.
+- **The avenues are open at both ends of the map**: barriers with ROAD CLOSED, lamps, and behind them the avenue goes on for two kilometres. The invisible wall stands where the barrier stands. By the river a wire fence closes the strip of park.
+- **Traffic seen from the air** is drawn by the road itself (M_ASPHALT in the shader): beyond 230 to 300 m from the eye, and only for whoever looks down on it, the roads carry rows of parked cars and others that keep to their lanes and go the right way; at night their lamps and the street lamps over the kerb. No triangles, nothing in the memory. Queens has no markings and no cars, its streets are plain.
+- The dam that ran across the bay and the Hudson at the end of the land was a mistake in `rimWater` (the row of points exactly on the line counted as land).
+
+Cost by numbers: +4 to 6 % triangles in the streets, because the far blocks show through the gaps; from the helicopter 680,000 triangles in 630 calls southwards, 1.3 million in 1,260 northwards. Not measured on a graphics card, above all the shader of the traffic.
+
+Looked at (software renderer): from 110 to 340 m in every direction at 15:00 and 22:00, southwards also at dawn, at dusk and in rain; both ends of five avenues, the banks of both rivers. Not seen: LOW and HIGH.

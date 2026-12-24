@@ -39,7 +39,7 @@ Past the edge of the map (`outside`) the radio tells him to turn back, and wind 
 
 ## Not there yet
 - Other boats on the river that one can take while they sail.
-- The city from 100 to 300 m up was looked at, but its cost there was not measured.
+- What the view from the air costs on a graphics card. In numbers it is no more than a street in midtown: 680,000 triangles in 630 calls towards the south, 1.3 million in 1,260 towards the north.
 
 ## The parachute
 Whoever takes the helicopter has a parachute on his back from then on, until he has used it. Any fall from more than 14 m with it, out of the helicopter, off a roof or off a cliff, becomes free fall (`PM_CHUTE`, `Player::dive`, `Player::gliding`): he lies on the air and steers with his body, W head down. SPACE opens the wing (`Player::Wing`, `drawWing`). It always flies ahead and always sinks; W dives, S brakes, and braking a moment before the ground trades its speed for height, so that he lands on his feet. F lets go of it. He can shoot with one hand under it. The wing needs room of its own and is pushed off walls. A jump is paid by its height, and with 250 dollars more if he opened it below 32 m.

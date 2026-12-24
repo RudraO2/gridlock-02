@@ -29,7 +29,7 @@ Everything is on **one branch, `ccr-6219c4dc-81r04n`**: the four graphics branch
 
 ## Next
 1. The land outside the city is in: a mountain with a road, a lake, woods. In work: places there, animals, tree crowns seen from above (`reports/wild.md`), then the sound of the woods.
-2. The city beyond the map: from the helicopter the south of Manhattan and Queens are a plain with a few boxes. In work: real blocks, streets and a skyline there, and traffic seen from above.
+2. The city beyond the map is in (`reports/gfx_city.md`, 12). Open: streets with cars in Queens, a look at it on LOW and HIGH.
 3. A critical look at every district by day and night (`lab tour`), and at what is ugliest there.
 4. Graphics: light of an explosion on fronts at night.
 5. Weapons: a heavy blow and a parry, a second gun shop, icons from the models.

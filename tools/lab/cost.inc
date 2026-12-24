@@ -76,7 +76,8 @@ struct Place {
 static const Place PLACES[] = {{"skate", {-66, 0, 1}, 0, 17, 0, -1},          {"midtown", {611, 0, 330}, -90, 19.6f, 0, -1}, {"times", {497, 0, 352}, -96, 21.5f, 0, -1}, {"turtle", {1712, 0, 3}, 0, 15, 0, -1},
                                {"parkave", {1136, 0, 262}, -90, 13, 0, -1},   {"cpark", {505, 0, -1040}, -70, 16, 0, -1},    {"drive", {796, 0, 640}, -90, 16, 0, VK_CAB},   {"drivenight", {620, 0, 700}, -90, 21.5f, 0, VK_SEDAN},
                                {"rainday", {-66, 0, 1}, 0, 15, 1, -1},        {"raintimes", {497, 0, 352}, -96, 21.5f, 1, -1}, {"river", {-268, 0, 330}, 180, 18.7f, 0, -1},
-                               {"quay", {-690, 0, -270}, 180, 15, 0, -1},     {"wood", {-2700, 0, -900}, 200, 15, 0, -1},     {"lake", {-2262, 0, 262}, 190, 15, 0, -1},      {"rim", {-2596, 0, -34}, 25, 15, 0, -1},       {"uphill", {-2447, 0, -264}, 85, 15, 0, VK_SEDAN}};
+                               {"quay", {-690, 0, -270}, 180, 15, 0, -1},     {"wood", {-2700, 0, -900}, 200, 15, 0, -1},     {"lake", {-2262, 0, 262}, 190, 15, 0, -1},      {"rim", {-2596, 0, -34}, 25, 15, 0, -1},       {"uphill", {-2447, 0, -264}, 85, 15, 0, VK_SEDAN},
+                               {"aloft", {616, 240, 1000}, 90, 15, 0, VK_HELI}, {"aloftnorth", {616, 200, 900}, -90, 15, 0, VK_HELI}, {"aloftnight", {616, 240, 1000}, 90, 22, 0, VK_HELI}};
 // Puts the player into a street that lives: people, traffic, light and weather of the place.
 static void goTo(const Place &p) {
   quiet();
@@ -85,6 +86,7 @@ static void goTo(const Place &p) {
   W.stream(p.at, {0, 0, 0}, true);
   if (p.ride >= 0) {
     const int i = seat(p.ride, p.at, p.yaw * RAD, 11);
+    if (VEH[p.ride].heli()) craftOf(cars.v[i]).turn = 1;
     traffic.level = 1;
     key(K_UP, true);
     (void)i;
@@ -127,6 +129,18 @@ static Bill bill(const Place &p, int N = 40) {  // what a picture of this place 
   }
   for (auto &q : passes) o.calls += q.second.calls / N, o.tris += q.second.tris / N;
   return o;
+}
+// lab sizes: what the look of the world from afar takes, by kind of tile, on the graphics card
+static void sizes() {
+  static const char *n[] = {"blocks", "Hudson shore", "East River shore", "park", "north end", "south end", "bridge", "New Jersey", "water, horizon", "hills", "ridges", "massifs", "city beyond"};
+  size_t v[13] = {}, i[13] = {}, c[13] = {}, V = 0, I = 0;
+  for (auto &t : W.tile) {
+    Kit k;
+    World::buildFar(*t, k);
+    v[t->kind] += k.mesh.v.size(), i[t->kind] += k.mesh.i.size(), c[t->kind]++;
+  }
+  for (int k = 0; k < 13; k++) V += v[k], I += i[k], printf("%-18s %4zu tiles %8zu points %8zu triangles %6.1f MB\n", n[k], c[k], v[k], i[k] / 3, (v[k] * sizeof(GVtx) + i[k] * 4) / 1048576.);
+  printf("%-18s            %8zu points %8zu triangles %6.1f MB\n", "all", V, I / 3, (V * sizeof(GVtx) + I * 4) / 1048576.);
 }
 static void cost(const char *only) {
   tapGl();
