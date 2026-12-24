@@ -47,6 +47,7 @@ static const struct Test {
     {"far", "", false, [](const Args &) { return far(), 0; }},
     {"armory", "[weapon]", true, [](const Args &q) { const int w = q.whole(2, -1); return armoury(w < 0 ? 1 : w, w < 0 ? WP_N : w + 1), 0; }},
     {"guns", "[weapon]", true, [](const Args &q) { const int w = q.whole(2, -1); return guns(w < 0 ? 1 : w, w < 0 ? WP_N : w + 1), 0; }},
+    {"holes", "[hour]", true, [](const Args &q) { return holes(q.num(2, 14)), 0; }},
     {"blasts", "", true, [](const Args &) { return blasts(), 0; }},
     {"boom", "[hour]", true, [](const Args &q) { return booms(q.num(2, 15)), 0; }},
     {"gas", "", true, [](const Args &) { return gasOnly(), 0; }},

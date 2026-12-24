@@ -332,6 +332,42 @@ static void partArms() {
   court.least("9 m from the fire: health left", life.npc[v.second].hp, .9f);
   alone = true;
 }
+// What bullets leave: every round a hole, on the surface it met and looking the way that looks.
+static void partHoles() {
+  struct Aim {
+    const char *name;
+    vec3 from, at, wide;  // wide: how far the rounds are spread
+    int kind;
+    vec3 n;
+  };
+  float kerb = 796;
+  W.stream({796, 0, 640}, {0, 0, 0}, true);
+  while (kerb < 830 && W.ground(kerb, 638, 1).y < .08f) kerb += .02f;
+  const Aim AIM[] = {{"road", {796, 1.7f, 640}, {799, 0, 637}, {.4f, 0, .4f}, Fx::IN_ROAD, {0, 1, 0}},
+                     {"kerb", {kerb - 2, 1.1f, 638}, {kerb, .075f, 638}, {0, .03f, .7f}, Fx::IN_STONE, {-1, 0, 0}},
+                     {"shop window", {-80, 1.5f, 47}, {-76, 1.6f, 48}, {0, .4f, .8f}, Fx::IN_GLASS, {-1, 0, 0}}};
+  for (auto &a : AIM) {
+    quiet();
+    alone = true;
+    W.stream(a.from, {0, 0, 0}, true);
+    player.toFoot(onLand(a.from + vec3{0, 1, 0} - norm(flat(a.at - a.from)) * 3.f), 0);
+    play(.2f);
+    const long n0 = fx.holed;
+    Rng q(5);
+    for (int i = 0; i < 9; i++) player.bullet(a.from, norm(a.at + a.wide * vec3{q.r(-1, 1), q.r(-1, 1), q.r(-1, 1)} - a.from), 60, 35, 0, -1);
+    const int n = (int)(fx.holed - n0);
+    float off = 0;
+    int right = 0;
+    for (long i = n0; i < fx.holed; i++) {
+      const Fx::Hole &h = fx.hole[i % Fx::HOLES];
+      right += h.kind == a.kind && dot(h.n, a.n) > .95f;
+      if (a.n.y > 0) off = std::max(off, fabsf(h.p.y - W.ground(h.p.x, h.p.z, h.p.y + .3f).y));
+    }
+    court.least(fmt("nine rounds into the %s, holes", a.name), (float)n, 6);  // two into the same place are one
+    court.least(fmt("nine rounds into the %s, holes that look the right way", a.name), (float)right, (float)n);
+    if (a.n.y > 0) court.most(fmt("holes in the %s, off its surface", a.name), off, .01f, " m");
+  }
+}
 // ---- the law --------------------------------------------------------------------------------
 static void partLaw() {
   const Siege one = stand_off(1, STANDS, 2, 90);
@@ -698,6 +734,7 @@ static const struct Part {
     {"models", partModels},
     {"zoo", partZoo},
     {"fire", partFire},
+    {"holes", partHoles},
     {"eyes", partEyes},
 };
 static int suite(int n, char **want) {

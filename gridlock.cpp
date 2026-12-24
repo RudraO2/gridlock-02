@@ -860,6 +860,9 @@ vec3 envAt(vec3 d,float rough,vec3 p){
   if(sky>0.) c=mix(c,skyEnv(d,rough),sky);
   return low>0.?mix(c,uPal[16].rgb*.85+uPal[17].rgb*(.16*uNight),low):c;
 }
+vec3 ambient(vec3 n,float y){                      // sky above, glow from the sun side, light bounced off sunny walls. Down in a street less sky shows, and more of what arrives has been thrown from wall to wall, which makes it warmer
+  vec3 sf=normalize(vec3(uSky.x,0.,uSky.z)+1e-5); vec3 a=mix(uPal[9].rgb,uPal[8].rgb,n.y*.5+.5)+uPal[10].rgb*max(dot(n,sf),0.)+uPal[11].rgb*max(-dot(n,sf),0.); float open_=smoothstep(-.5,24.,y+n.y*4.);
+  return a*mix(vec3(1.),vec3(1.42,1.33,1.20),uPal[16].w)*mix(mix(vec3(.80),vec3(1.08,.96,.82),uPal[16].w),vec3(1.),open_); }
 // Aerial perspective: a light, height-dependent haze. A kilometre of street stays readable; rain and fog thicken it.
 float hazeAmt(vec3 p){ vec3 v=p-uCam; float d=length(v),k=v.y/uFog.y,h=exp(-max(uCam.y,0.)/uFog.y)*(abs(k)>.001?(1.-exp(-k))/k:1.); return 1.-exp(-d*uFog.x*h-uFog.z*(1.-exp(-d/170.))*min(h,1.)); }
 vec3 fogged(vec3 c,vec3 p){ return mix(c,hazeCol(p-uCam),min(hazeAmt(p),.97)); }
@@ -1000,9 +1003,6 @@ float above(float e,float x,float f){ return clamp((x-e)/max(f,1e-4)+.5,0.,1.); 
 float inside(vec2 q,vec2 lo,vec2 hi,vec2 f){ vec2 k=clamp((min(q+f*.5,hi)-max(q-f*.5,lo))/f,0.,1.); return k.x*k.y; }      // share of the pixel that a rectangle covers
 float bar(float x,float c,float w,float f){ return clamp((min(x+f*.5,c+w)-max(x-f*.5,c-w))/f,0.,1.); }
 vec3 desat(vec3 c,float s){ return mix(vec3(lum(c)),c,s); }
-vec3 ambient(vec3 n,float y){                      // sky above, glow from the sun side, light bounced off sunny walls. Down in a street less sky shows, and more of what arrives has been thrown from wall to wall, which makes it warmer
-  vec3 sf=normalize(vec3(uSky.x,0.,uSky.z)+1e-5); vec3 a=mix(uPal[9].rgb,uPal[8].rgb,n.y*.5+.5)+uPal[10].rgb*max(dot(n,sf),0.)+uPal[11].rgb*max(-dot(n,sf),0.); float open_=smoothstep(-.5,24.,y+n.y*4.);
-  return a*mix(vec3(1.),vec3(1.42,1.33,1.20),uPal[16].w)*mix(mix(vec3(.80),vec3(1.08,.96,.82),uPal[16].w),vec3(1.),open_); }
 
 // ---- standing water ----
 #if defined(P_GROUND)||defined(P_RICH)
@@ -1568,16 +1568,34 @@ void main(){ vec4 f=uIVP*vec4(q*2.-1.,1.,1.); vec3 d=normalize(f.xyz/f.w-uCam); 
 
 static const char *VS_PART = R"GLSL(
 layout(location=0) in vec4 aPS; layout(location=1) in vec4 aCol; layout(location=2) in vec2 aQ; layout(location=3) in vec2 aK;
-uniform mat4 uVP; out vec4 vC; out vec2 vQ; flat out vec2 vK; flat out float vS; out vec3 vP; out vec3 vL;
-void main(){ vC=aCol; vQ=aQ; vK=aK; vS=aPS.w; vP=aPS.xyz; vL=vec3(0.); if(aK.x<7.5){ vL=uPal[17].rgb*lampGlow(vP); vec3 sp=vec3(0.); lamps(vP,vec3(0.,1.,0.),vec3(0.,1.,0.),1.,3.,vL,sp); vL/=max(1.,max(vL.r,vL.g)); } gl_Position=uVP*vec4(aPS.xyz,1.); }
+uniform mat4 uVP; uniform vec4 uHole[96]; out vec4 vC; out vec2 vQ; flat out vec2 vK; flat out float vS; out vec3 vP; out vec3 vL; flat out vec4 vH,vN; flat out float vO; uniform sampler2D uZ; uniform float uSoft;
+// How far the wall one sees stands in front of the wall a bullet meets, looked up where p is in the picture: the drawn one has a relief.
+float stands(vec3 p){ vec4 c=uVP*vec4(p,1.); vec2 u=c.xy/c.w*.5+.5; if(c.w<.05||any(lessThan(u,vec2(0.)))||any(greaterThan(u,vec2(1.)))) return 9.; return dot(uCam+(p-uCam)*(textureLod(uZ,u,0.).r/c.w)-vH.xyz,vN.xyz); }
+void main(){ vC=aCol; vQ=aQ; vK=aK; vS=aPS.w; vP=aPS.xyz; vL=vec3(0.); vH=vN=vec4(0.); vO=9.;
+  if(aK.x>13.5){ int i=int(aK.y+.5)*2; vH=uHole[i]; vN=uHole[i+1]; vec3 t=normalize(abs(vN.y)<.9?cross(vN.xyz,vec3(0.,1.,0.)):vec3(1.,0.,0.)),b=cross(t,vN.xyz);
+    for(int k=0;k<5&&uSoft>.5&&abs(vO)>.25;k++){ vec3 p=vH.xyz+(k==0?vec3(0.):k<3?t*(float(k)*2.-3.):b*(float(k)*2.-7.))*vH.w*.5; float h=stands(p); if(abs(h)<.25) vO=stands(p+vN.xyz*h); } }      // round the middle if somebody stands before it
+  if(aK.x<7.5||aK.x>13.5){ vL=uPal[17].rgb*lampGlow(vP); vec3 sp=vec3(0.); lamps(vP,vec3(0.,1.,0.),vec3(0.,1.,0.),1.,3.,vL,sp); vL/=max(1.,max(vL.r,vL.g)); } gl_Position=uVP*vec4(aPS.xyz,1.); }
 )GLSL";
 // kinds: 0 water drop, 1 vapour or dust, 2 spark, 3 leaf, 4 water jet (q.y = seconds in flight), 5 falling water sheet, 6 flame, 7 mark on the ground, 8
 // contact shadow, 9 crumbs of glass and trim, 10 the star at the muzzle of a gun, 11 a billow of an explosion (c.r how hot it still is, c.g how pale its smoke),
 // 12 flames that stand on what burns (q.y = 0 at the foot, 1 at the top; c.r how strong, c.g how quick), 13 burnt ground (c.r how much of it still glows, c.g 0
-// the singed rim, 1 the char)
+// the singed rim, 1 the char), 14 a bullet hole (c.a how fresh; q.y which one of uHole: middle and radius, the way the wall looks and what it is made of)
 static const char *FS_PART = R"GLSL(
-in vec4 vC; in vec2 vQ; flat in vec2 vK; flat in float vS; in vec3 vP; in vec3 vL; out vec4 o; uniform sampler2DArrayShadow uShadow;
+in vec4 vC; in vec2 vQ; flat in vec2 vK; flat in float vS; in vec3 vP; in vec3 vL; flat in vec4 vH,vN; flat in float vO; out vec4 o; uniform sampler2DArrayShadow uShadow; uniform sampler2D uZ; uniform float uSoft;
+// How far behind this point the picture ends, along the line of sight, as a share of the way to it.
+float behind(){ return textureLod(uZ,gl_FragCoord.xy/uRes,0.).r*gl_FragCoord.w-1.; }
+float sunlit(vec3 p){ for(int i=0;i<4;i++){ vec3 t=(uSh[i]*vec4(p,1.)).xyz*.5+.5; if(all(greaterThan(t,vec3(.01)))&&all(lessThan(t,vec3(.99)))) return texture(uShadow,vec4(t.xy,float(i),t.z-.001)); } return 1.; }
 void main(){ float r=length(vQ),a,k=vK.x,sd=vK.y; vec3 c=vC.rgb;
+  if(k>13.5){                                      // 14 laid over whatever the picture shows at that place: the walls one bumps into are simpler than the ones one sees
+    if(abs(vO)>.25) discard; vec3 P=vP+(vP-uCam)*behind(),e=P-vH.xyz; float kd=floor(vN.w); if(abs(dot(e,vN.xyz)-vO)>.008+(kd>2.5&&kd<3.5?0.:.3*vH.w)+length(vP-uCam)*1.6/uRes.y) discard;      // only on this face: not over the edge of a kerb, not on the bars of a window
+    vec3 t=normalize(abs(vN.y)<.9?cross(vN.xyz,vec3(0.,1.,0.)):vec3(1.,0.,0.)),b=cross(t,vN.xyz); vec2 q=vec2(dot(e,t),dot(e,b))/vH.w; r=length(q); if(r>1.) discard;
+    float s=fract(vN.w)*61.,n=nsl(q*.21+s,0.),m=nsl(q*.57+s*1.7,0.),in_=smoothstep(.30,.20,r+(n-.5)*.14),up=clamp(.5-q.y*.9,0.,1.); vec3 l=ambient(vN.xyz,vH.y)+vL*.8+uSunCol*(max(dot(vN.xyz,uSun),0.)*.8*sunlit(vH.xyz+vN.xyz*(vO+.04)));
+    if(kd<.5||kd>3.5){ float road=step(4.5,kd); a=max(in_,smoothstep(.92-.16*road,.50-.06*road,r+(n-.5)*.9+(m-.5)*.5)*mix(.80,.62,road)); c=mix((kd<.5?vec3(.47,.44,.40):kd<4.5?vec3(.50,.27,.19):vec3(.125,.12,.115))*(.55+.5*m+.35*up),vec3(.014),in_); }      // stone, brick, road: a crater of fresh chips
+    else if(kd<1.5){ float lip=smoothstep(.55,.42,r+(n-.5)*.16); a=max(in_,lip*.92); c=mix(vec3(.27,.28,.29)*(.25+1.5*up*up*smoothstep(.55,.35,r)),vec3(.010),smoothstep(.36,.26,r+(n-.5)*.14)); }      // sheet metal: bright where the paint is gone, bent inwards
+    else if(kd<2.5){ float w=abs(q.x)*(2.0+1.6*m)+abs(q.y)*.85; a=max(in_,smoothstep(.85,.45,w+(n-.5)*.7)*.85); c=mix(vec3(.54,.37,.21)*(.6+.7*m),vec3(.018),in_); }      // wood: splinters along the grain
+    else { float g=atan(q.y,q.x)*1.91+s,i=floor(g),h=h11(i*1.7+s),ln=smoothstep(.022,.004,abs(fract(g)-.25-.5*h+(m-.5)*.10*r)*r*.55)*step(r,.40+.60*h),ri=smoothstep(.020,.004,abs(r-.20-.05*n))+smoothstep(.016,.004,abs(r-.44-.10*m))*step(.35,h);      // glass: rays, pieces of rings round them, a clean hole
+      in_=smoothstep(.085,.065,r+(n-.5)*.03); a=max(in_,clamp(ln+ri,0.,1.)*(.75-.35*r)); a=max(a,smoothstep(.20,.08,r)*.45); c=mix(vec3(.80,.86,.88),vec3(.012),in_); }
+    a*=vC.a; if(a<.004) discard; o=vec4(fogged(c*l,P)*a,a); return; }
   if(k>7.5&&k<8.5){ float R=min(min(vS,sd),.35); vec2 e=abs(vQ)-vec2(vS,sd)+R; float d=length(max(e,0.))+min(max(e.x,e.y),0.)-R; a=(1.-smoothstep(-c.r*.25,c.r,d))*vC.a*(1.-hazeAmt(vP)); if(a<.004) discard; o=vec4(0.,0.,0.,a); return; }      // 8 contact shadow: a soft box, vQ in metres from its middle, vS and sd its half sizes, c.r the width of the rim
   if(k>1.5&&k<2.5){ a=exp(-vQ.y*vQ.y*4.)*smoothstep(1.,.3,abs(vQ.x))*vC.a; o=vec4(c*10.*a*mix(uGain,1.,.4),0.); return; }
   if(k>5.5&&k<6.5){                                // 6 a tongue of flame: broad at the foot, pointed at the tip, which the rising air throws to and fro and tears off
@@ -1590,7 +1608,8 @@ void main(){ float r=length(vQ),a,k=vK.x,sd=vK.y; vec3 c=vC.rgb;
     a=smoothstep(.05,.50,e)*smoothstep(-.02,c.b<.4?.12+.45*c.b:.42,q)*smoothstep(1.,.82,abs(vQ.x))*smoothstep(1.02,.84,vQ.y)*vC.a; if(a<.004) discard; float T=clamp(e,0.,1.4)*(1.02-.42*min(u,1.))*(.45+.55*smoothstep(-.02,.25,q));
     vec3 f=mix(vec3(1.,.16,.015),vec3(1.,.40,.06),smoothstep(.1,.5,T)); f=mix(f,vec3(1.,.70,.28),smoothstep(.50,1.0,T)); o=vec4(f*(a*mix(2.4,1.5,uNight)),a*.62); return; }
   if(k>9.5&&k<10.5){ float an=atan(vQ.y,vQ.x),p=.30+.70*pow(abs(cos(an*1.5+sd*9.)),5.)*(.6+.4*sin(sd*40.+an)); a=max(1.-r/p,0.); a*=a; o=vec4(mix(vec3(1.,.42,.10),vec3(1.,.86,.62),smoothstep(.05,.45,a))*(a*vC.a*mix(16.,9.,uNight)),0.); return; }      // 10 muzzle flash
-  vec3 vd=normalize(vP-uCam); float mu=max(dot(vd,uSun),0.),sh=1.; for(int i=0;i<4;i++){ vec3 t=(uSh[i]*vec4(vP,1.)).xyz*.5+.5; if(all(greaterThan(t,vec3(.01)))&&all(lessThan(t,vec3(.99)))){ sh=texture(uShadow,vec4(t.xy,float(i),t.z-.001)); break; } }
+  float a_=1.;      // smoke thins out where it meets a wall instead of being cut off by it
+  vec3 vd=normalize(vP-uCam); float mu=max(dot(vd,uSun),0.),sh=sunlit(vP);
   vec3 sky=uPal[8].rgb*vec3(.47,.53,.60)+vL*.8;
   if(k<.5){ a=smoothstep(1.,.45,r); float gl=smoothstep(.5,.0,length(vQ-vec2(.2,.3))); c=c*(sky*1.15+uSunCol*sh*(.13+.50*pow(mu,5.)))+(uSunCol*sh+vL)*gl*.30; }
   else if(k>12.5){                                 // 13 its pattern lies in the world, so that burnt squares side by side are one patch
@@ -1599,16 +1618,16 @@ void main(){ float r=length(vQ),a,k=vK.x,sd=vK.y; vec3 c=vC.rgb;
     a*=vC.a; if(a<.004) discard; float g=smoothstep(.66,.84,q)*smoothstep(.42,.64,m)*hot*ch*smoothstep(1.,.5,e)*(.62+.38*sin(uTime*2.3+n*60.)); o=vec4(fogged(c,vP)*a+vec3(1.,.13,.012)*(g*vC.a*mix(.60,.85,uNight)),a); return; }
   else if(k>10.5){                                 // 11 petrol going up: fire that rolls, blackens from its skin inwards and is smoke in the end. The hollows stay bright longest
     vec2 u=vQ*.11+vec2(sd*.37,sd*.71-uTime*.035); float n=nsl(u,0.)*.55+nsl(u*2.4+vec2(sd*.2,-uTime*.05),0.)*.30+nsl(u*5.6-.3,0.)*.15,m=clamp((n-.27)*2.3,0.,1.),lt=clamp(.5+vQ.y*.38+(m-.5)*.9,0.,1.),heat=c.r;
-    a=smoothstep(.0,.42,(1.-r*r)*1.05+(n-.5)*1.7-.10)*max(smoothstep(-.10,.12+vS*.3,vP.y),step(vP.y,-1.)); float f=smoothstep(1.02-1.25*heat,1.42-1.25*heat,1.-m*.55-r*.22); vec3 h=mix(vec3(1.,.12,.008),vec3(1.,.34,.04),smoothstep(.15,.75,f*heat*1.15)); h=mix(h,vec3(1.,.62,.22),smoothstep(.70,1.05,f*heat)*m);
+    a=smoothstep(.0,.42,(1.-r*r)*1.05+(n-.5)*1.7-.10)*max(smoothstep(-.10,.12+vS*.3,vP.y),step(vP.y,-1.))*(uSoft>.5?clamp(behind()*length(vP-uCam)/(.10+vS*.45),0.,1.):1.); float f=smoothstep(1.02-1.25*heat,1.42-1.25*heat,1.-m*.55-r*.22); vec3 h=mix(vec3(1.,.12,.008),vec3(1.,.34,.04),smoothstep(.15,.75,f*heat*1.15)); h=mix(h,vec3(1.,.62,.22),smoothstep(.70,1.05,f*heat)*m);
     c=vec3(c.g)*(sky*(.55+.75*lt)+uSunCol*sh*(.10+.42*lt+.5*pow(mu,5.)))*(1.-.85*f); a*=vC.a; if(a<.004) discard; o=vec4(fogged(c,vP)*a+h*(a*f*f*(.45+.75*m)*mix(3.0,1.7,uNight)),a); return; }
-  else if(k<1.5){ float n=nsl(vQ*.085+sd*.37-vec2(0.,uTime*.012),1.)*.62+nsl(vQ*.24+sd*.71,1.)*.38; a=clamp((1.-r*r)*1.15-smoothstep(.10,1.1,vS)*(1.-n)*1.25,0.,1.); a*=a*(3.-2.*a)*max(smoothstep(-.10,.12+vS*.3,vP.y),step(vP.y,-1.)); c*=sky*1.15+uSunCol*sh*(.16+.75*pow(mu,5.)); }
+  else if(k<1.5){ if(uSoft>.5) a_=clamp(behind()*length(vP-uCam)/(.10+vS*.45),0.,1.); float n=nsl(vQ*.085+sd*.37-vec2(0.,uTime*.012),1.)*.62+nsl(vQ*.24+sd*.71,1.)*.38; a=clamp((1.-r*r)*1.15-smoothstep(.10,1.1,vS)*(1.-n)*1.25,0.,1.); a*=a*(3.-2.*a)*max(smoothstep(-.10,.12+vS*.3,vP.y),step(vP.y,-1.)); c*=sky*1.15+uSunCol*sh*(.16+.75*pow(mu,5.)); }
   else if(k>8.5){ vec2 g=vP.xz*31.,i=floor(g); float h=h21(i+sd),z=max(fwidth(g.x),fwidth(g.y)),t=h21(i+7.7),cv=smoothstep(1.,.1,r)*vC.a; vec2 p=(fract(g)-.5)*mat2(cos(h*40.),sin(h*40.),-sin(h*40.),cos(h*40.))*vec2(1.,1.+1.6*t); a=mix(step(1.-.55*cv,h)*step(max(abs(p.x),abs(p.y)),.16+.22*t),cv*.10,smoothstep(.25,.9,z)); c=t<.55?vec3(.42,.55,.55):t<.85?vec3(.03):c; c*=sky*1.1+uSunCol*sh*(.45+1.6*step(.93,h21(i+2.))); }      // 9 crumbs of glass, plastic and paint
   else if(k>6.5){ float e=max(abs(vQ.x),length(vQ)*step(.001,abs(vQ.y)+abs(dFdx(vQ.y))+abs(dFdy(vQ.y)))),n=nsl(vP.xz*.9+sd,0.); a=smoothstep(1.,.62,e+(n-.5)*.35)*(.72+.5*(n-.3)); c*=sky*1.1+uSunCol*sh*.5; }      // 7 tyre mark, scorch, foam
   else if(k<3.5){ float w=.62*(1.-vQ.x*vQ.x)*(.85+.3*vQ.x); a=smoothstep(w,w-.12,abs(vQ.y)); c*=(.75+.35*smoothstep(.0,.12,abs(vQ.y)))*(sky*1.1+uSunCol*sh*(.42+.5*pow(mu,3.))); }
   else { float t=vQ.y,e=k<4.5?abs(vQ.x):0.; vec2 u=k<4.5?vec2(vQ.x*.035+sd,(t-uTime)*.42):vec2(vQ.x*.16,(t*.55-uTime)*.30);      // moving water: long streaks that travel with the flow and tear apart as it falls
     float n=nsl(u*vec2(1.,.55),0.)*.55+nsl(u*vec2(3.1,1.4)+.37,0.)*.45,br=k<4.5?smoothstep(.10,vK.y<0.?.6:.8,t):smoothstep(.05,.5,t)*.75; a=smoothstep(.30+br*.30,.44+br*.36,n+(1.-br)*.22)*smoothstep(1.,.35,e+(n-.5)*.9*br);
     a*=k<4.5?.70+.45*n:mix(.60,1.,smoothstep(.02,.40,t)); float gl=smoothstep(.60,.74,n); c=c*(sky*1.05+uSunCol*sh*(.12+.55*pow(mu,5.)))*(.78+.5*n)+(uSunCol*sh+vL)*gl*.30; }
-  a*=vC.a; if(a<.004) discard; o=vec4(fogged(c,vP)*a,a); }
+  a*=vC.a*a_; if(a<.004) discard; o=vec4(fogged(c,vP)*a,a); }
 )GLSL";
 
 // Falling rain: streaks in a box that travels with the camera, placed from their number alone. They catch the light of lamps they fall past.
@@ -2724,6 +2743,7 @@ struct Renderer {
   std::vector<Halo> halos;
   void halo(vec3 p, vec3 col, float r, vec3 d = {0, 0, 0}) { halos.push_back({p, r, col, 0, d, 0}); }
 
+  std::vector<vec4> holes;  // bullet holes in this picture, two each: middle and radius; the way the wall looks, and what it is made of plus a fraction to tell them apart
   std::vector<vec3> bulbs;
   void lamp(vec3 p) { bulbs.push_back(p); }  // the standard sodium street lamp; p: its bulb
   void lampLights(vec3 eye) {
@@ -4065,6 +4085,7 @@ struct Renderer {
       common(part, cam, w, h);
       part.m("uVP", vp);
       part.f("uSoft", soft);
+      if (!holes.empty()) glUniform4fv(part.u("uHole"), (GLsizei)holes.size(), &holes[0].x);
       glBindVertexArray(partVao);
       glDrawArrays(GL_TRIANGLES, 0, (GLsizei)parts.size());
     };
@@ -9447,6 +9468,7 @@ struct Kit {
     auto glassSeg = [&](float p, float q) {
       if (q - p < .3f) return;
       pane.quad({p, bh, -.05f}, {q, bh, -.05f}, {q, gt, -.05f}, {p, gt, -.05f});
+      paneOf(m, p, q, bh, gt);
       int na = std::max(1, (int)((q - p) / 2.9f));
       if (q - p > 1.6f && si != SURPLUS)
         for (int i = 0; i < na; i++) {
@@ -12170,7 +12192,10 @@ struct Kit {
     }
     venue(m, s.trade, s.name, dx + dw * .5f);
     m.st = S(0xffffff, M_SHOPWIN, .1f);
-    auto pane = [&](float p, float q, float y0, float z) { m.quadUV({p, y0, z}, {q, y0, z}, {q, gt, z}, {p, gt, z}, {u + p - a, y0, u + q - a, gt}); };
+    auto pane = [&](float p, float q, float y0, float z) {
+      m.quadUV({p, y0, z}, {q, y0, z}, {q, gt, z}, {p, gt, z}, {u + p - a, y0, u + q - a, gt});
+      paneOf(m, p, q, y0, gt);
+    };
     if (dx - a > .2f) pane(a, dx, bh, -.12f);
     if (b - dx - dw > .2f) pane(dx + dw, b, bh, -.12f);
     pane(dx + .1f, dx + dw - .1f, .15f, -.75f);
@@ -14918,6 +14943,7 @@ struct Kit {
       float u = (k * 5 % 56) * 25.2f + 3;
       m.st = S(0xffffff, M_SHOPWIN, .1f);
       m.quadUV({a + .2f, .35f, .02f}, {b - .2f, .35f, .02f}, {b - .2f, 2.95f, .02f}, {a + .2f, 2.95f, .02f}, {u, .35f, u + g - .4f, 2.95f});
+      if (nr) paneOf(m, a + .2f, b - .2f, .35f, 2.95f);
       if (posh) {
         m.st = S(trim, M_METAL, .4f, 0, .5f);
         m.quad({a, 2.95f, .15f}, {b, 2.95f, .15f}, {b, h, .15f}, {a, h, .15f});
@@ -25723,6 +25749,15 @@ struct Kit {
     for (size_t i = sol.size() - 2; i < sol.size(); i++) sol[i].prop = LOT_SOL;
   }
   static const int LOT_SOL = -2;  // in Solid::prop
+  // The panes of the shops. They are not solids of their own, but whoever shoots at a window wants to see glass.
+  struct Pane {
+    vec3 c, n;
+    float hw, hh;
+  };
+  std::vector<Pane> glazed;
+  void paneOf(MB &m, float x0, float x1, float y0, float y1) {
+    if (x1 - x0 > .3f) glazed.push_back({xform(m.X, {(x0 + x1) * .5f, (y0 + y1) * .5f, -.08f}), xdir(m.X, {0, 0, 1}), (x1 - x0) * .5f, (y1 - y0) * .5f});
+  }
   // A car (1) or a van (3) in a car park, from far away two boxes. p is the ground, nose +x.
   void tinCar(vec3 p, float yaw, int kind, unsigned tint, bool fine) {
     static const uint8_t mix[] = {VK_SEDAN, VK_COMPACT, VK_SEDAN, VK_SUV, VK_SEDAN, VK_COMPACT, VK_MUSCLE, VK_SEDAN};
@@ -28309,6 +28344,7 @@ struct Tile {
   size_t sent[2] = {};  // bytes of them that are with the graphics card already
   int sol0 = 0, nsol = 0, rail0 = 0, nrail = 0, prop0 = 0, nprop = 0, lot0 = 0, nlot = 0;
   std::vector<Emitter> emit;
+  std::vector<Kit::Pane> panes;
   std::vector<Light> lights;
   vec4 fountain{0, 0, 0, 0};
   float d = 0, swap = -9;
@@ -28499,9 +28535,17 @@ struct World {
   float sight(vec3 o, vec3 d, float maxT, bool all = false) const {
     float t = ray(o, d, maxT, all);
     if (d.y > -.02f && terrainFlat(o.x, o.z) && terrainFlat(o.x + d.x * t, o.z + d.z * t)) return t;
-    for (float s = 0; s < t; s += std::max(.5f, t / 40)) {
-      vec3 p = o + d * s;
-      if (p.y < terrainY(p.x, p.z)) return s;
+    auto under = [&](float s) {
+      const vec3 p = o + d * s;
+      return p.y < terrainY(p.x, p.z);
+    };
+    for (float a = 0, s = 0; s < t; a = s, s += std::max(.5f, t / 40)) {
+      if (!under(s)) continue;
+      for (int k = 0; k < 12; k++) {  // it went in somewhere on this step: what hits the ground there shall do so at the surface
+        const float m = (a + s) * .5f;
+        (under(m) ? s : a) = m;
+      }
+      return s;
     }
     return t;
   }
@@ -28512,6 +28556,16 @@ struct World {
   }
 
   // ---- props ----
+  const Kit::Pane *paneAt(vec3 p) const {
+    for (auto &t : tile)
+      if (t->state == Tile::LIVE && t->dist(p) < 1)
+        for (const Kit::Pane &q : t->panes) {
+          const vec3 d = p - q.c;
+          const float out = dot(d, q.n);
+          if (fabsf(out) < .45f && fabsf(d.y) < q.hh && len(flat(d - q.n * out)) < q.hw) return &q;
+        }
+    return nullptr;
+  }
   // What a parked car off the streets is bumped into goes away while it is a real vehicle, and comes back.
   void firm(ParkSpot &q, bool on) {
     if (q.firm == on || !q.nsol) return;
@@ -28726,6 +28780,7 @@ struct World {
       q.locked = ((int)floorf(c.p.x * 3 + c.p.z * 5) & 7) < 3;
     }
     t.emit = k.emit;
+    t.panes = k.glazed;
     t.lights = k.lights;
     if (len(vec3{k.fountain.x, 0, k.fountain.z}) > 0) {
     }
@@ -28782,6 +28837,7 @@ struct World {
     t.mesh.free();
     t.glass.free();
     t.emit.clear();
+    t.panes.clear();
     t.lights.clear();
     t.state = Tile::EMPTY;
     live--;
@@ -36780,7 +36836,7 @@ struct Particle {
   float grav, drag, rot;
 };
 struct Fx {
-  enum { DROP, VAPOUR, SPARK, LEAF, JET, SHEET, FLAME, MARK, SHADE, CRUMBS, STAR, BILLOW, BLAZE, CHAR };  // matches the particle shader
+  enum { DROP, VAPOUR, SPARK, LEAF, JET, SHEET, FLAME, MARK, SHADE, CRUMBS, STAR, BILLOW, BLAZE, CHAR, HOLE };  // matches the particle shader
   std::vector<Particle> ps;
   Rng r{321};
   float acc[16] = {};
@@ -37073,6 +37129,52 @@ struct Fx {
         return;
       }
     if (glow.size() < 24) glow.push_back({p, c, rad, 0, life});
+  }
+
+  // ---- bullet holes: the newest ones, on walls, on the ground and on cars, which take them along ----
+  enum { IN_STONE, IN_METAL, IN_WOOD, IN_GLASS, IN_BRICK, IN_ROAD };
+  struct Hole {
+    vec3 p, n;  // on a car: in its own axes
+    float r = 0, t = -1e9f;
+    int kind = 0, veh = -1;
+    uint32_t gen = 0;
+  };
+  static const int HOLES = 48;
+  static constexpr float FRESH = 150;  // seconds until somebody has filled it in
+  Hole hole[HOLES];
+  long holed = 0;
+  void pit(vec3 p, vec3 n, int kind, float r, int veh = -1, uint32_t gen = 0) {
+    if (past) return;
+    for (Hole &q : hole)
+      if (q.veh == veh && q.gen == gen && gTime - q.t < FRESH && len(q.p - p) < .5f * q.r) return;  // into the same one
+    hole[holed++ % HOLES] = {p, n, r, gTime, kind, veh, gen};
+  }
+  void holesIn(const View &v, vec3 f, vec3 rt, vec3 up, const Snap &s) {
+    R.holes.clear();
+    for (int i = 0; i < HOLES; i++) {
+      const Hole &q = hole[i];
+      const float age = s.t - q.t;
+      if (age < 0 || age > FRESH) continue;
+      vec3 c = q.p, n = q.n;
+      if (q.veh >= 0) {
+        const VehS &o = s.veh_[q.veh];
+        if (o.kind < 0 || o.gen != q.gen) continue;
+        c = o.p + qrot(o.q, c), n = qrot(o.q, n);
+      }
+      const vec3 e = v.eye - c;
+      const float d = len(e), look = dot(n, e) / std::max(d, .01f);
+      if (d > 55 || look < (q.veh < 0 ? .02f : -.2f) || dot(e, f) > q.r) continue;
+      const float px = q.r / d * R.H / (2 * tanf(v.fov * .5f)), a = sat((px - .7f) / 1.3f) * smooth(FRESH, FRESH - 25, age);
+      if (a < .01f) continue;
+      const vec3 m = c + e * (std::min(.30f, d * .5f) / std::max(d, .01f));  // in front of any relief of the wall; the shader finds the wall itself
+      const float w = q.r * 1.15f + .26f * sqrtf(std::max(0.f, 1 - look * look));
+      const vec3 k[4] = {m - rt * w - up * w, m + rt * w - up * w, m + rt * w + up * w, m - rt * w + up * w};
+      static const float u[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+      quad(0, k, u, {0, 0, 0}, a, HOLE, (float)(R.holes.size() / 2), 0);
+      for (int j : {0, 1, 2, 0, 2, 3}) R.parts.push_back(qs.back().v[j]);
+      R.holes.push_back({c.x, c.y, c.z, q.r});
+      R.holes.push_back({n.x, n.y, n.z, q.kind + .05f + .9f * (i * 7 % HOLES) / HOLES});
+    }
   }
 
   // ---- marks on the ground: tyre rubber, ruts, scorched road and foam. They carry their time, so a replay of the past does not show marks made later ----
@@ -37581,7 +37683,7 @@ struct Fx {
     for (const Torch &t : torches) sheet(t.p, t.tall, 1, t.k, t.seed, false, .7f);
     torches.clear();
   }
-  void emitQuads(const View &v) {  // everything translucent, sorted back to front
+  void emitQuads(const View &v, const Snap &s) {  // everything translucent, sorted back to front
     R.parts.clear();
     qs.clear();
     vec3 f = norm(v.at - v.eye), rt = norm(cross(f, {0, 1, 0})), up = cross(rt, f);
@@ -37635,6 +37737,7 @@ struct Fx {
         quad(0, q, u, {hot, (float)in, 0}, k, CHAR, 0, 0);
         for (int n : {0, 1, 2, 0, 2, 3}) R.parts.push_back(qs.back().v[n]);
       }
+    holesIn(v, f, rt, up, s);
     qs.clear();
     streams(v, f);
     blaze(v, f);
@@ -60486,10 +60589,10 @@ struct Arsenal {
     const vec3 z = norm(projPlane({0, 1, 0}, d));
     return qbasis(d, cross(z, d));
   }
-  static vec3 facing(const Solid &s, vec3 p) {  // which way the side of a solid looks that is nearest to p
+  static vec3 facing(const Solid &s, vec3 p, float rim = .05f) {  // which way the side of a solid looks that is nearest to p. rim: how far below its edge the top still counts
     float u, v;
     s.local(p.x, p.z, u, v, 1);
-    if (p.y > s.top(clampf(u, -s.hx, s.hx)) - .05f) return {0, 1, 0};
+    if (p.y > s.top(clampf(u, -s.hx, s.hx)) - rim) return {0, 1, 0};
     if (s.t == SOL_CYL) return norm(vec3{p.x - s.cx, 0, p.z - s.cz});
     if (s.t == SOL_POLY) {
       vec2 n{1, 0};
@@ -62250,6 +62353,11 @@ struct Player {
       }
       if (by == 0) softSpot(h.car, at, d, dmg), cabin(h.car, at, d, dmg);
       fx.sparks(at, d * -3, 7);
+      const Vehicle &c = cars.v[h.car];
+      const VehSpec &q = c.s();
+      const vec3 l = c.local(at);
+      const bool roof = l.y > q.cy + q.half.y * .55f, side = fabsf(l.z) / q.half.z > fabsf(l.x) / q.half.x;
+      if (q.cls == VC_CAR && (roof || l.y < q.cy + .05f)) fx.pit(l, roof ? vec3{0, 1, 0} : side ? vec3{0, 0, sgn(l.z)} : vec3{sgn(l.x), 0, 0}, Fx::IN_METAL, clampf(.034f + dmg * .0009f, .036f, .075f), h.car, c.gen);
       if (loud) noiseAt(SX_TUNK, at, .55f, r.r(.9f, 1.15f));
     } else if (h.sol >= 0 && W.sol[h.sol].prop == Kit::LOT_SOL) {  // a parked car that was only drawn so far
       stirParked(at, .5f);
@@ -62264,8 +62372,18 @@ struct Player {
         if (loud) noiseAt(SX_SPLASH, q, .22f, r.r(1.7f, 2.2f));
         return;
       }
-      const int s = h.sol >= 0 ? W.sol[h.sol].surf : W.ground(at.x, at.z, at.y + .3f).surf;
+      const Ground g = W.ground(at.x, at.z, at.y + .3f);
+      const vec3 n = h.sol >= 0 ? Arsenal::facing(W.sol[h.sol], at, .004f) : g.n;
+      if (const Kit::Pane *q = fabsf(n.y) < .5f ? W.paneAt(at) : nullptr) {
+        fx.pit(at - q->n * dot(at - q->c, q->n), q->n, Fx::IN_GLASS, r.r(.26f, .40f));
+        fx.shards(at, d * -1.2f + vec3{0, .6f, 0}, 7);
+        if (loud) noiseAt(SX_GLASS, at, .42f, r.r(1.15f, 1.45f));
+        return;
+      }
+      const int s = h.sol >= 0 ? W.sol[h.sol].surf : g.surf;
       const bool soil = s == SF_GRASS || s == SF_DIRT;
+      static const int IN[] = {Fx::IN_ROAD, Fx::IN_STONE, Fx::IN_WOOD, Fx::IN_METAL, Fx::IN_BRICK};
+      if (!soil && s <= SF_BRICK) fx.pit(at, n, IN[s], clampf(.036f + dmg * .0011f, .04f, .095f) * (s == SF_METAL ? .8f : 1));
       if (s == SF_METAL)
         fx.sparks(at, d * -4, 9);
       else
@@ -82327,7 +82445,7 @@ struct Game {
     traffic.drawSignals(b, v.eye);
     harbor.draw(b, v);
     missions.draw(b, s, v);
-    fx.emitQuads(v);
+    fx.emitQuads(v, s);
     R.render(v, s.pos + vec3{0, .8f, 0}, fb, pw, ph);
     if (!plain) front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);
   }
