@@ -346,6 +346,70 @@ static std::string commas(long v) {
   return v < 0 ? "-" + s : s;
 }
 
+// Hands for what one picture needs at once: share(n, f) does f(0) .. f(n - 1) side by side, the caller helping, and comes back when all of it is done.
+struct Crew {
+  std::vector<std::thread> t;
+  std::mutex m;
+  std::condition_variable go, done;
+  const std::function<void(int)> *f = nullptr;
+  std::atomic<int> at{0};
+  int n = 0, inside = 0;
+  unsigned round = 0;
+  bool stop = false;
+  void take(const std::function<void(int)> &g, int count) {
+    for (int i; (i = at.fetch_add(1)) < count;) g(i);
+  }
+  void wait() {
+    std::unique_lock<std::mutex> l(m);
+    for (unsigned seen = 0;;) {
+      go.wait(l, [&] { return stop || round != seen; });
+      if (stop) return;
+      seen = round;
+      if (!f) continue;  // the others have been quicker
+      const auto *g = f;
+      const int count = n;
+      inside++;
+      l.unlock();
+      take(*g, count);
+      l.lock();
+      if (!--inside) done.notify_one();
+    }
+  }
+  void share(int count, const std::function<void(int)> &g) {
+    if (t.empty() || count < 2) {
+      for (int i = 0; i < count; i++) g(i);
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> l(m);
+      f = &g;
+      n = count;
+      at = 0;
+      round++;
+    }
+    go.notify_all();
+    take(g, count);
+    std::unique_lock<std::mutex> l(m);
+    f = nullptr;
+    done.wait(l, [&] { return !inside; });
+  }
+  void begin() {  // two or three helpers: the sound, the tiles and the driver want a core as well
+    const int k = std::min(3, (int)std::thread::hardware_concurrency() - 1);
+    for (int i = (int)t.size(); i < k; i++) t.emplace_back([this] { wait(); });
+  }
+  void end() {
+    {
+      std::lock_guard<std::mutex> l(m);
+      stop = true;
+    }
+    go.notify_all();
+    for (auto &q : t) q.join();
+    t.clear();
+  }
+  ~Crew() { end(); }
+};
+static Crew crew;
+
 // Controls, indexed by game key. `hit` is true for exactly one simulation tick. A key means different things on foot, on a board and at the wheel.
 enum Key {
   K_UP,
@@ -1857,7 +1921,8 @@ struct Chunk {
   vec3 c, h;
   uint32_t first[LODS], n[LODS];
   Fam fam;
-};  // centre, half size, index range of each level
+  uint8_t ring = 0;
+};  // centre, half size, index range of each level. ring: of what moves, see brew
 struct Cooked {
   std::vector<GVtx> v;
   std::vector<uint32_t> i;
@@ -2051,57 +2116,98 @@ static Cooked cook(const Mesh &m, float grain, bool lod = true) {
   }
   return o;
 }
-// The short form of cook() for the mesh of all that moves, which is made anew for every picture: one part per family, a single level, one box around
-// everything, and the memory is kept.
-static void brew(const Mesh &m, Cooked &o) {
+// The short form of cook() for the mesh of all that moves, which is made anew for every picture out of parts that were built side by side: sorted by family and
+// by the smallest of the two near shadow maps it falls into, a single level, and the memory is kept.
+static void brew(const std::vector<const Mesh *> &src, const mat4 *map, Cooked &o) {
   static const std::array<uint8_t, 256> FAM = [] {
     std::array<uint8_t, 256> t;
     for (int i = 0; i < 256; i++) t[i] = famOf((uint8_t)i);
     return t;
   }();
-  const size_t nv = m.v.size(), nt = m.i.size() / 3;
+  const int RINGS = 3, KEYS = RINGS * FM_N;  // in the map around the player, in the next one, outside of both
+  auto ringOf = [&](vec3 p) {
+    for (int c = 0; c < 2; c++) {
+      const float *m = map[c].m;
+      if (std::max(fabsf(m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]), fabsf(m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13])) < (c ? 1.02f : 1.05f)) return c;
+    }
+    return 2;
+  };
+  struct Part {
+    uint32_t v0 = 0, n[KEYS] = {}, at[KEYS] = {};
+    vec3 lo[KEYS], hi[KEYS];
+    std::vector<uint8_t> key;
+  };
+  static std::vector<Part> part;
+  if (part.size() < src.size()) part.resize(src.size());
+  size_t nv = 0, ni = 0;
+  for (size_t p = 0; p < src.size(); p++) part[p].v0 = (uint32_t)nv, nv += src[p]->v.size(), ni += src[p]->i.size();
   o.v.resize(nv);
-  o.i.resize(nt * 3);
+  o.i.resize(ni);
   o.ch.clear();
-  float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
-  for (size_t k = 0; k < nv; k++) {
-    const Vtx &a = m.v[k];
-    GVtx &g = o.v[k];
+  crew.share((int)src.size(), [&](int p) {
+    const Mesh &m = *src[p];
+    Part &w = part[p];
+    GVtx *g = o.v.data() + w.v0;
     auto q = [](float f) { return (uint32_t)((int)(clampf(f, -1, 1) * 511 + 512.5f) - 512) & 1023; };
-    g.p = a.p;
-    g.n = q(a.n.x) | q(a.n.y) << 10 | q(a.n.z) << 20;
-    g.uv = a.uv;
-    memcpy(g.c, a.c, 4);
-    memcpy(g.m, a.m, 4);
-    const float p[3] = {a.p.x, a.p.y, a.p.z};
-    for (int j = 0; j < 3; j++) {
-      lo[j] = std::min(lo[j], p[j]);
-      hi[j] = std::max(hi[j], p[j]);
+    for (const Vtx &a : m.v) {
+      g->p = a.p;
+      g->n = q(a.n.x) | q(a.n.y) << 10 | q(a.n.z) << 20;
+      g->uv = a.uv;
+      memcpy(g->c, a.c, 4);
+      memcpy(g->m, a.m, 4);
+      g++;
     }
-  }
-  uint32_t n[FM_N] = {}, at[FM_N] = {};
-  for (size_t t = 0; t < nt; t++) n[FAM[m.v[m.i[t * 3]].m[0]]] += 3;
-  for (int f = 1; f < FM_N; f++) at[f] = at[f - 1] + n[f - 1];
-  o.lo = {lo[0], lo[1], lo[2]};
-  o.hi = {hi[0], hi[1], hi[2]};
-  for (int f = 0; f < FM_N; f++)
-    if (n[f]) {
-      Chunk c{};
-      c.c = (o.lo + o.hi) * .5f;
-      c.h = (o.hi - o.lo) * .5f;
-      c.fam = (Fam)f;
-      for (int l = 0; l < LODS; l++) {
-        c.first[l] = at[f];
-        c.n[l] = n[f];
+    for (int k = 0; k < KEYS; k++) w.n[k] = 0, w.lo[k] = {1e9f, 1e9f, 1e9f}, w.hi[k] = {-1e9f, -1e9f, -1e9f};
+    const size_t nt = m.i.size() / 3;
+    w.key.resize(nt);
+    for (size_t t = 0; t < nt; t++) {
+      const Vtx *a[3] = {&m.v[m.i[t * 3]], &m.v[m.i[t * 3 + 1]], &m.v[m.i[t * 3 + 2]]};
+      const int k = ringOf(a[0]->p) * FM_N + FAM[a[0]->m[0]];
+      w.key[t] = (uint8_t)k;
+      w.n[k] += 3;
+      vec3 &lo = w.lo[k], &hi = w.hi[k];
+      for (const Vtx *e : a) {
+        lo = {std::min(lo.x, e->p.x), std::min(lo.y, e->p.y), std::min(lo.z, e->p.z)};
+        hi = {std::max(hi.x, e->p.x), std::max(hi.y, e->p.y), std::max(hi.z, e->p.z)};
       }
-      o.ch.push_back(c);
     }
-  for (size_t t = 0; t < nt; t++) {
-    const uint32_t *w = &m.i[t * 3];
-    uint32_t &k = at[FAM[m.v[w[0]].m[0]]];
-    memcpy(&o.i[k], w, 12);
-    k += 3;
-  }
+  });
+  o.lo = {1e9f, 1e9f, 1e9f};
+  o.hi = {-1e9f, -1e9f, -1e9f};
+  uint32_t all = 0;
+  for (int f = 0; f < FM_N; f++)
+    for (int r = 0; r < RINGS; r++) {
+      const int k = r * FM_N + f;
+      Chunk c{};
+      const uint32_t first = all;
+      vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+      for (size_t p = 0; p < src.size(); p++) {
+        Part &w = part[p];
+        w.at[k] = all;
+        all += w.n[k];
+        if (!w.n[k]) continue;
+        lo = {std::min(lo.x, w.lo[k].x), std::min(lo.y, w.lo[k].y), std::min(lo.z, w.lo[k].z)};
+        hi = {std::max(hi.x, w.hi[k].x), std::max(hi.y, w.hi[k].y), std::max(hi.z, w.hi[k].z)};
+      }
+      if (all == first) continue;
+      c.c = (lo + hi) * .5f;
+      c.h = (hi - lo) * .5f;
+      c.fam = (Fam)f;
+      c.ring = (uint8_t)r;
+      for (int l = 0; l < LODS; l++) c.first[l] = first, c.n[l] = all - first;
+      o.ch.push_back(c);
+      o.lo = {std::min(lo.x, o.lo.x), std::min(lo.y, o.lo.y), std::min(lo.z, o.lo.z)};
+      o.hi = {std::max(hi.x, o.hi.x), std::max(hi.y, o.hi.y), std::max(hi.z, o.hi.z)};
+    }
+  crew.share((int)src.size(), [&](int p) {
+    const Mesh &m = *src[p];
+    Part &w = part[p];
+    for (size_t t = 0; t < w.key.size(); t++) {
+      uint32_t &k = w.at[w.key[t]];
+      for (int j = 0; j < 3; j++) o.i[k + j] = m.i[t * 3 + j] + w.v0;
+      k += 3;
+    }
+  });
 }
 struct InstV {
   float m[12];
@@ -2145,12 +2251,12 @@ struct GpuMesh {
     n = 0;
     for (auto &q : ch) n += (GLsizei)q.n[0];
   }
-  void upload(const Mesh &m, bool dyn = false) {
-    if (!dyn) return commit(cook(m, 0));
+  void upload(const Mesh &m) { commit(cook(m, 0)); }  // small things that repeat; tiles are cooked with a grain
+  void flow(const std::vector<const Mesh *> &parts, const mat4 *map) {  // all that moves
     static Cooked o;
-    brew(m, o);
+    brew(parts, map, o);
     commit(o, true);
-  }  // small things that move or repeat; tiles are cooked with a grain
+  }
   void free() {
     if (vb) {
       glDeleteVertexArrays(1, &vao);
@@ -2433,6 +2539,7 @@ struct Renderer {
   int tier = 1;                     // quality: 0 low, 1 medium, 2 high
   Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, linz, half, ssr, ssrAvg, ssrMix, air, haloP, resolve, meter, ao, blur, down, up, post, ui;
   GpuMesh dyn;
+  std::vector<const Mesh *> moving;  // what dyn is made of in this picture
   std::vector<const GpuMesh *> statics, glassy;
   struct Fade {
     const GpuMesh *m;
@@ -3384,7 +3491,7 @@ struct Renderer {
   std::vector<Run> runs[FM_N];
   // Collects the index ranges of whatever a view can see, one list per family, neighbours joined. Detail finer than fine metres, or than small times its
   // distance from eye, is left out.
-  void see(const Cull &cu, const std::vector<const GpuMesh *> &src, vec3 eye, float small, float fine = 0, float maxD = 1e9f, const Veil *veil = nullptr) {
+  void see(const Cull &cu, const std::vector<const GpuMesh *> &src, vec3 eye, float small, float fine = 0, float maxD = 1e9f, const Veil *veil = nullptr, int ring = 9) {
     for (auto &r : runs) r.clear();
     auto gap = [&](vec3 c, vec3 h) {
       vec3 d{std::max(0.f, fabsf(c.x - eye.x) - h.x), std::max(0.f, fabsf(c.y - eye.y) - h.y), std::max(0.f, fabsf(c.z - eye.z) - h.z)};
@@ -3393,7 +3500,7 @@ struct Renderer {
     for (const GpuMesh *m : src) {
       if (!m->n || cu.out(m->c, m->h) || (maxD < 1e8f && gap(m->c, m->h) > maxD) || (veil && veil->hides(m->c, m->h))) continue;
       for (auto &q : m->ch) {
-        if (m->ch.size() > 1 && (cu.out(q.c, q.h) || (veil && veil->hides(q.c, q.h)))) continue;
+        if (q.ring > ring || (m->ch.size() > 1 && (cu.out(q.c, q.h) || (veil && veil->hides(q.c, q.h))))) continue;
         int l = level(std::max(fine, small * gap(q.c, q.h)));
         uint32_t n = q.n[l], at = q.first[l];
         if (!n) continue;
@@ -3537,13 +3644,13 @@ struct Renderer {
     L.m[13] -= fmodf(o.y, tx);
     return mOrtho(-r, r, -r, r, 1, D * 2 + 60) * L;
   }
-  void cast(const mat4 &vp, bool still_, const std::vector<Batch> *moving, float fine) {
+  void cast(const mat4 &vp, bool still_, const std::vector<Batch> *moving, float fine, int ring = 9) {  // ring: what moves farther out than this map reaches stays away
     Cull cu(vp, false);
     static std::vector<const GpuMesh *> dy;
     dy = {&dyn};
     for (int k = 0; k < 2; k++) {
       if (k ? !moving : !still_) continue;
-      see(cu, k ? dy : statics, {0, 0, 0}, 0, k ? 0 : fine);
+      see(cu, k ? dy : statics, {0, 0, 0}, 0, k ? 0 : fine, 1e9f, nullptr, ring);
       for (int cut = 0; cut < 2; cut++) {
         Prog &p = cut ? depthCut : depth;
         p.use();
@@ -3662,6 +3769,7 @@ struct Renderer {
       }
       fr.sh[c] = k.M;
     }
+    dyn.flow(moving, fr.sh);
     const bool raining = gEnv.rain > .02f || gEnv.wet > .02f;
     vec3 ra{floorf(v.eye.x / 10) * 10, 0, floorf(v.eye.z / 10) * 10};
     fr.rainM = mOrtho(-45, 45, -45, 45, 1, 460) * mLook(ra + vec3{0, 420, 0}, ra, {0, 0, -1});
@@ -3722,7 +3830,7 @@ struct Renderer {
           if (!redo[c]) continue;
           glBindFramebuffer(GL_FRAMEBUFFER, smFb[c]);
           glClear(GL_DEPTH_BUFFER_BIT);
-          cast(M_, true, c ? nullptr : &inSh[0], TX(c));
+          cast(M_, true, c ? nullptr : &inSh[0], TX(c), c ? 9 : 0);
           continue;
         }
         if (redo[c]) {
@@ -3735,7 +3843,7 @@ struct Renderer {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, smFb[c]);
         glBlitFramebuffer(0, 0, SM, SM, 0, 0, SM, SM, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, smFb[c]);
-        cast(M_, false, &inSh[c], 0);
+        cast(M_, false, &inSh[c], 0, c);
       }
     if (raining && (len(ra - roofAt) > .1f || roofVer != statVer)) {
       roofAt = ra;
@@ -49684,9 +49792,9 @@ inline void Garage::draw(const Snap &s, const View &vw) {
   for (size_t i = 0; i < more.size(); i++) near[n++] = {len(more[i].p - vw.eye), VEH_MAX + (int)i};
   std::sort(near.begin(), near.begin() + n);
   int beams = 0, crews = 0, flashes = 0;
-  static Mesh crew;
-  crew.clear();
-  MB cm(&crew);
+  static Mesh sitting;  // who sits at the wheel close by
+  sitting.clear();
+  MB cm(&sitting);
   for (int e = 0; e < n; e++) {
     const int at = near[e].second;
     const VehS &o = at < VEH_MAX ? s.veh_[at] : more[at - VEH_MAX];
@@ -49897,10 +50005,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     }
   }
   R.thin = 0;
-  if (!crew.i.empty()) {
-    carArt.crew.upload(crew, true);
-    R.inst(&carArt.crew, I);
-  }
+  if (!sitting.i.empty()) R.moving.push_back(&sitting);
   for (auto &d : s.deb) {  // pieces that have come off
     if (d.mesh < 0 || len(d.p - vw.eye) > 130) continue;
     mat4 X = mTrans(d.p) * mQuat(d.q);
@@ -54981,14 +55086,20 @@ struct Life {
       q[n++] = {L * zoom, i};
     }
     std::sort(q, q + n, [](const D &a, const D &c) { return a.d < c.d; });
+    struct Who {
+      NpcS n;
+      const Look *l;
+      int lod;  // 3: a long way off
+      float feet;
+      bool carries;
+      Skel sk;
+    };
+    static std::vector<Who> who;
+    who.clear();
     for (int k = 0; k < n; k++) {
       const NpcS &o = s.npc[q[k].i];
-      const Look &l = gWardrobe[o.look];
       int lod = q[k].d < 8.5f && k < 7 ? 0 : q[k].d < 25 && k < 30 ? 1 : 2;
-      Skel sk = personSkel(o, l, s);
-      drawPerson(b, sk, l, lod);
-      fx.feet(sk, len(o.p - v.eye));
-      if (q[k].d < 60 && (o.hold || o.kit)) carry(b, o, l, sk, s, lod == 0);
+      who.push_back({o, &gWardrobe[o.look], lod, len(o.p - v.eye), q[k].d < 60 && (o.hold || o.kit), Skel()});
     }
     for (const FarS &o : s.far) {
       if (o.link < 0) continue;
@@ -55007,13 +55118,33 @@ struct Life {
       k.pet = k.p + l.d * .9f - side(l.d) * .5f;
       k.petYaw = k.yaw;
       k.petPh = o.s * 7.6f;
-      Skel sk = personSkel(k, w, s);
-      if (L * zoom < 58)
-        drawPerson(b, sk, w, 2), fx.feet(sk, L);
-      else
-        drawFar(b, sk, w);
-      if (k.kit && L * zoom < 80) carry(b, k, w, sk, s, false);
+      const bool far = L * zoom >= 58;
+      who.push_back({k, &w, far ? 3 : 2, far ? 1e9f : L, k.kit && L * zoom < 80, Skel()});
     }
+    // They do not know of each other, so several are drawn at a time, each lot into a mesh of its own. The nearest are the most work.
+    static std::vector<Mesh> lot;
+    static std::vector<int> from;
+    from.clear();
+    for (int k = 0; k < (int)who.size(); k += who[k].lod == 0 ? 1 : who[k].lod == 1 ? 3 : who[k].lod == 2 ? 6 : 16) from.push_back(k);
+    const int lots = (int)from.size();
+    from.push_back((int)who.size());
+    if ((int)lot.size() < lots) lot.resize(lots);
+    crew.share(lots, [&](int t) {
+      lot[t].clear();
+      MB m(&lot[t]);
+      for (int k = from[t]; k < from[t + 1]; k++) {
+        Who &o = who[k];
+        o.sk = personSkel(o.n, *o.l, s);
+        if (o.lod > 2)
+          drawFar(m, o.sk, *o.l);
+        else
+          drawPerson(m, o.sk, *o.l, o.lod);
+        if (o.carries) carry(m, o.n, *o.l, o.sk, s, o.lod == 0);
+      }
+    });
+    for (int t = 0; t < lots; t++)
+      if (!lot[t].i.empty()) R.moving.push_back(&lot[t]);
+    for (const Who &o : who) fx.feet(o.sk, o.feet);
     for (int i = 0; i < BIRD_N; i++) {
       const BirdS &o = s.bird[i];
       vec3 d = o.p - v.eye;
@@ -76929,6 +77060,7 @@ struct Game {
   void init(const std::function<void(float)> &show = [](float) {}) {
     voices.open();
     effects.open();
+    crew.begin();
     ink.init();
     R.makeNoise();
     show(.1f);
@@ -76997,7 +77129,7 @@ struct Game {
       R.light(v.at, {1, 1, 1}, 30);
       R.halo(v.at, {1, 1, 1}, 1);
       R.parts.assign(3, PartV());
-      R.dyn.upload(m, true);
+      R.moving.assign(1, &m);
       R.render(v, v.at, fb, pw, ph);
     }
     ui.begin(pw, ph);
@@ -77329,6 +77461,7 @@ struct Game {
     static Mesh m;
     m.clear();
     MB b(&m);
+    R.moving.assign(1, &m);
     const Snap &s = shown;
     Kit::westLive(b, v.eye);
     player.draw(b, s, v);
@@ -77341,7 +77474,6 @@ struct Game {
     traffic.drawSignals(b, v.eye);
     harbor.draw(b, v);
     missions.draw(b, s, v);
-    R.dyn.upload(m, true);
     fx.emitQuads(v);
     R.render(v, s.pos + vec3{0, .8f, 0}, fb, pw, ph);
     front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);
