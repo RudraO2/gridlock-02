@@ -762,19 +762,38 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
     st = keep;
   }
   // A branch of leaves: a card with the picture of a twig, folded along its stem and bent down by its weight, so that it has a body from every side. at: foot,
-  // d: the way it grows, out: the way the crown faces here, L: length and width in metres, fold: how far its sides hang down, of that.
-  void bough(vec3 at, vec3 d, vec3 out_, float L, float sag, int pick, float fold = .15f) {
+  // d: the way it grows, out: the way the crown faces here, L: length and width in metres, fold: how far its sides hang down, of that, foot: how light it is where it leaves the wood.
+  void bough(vec3 at, vec3 d, vec3 out_, float L, float sag, int pick, float fold = .15f, float foot = 1) {
     const vec3 s = norm(cross(d, fabsf(d.y) > .75f ? vec3{cosf(pick * 2.4f), 0, sinf(pick * 2.4f)} : vec3{0, 1, 0} + out_ * .35f)), n = cross(s, d);
     const float o = (float)(pick % 13), W = L * .5f, F = L * fold;
-    const vec3 nn = norm(out_ + n * (n.y > 0 ? .35f : -.35f));
+    const vec3 nn = norm(out_ + n * (n.y > 0 ? .35f : -.35f)), col = st.col;
     const uint32_t v = (uint32_t)out->v.size();
     for (int j = 0; j < 2; j++)
       for (int i = 0; i < 3; i++)
-        vert(at + d * (L * j) + s * (W * (i - 1)) - n * (i == 1 ? 0.f : F) - vec3{0, j ? sag * L : 0.f, 0}, norm(nn + s * ((i - 1) * .35f)), {o + i * .5f, (float)j});
+        st.col = j ? col : col * foot, vert(at + d * (L * j) + s * (W * (i - 1)) - n * (i == 1 ? 0.f : F) - vec3{0, j ? sag * L : 0.f, 0}, norm(nn + s * ((i - 1) * .35f)), {o + i * .5f, (float)j});
+    st.col = col;
     for (uint32_t i = 0; i < 2; i++) {
       tri(v + i, v + i + 1, v + i + 4);
       tri(v + i, v + i + 4, v + i + 3);
     }
+  }
+  // A frond that rises and bends over: foot, the way it leans, how steeply it begins and how far it has bent at its tip, radians, length and width; n pieces.
+  void frond(vec3 at, vec3 o, float rise, float curl, float L, float W, int pick, int n) {
+    const vec3 s{-o.z, 0, o.x}, col = st.col;
+    const uint32_t v = (uint32_t)out->v.size();
+    for (int j = 0; j <= n; j++) {
+      const float t = (float)j / n, a = rise - curl * t;
+      const vec3 up = vec3{0, cosf(a), 0} - o * sinf(a);
+      st.col = col * lerp(.45f, 1.f, sat(t * 1.6f));
+      for (int i = 0; i < 3; i++) vert(at + s * (W * .5f * (i - 1)) - up * (i == 1 ? 0.f : W * .16f), norm(up + o * .3f + vec3{0, .4f, 0}), {pick % 13 + i * .4995f, std::min(t, .999f)});
+      at += (o * cosf(a - curl * .5f / n) + vec3{0, sinf(a - curl * .5f / n), 0}) * (L / n);
+    }
+    st.col = col;
+    for (int j = 0; j < n; j++)
+      for (uint32_t i = 0; i < 2; i++) {
+        const uint32_t q = v + j * 3 + i;
+        tri(q, q + 1, q + 4), tri(q, q + 4, q + 3);
+      }
   }
   // The leaves of a tree with a round crown (half sizes e): branches grow out of it on all sides in clumps, at the ends of its limbs if they are given, darker
   // inside and below, and turn at their own time.
@@ -959,6 +978,9 @@ out vec4 vN; out vec4 vC;
 #if defined(COLOUR)||defined(CUTDEPTH)
 out vec3 vP; out vec2 vUV; flat out int vId;
 #endif
+#if defined(P_CUT)||defined(CUTDEPTH)
+out vec2 vTop;
+#endif
 // Soft body: trilinear displacement by the vehicle's lattice (same as latticeAt), and the normal carried through its gradient so that creases catch the light.
 float fold(float x){ x=abs(fract(x)-.5)*2.; return x*x*1.7+x*.3-1.; }
 // Sheet metal does not shrink, it folds: sharp crests over round valleys that cross each other at a slant. p: undeformed point, k: how much the skin is squeezed along the car, across it, and sheared. Height in metres.
@@ -984,12 +1006,16 @@ void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.
   vP=w.xyz; vUV=aUV; vId=m|int(aM.w*255.+.5)<<8|int(aM.z*255.+.5)<<16; if(m==29) vId|=int(aC.w*255.+.5)<<24; if(m==17&&aTint.w>0.&&fract(sin(dot(floor(aTint.rgb*63.),vec3(1.,7.,31.)))*43.7)>.42) vId|=1<<24; if(aDef>.5) vId|=1<<25;      // bit 24: this colour of car paint carries flakes; 25: the body is bent
 #endif
 #if defined(P_CUT)||defined(CUTDEPTH)
-  // A tree from afar. aP: a corner as if one looked along -z, aUV: how large the tree is, with the signs of the corner; aM.y: who is left out first, aN.x: mirrored. It leans back as far as one looks down on it, and then shows the picture taken from above
+  // A tree from afar. aP: a corner as if one looked along -z, aUV: how large the tree is, with the signs of the corner; aM.y: who is left out first, aN.x: mirrored. It leans back as far as one looks down on it, is as high as the tree looks from there, and comes
+  // towards the eye, for what lies before the middle of a tree is its crown, and the roof of the wood must not hide that
+  vTop=vec2(0.);
   if(m==34){
     int code=int(aM.w*255.+.5); vec4 D=uWood[code>>2]; float s=abs(aUV.x),hi_=aUV.y>0.?1.:-1.; vec3 foot=aP-vec3(aUV.x*5.,aUV.y*10.,0.),e=uEye-foot; float d=length(e); vec3 to=dot(uTo,uTo)>.5?uTo:normalize(e-vec3(0.,5.*s,0.));
-    float k=smoothstep(.17,.56,to.y),t=clamp(to.y,0.,.87),in_=smoothstep(uReach-14.,uReach-3.,d),gone=smoothstep(700.,1900.,d); s*=mix(1.,1.34,gone)*(1.-smoothstep(-.10,.0,aM.y-1.12+.74*gone))*step(.001,in_);
-    vec3 hz=vec3(to.x,0.,to.z)/max(length(to.xz),1e-4),rt=vec3(hz.z,0.,-hz.x),up=vec3(0.,sqrt(1.-t*t),0.)-hz*t; vec2 c=vec2(sign(aUV.x)*D.x,hi_*mix(D.y,D.z,k)); w=vec4(foot+vec3(0.,D.w*s,0.)+(rt*c.x+up*c.y)*s,1.); gl_Position=uVP*w;
-    vP=w.xyz; vUV=c; vId=34|code<<8|int(k*255.+.5)<<16|(aN.x<0.?1:0)<<24|int(in_*63.+.5)<<25;
+    float k=smoothstep(.17,.56,to.y)+smoothstep(.70,.92,to.y),t=clamp(to.y,0.,.985),cs=sqrt(1.-t*t),in_=smoothstep(uReach-14.,uReach-3.,d),gone=smoothstep(700.,1900.,d); s*=mix(1.,1.34,gone)*(1.-smoothstep(-.10,.0,aM.y-1.12+.74*gone))*step(.001,in_);
+    vec3 hz=vec3(to.x,0.,to.z)/max(length(to.xz),1e-4),rt=vec3(hz.z,0.,-hz.x),up=vec3(0.,cs,0.)-hz*t; vec2 c=vec2(sign(aUV.x),hi_),m2=c*vec2(D.x,D.y*cs+D.x*t*mix(.8,1.,smoothstep(.64,1.,t)));
+    float near_=dot(uTo,uTo)>.5?0.:min(4.8*s*t,d*.3); w=vec4(foot+vec3(0.,D.z*s,0.)+to*near_+(rt*m2.x+up*m2.y)*(s*(1.-near_/d)),1.); gl_Position=uVP*w;
+    vec2 g=rt.xz*m2.x-hz.xz*((m2.y-1.4*cs)/max(t,.5)); if((code&1)==1) g=vec2(g.y,-g.x); if(aN.x<0.) g.x=-g.x; vTop=vec2(g.x,-g.y)/D.x;
+    vP=w.xyz; vUV=c; vId=34|code<<8|int(k*127.5+.5)<<16|(aN.x<0.?1:0)<<24|int(in_*63.+.5)<<25;
 #ifdef COLOUR
     vN=vec4(to,0.);
 #endif
@@ -1011,12 +1037,23 @@ uniform int uBurntN; uniform vec4 uBurnt[8],uBurntK[2];
 float burntAt(vec3 p,vec2 k){ float a=0.; for(int i=0;i<uBurntN;i++){ vec3 q=p-uBurnt[i].xyz; float r=length(q*vec3(1.,q.y<0.?k.x:k.y,1.))/uBurnt[i].w; if(r<1.) a=max(a,uBurntK[i/4][i%4]*smoothstep(1.,.88,r)); } return a; }
 float leafLeft(vec3 p){ float a=burntAt(p,vec2(.8)); if(a<=0.) return 9.; vec3 q=floor(p*6.5); return fract(sin(dot(q,vec3(12.98,78.23,37.72)))*4375.5)*.95+.04-a; }      // how long a leaf still has, below 0: it is gone
 )GLSL";
-// The portraits of the trees (Flora::sit): a layer for each kind, four pictures from the height of a man below and four from forty degrees up above them. RG: the normal, across and up the picture,
-// B: below .16 bark, from .28 on how light the leaves are, A: cover; all of it times the cover. uWood: half width, half height of the lower and of the upper pictures, height of the middle, for a tree of ten metres.
+// The portraits of the trees (Flora::sit), nine layers. 0 .. 5, one for each kind: four pictures from the height of a man below and four from forty degrees up above them. 6: all twelve shapes from straight above.
+// 7 and 8, see CANOPY_GLSL. RG: the normal, across and up the picture, B: below .16 bark, from .28 on how light the leaves are, A: cover; all of it times the cover. uWood: half width, half height, height of the middle,
+// for a tree of ten metres.
 static const char *WOOD_GLSL = R"GLSL(
 uniform vec4 uWood[6]; uniform sampler2DArray uPort;
-vec4 portrait(vec2 c,int id){ int q=id>>8&255; vec4 D=uWood[q>>2]; float k=float(id>>16&255)/255.,x=clamp(c.x*((id>>24&1)==1?-1.:1.)/D.x*.5+.5,.01,.99),y=c.y/D.y*.5+.5,l=float(q>>2); vec2 o=vec2(float(q&3),0.);
-  vec4 t=texture(uPort,vec3((o+vec2(x,clamp(y,.005,.995)))*vec2(.25,.5),l))*step(abs(y-.5),.5); if(k>.01) t=mix(t,texture(uPort,vec3((o+vec2(x,1.+clamp(c.y/D.z*.5+.5,.005,.995)))*vec2(.25,.5),l)),k); return t; }
+// c: where on the card, -1 .. 1 both ways. The card says how far one looks down on it: 0 the lower picture, 1 the upper one, 2 the one from straight above, and what lies between shows a share of both.
+vec4 portrait(vec2 c,int id){ int q=id>>8&255; float k=float(id>>16&255)/127.5,l=float(q>>2); vec2 o=vec2(float(q&3),0.),u=clamp(c*vec2((id>>24&1)==1?-.5:.5,.5)+.5,vec2(.01,.005),vec2(.99,.995)); vec4 t=vec4(0.);
+  if(k<.995) t=texture(uPort,vec3((o+u)*vec2(.25,.5),l))*(1.-k); if(k>.005&&k<1.995) t+=texture(uPort,vec3((o+vec2(0.,1.)+u)*vec2(.25,.5),l))*(1.-abs(k-1.)); return t; }
+// c: how far from the trunk, as the picture from above lies; it stays with the ground while the card turns, so nothing spins below one who flies over it.
+vec4 crown(vec2 c,int id){ float k=float(id>>16&255)/127.5; int q=id>>9&127; return k>1.005?texture(uPort,vec3((vec2(float(q&3),float(q>>2))+clamp(c*.5+.5,.01,.99))*.25,6.))*step(max(abs(c.x),abs(c.y)),1.)*(k-1.):vec4(0.); }
+)GLSL";
+// The wood from above (Flora::sit, layers 7 and 8 of the portraits): eighty metres of trees with leaves and of firs that repeat without a seam. B as above, A: which of its colours a tree has.
+static const char *CANOPY_GLSL = R"GLSL(
+uniform sampler2DArray uPort;
+// p: east and north; laid out twice, one of them turned, and k says how much of which there is, so that one does not see it repeat. xy: which way the leaves face
+vec4 canopy(vec2 p,vec2 X,vec2 Y,float l,float k){ const mat2 M=mat2(.8,.6,-.6,.8); vec4 a=vec4(0.),b=a; const float s=1./80.;
+  if(k<.99){ a=textureGrad(uPort,vec3(p*s,l),X*s,Y*s); a.xy=a.xy*2.-1.; } if(k>.01){ b=textureGrad(uPort,vec3(M*p*s+.37,l),M*X*s,M*Y*s); b.xy=(b.xy*2.-1.)*M; } return mix(a,b,k); }
 )GLSL";
 // The camera that takes them.
 static const char *VS_SIT = R"GLSL(
@@ -1025,22 +1062,25 @@ uniform mat4 uVP; out vec3 vP; out vec3 vN; out vec2 vUV; out vec4 vC; flat out 
 void main(){ gl_Position=uVP*vec4(aP,1.); vP=aP; vN=aN.xyz; vUV=aUV; vC=aC; vId=int(aM.x*255.+.5)|int(aM.w*255.+.5)<<8; }
 )GLSL";
 static const char *FS_SIT = R"GLSL(
-in vec3 vP; in vec3 vN; in vec2 vUV; in vec4 vC; flat in int vId; uniform vec3 uR,uU; out vec4 o;
+in vec3 vP; in vec3 vN; in vec2 vUV; in vec4 vC; flat in int vId; uniform vec3 uR,uU; uniform vec2 uTone; out vec4 o;      // uTone: what to write as cover; how much darker it gets towards the floor of a wood
 void main(){ int id=vId&255; float par=float(vId>>8&255)/255.,b=.06; vec3 n=normalize(vN);
-  if(id==12){ vec4 t=texture(uLeaf,vec3(leafUV(vUV,par),leafLayer(par,length(dFdx(vP))/max(length(dFdx(vUV)),1e-7)))); if(t.a<.5) discard;
-    n=normalize(n+vec3(0.,.25,0.)); b=.28+.72*clamp(pow(dot(vC.rgb,vec3(.3333))/.75,2.2)*(t.r*1.35+.10)*(.60+.62*t.b)/1.4,0.,1.); }
-  o=vec4(vec2(dot(n,uR),dot(n,uU))*.5+.5,b,1.); }
+  if(id==12){ vec2 dx=dFdx(vUV),dy=dFdy(vUV); vec4 t=textureGrad(uLeaf,vec3(leafUV(vUV,par,dx,dy),leafLayer(par,length(dFdx(vP))/max(length(dx),1e-7))),dx,dy); if(t.a<.5) discard;
+    n=normalize(n+vec3(0.,.25,0.)); b=.28+.72*clamp(pow(dot(vC.rgb,vec3(.3333))/.75,2.2)*(t.r*1.35+.10)*(.60+.62*t.b)/1.4,0.,1.)*mix(1.,smoothstep(.15,.95,vP.y*.1),uTone.y); }
+  o=vec4(vec2(dot(n,uR),dot(n,uU))*.5+.5,b,uTone.x); }
 )GLSL";
 static const char *LEAF_GLSL = R"GLSL(
 uniform sampler2DArray uLeaf;
 float leafLayer(float par,float metres){ return par>.75?2.:par>.44?3.:par>.3?5.:par>.215?4.:par>.14?9.:par>.10?8.:par>.05?7.:metres>1.15?0.:metres>.66?1.:6.; }
-vec2 leafUV(vec2 uv,float par){ if(par>.75) return uv; vec2 k=floor(uv),f=uv-k; float h=fract(sin(dot(k,vec2(12.98,78.23)))*437.5); if(h>.5) f.x=1.-f.x; if(par>.14&&par<.215){ float q=floor((par*255.-40.)/4.+.5); f=(clamp(f,.01,.99)+vec2(mod(q,2.),floor(q*.5)))*.5; } return f; }
+vec2 leafUV(vec2 uv,float par,vec2 dx,vec2 dy){ if(par>.75) return uv; vec2 k=floor(uv),f=uv-k; float m=clamp(.6*max(length(dx),length(dy)),.004,.25); f=clamp(f,m,1.-m); float h=fract(sin(dot(k,vec2(12.98,78.23)))*437.5); if(h>.5) f.x=1.-f.x; if(par>.14&&par<.215){ float q=floor((par*255.-40.)/4.+.5); f=(clamp(f,.01,.99)+vec2(mod(q,2.),floor(q*.5)))*.5; } return f; }
 )GLSL";
 
 // The scene shader is compiled once per family of materials (P_BASE, P_GROUND, P_WALL, P_RICH, P_CUT, P_PANE): small programs keep far more pixels in flight on
 // the GPU than one that knows everything. LOW: the mirror image in puddles.
 static const char *FS_SCENE = R"GLSL(
 in vec3 vP; in vec4 vN; in vec2 vUV; in vec4 vC; flat in int vId;
+#ifdef P_CUT
+in vec2 vTop;                                      // trees from afar: see crown()
+#endif
 #ifdef P_BASE
 uniform sampler2DArray uCloth;
 in vec3 vB; in vec3 vK;                           // cars: the point on the undamaged body, and how much the skin there is squeezed
@@ -1486,7 +1526,7 @@ void main(){
     vec3 w=pow(abs(N),vec3(4.)); w/=w.x+w.y+w.z; vec4 a=texture(uNoise,vP.zy*.63)*w.x+texture(uNoise,vP.xz*.63)*w.y+texture(uNoise,vP.xy*.63)*w.z,b=texture(uNoise,vP.zy*2.7+.3)*w.x+texture(uNoise,vP.xz*2.7+.3)*w.y+texture(uNoise,vP.xy*2.7+.3)*w.z;
     float cr=smoothstep(.052,.0,abs(a.a-.5)),ms=smoothstep(.36,.62,N.y*.72+(a.r-.5)*1.1+(b.r-.5)*.5); alb*=(.60+.55*a.r+.35*(b.r-.5))*(.72+.56*b.b)*(1.-.45*cr); alb=mix(alb,alb*vec3(1.25,1.22,1.12),smoothstep(.55,.75,a.g)); alb=mix(alb,mix(vec3(.050,.066,.020),vec3(.088,.104,.034),b.r)*(.6+.8*b.b),ms*.85); rough=mix(.92,.5,uWet*.7*(1.-ms)); if(hi){ bh=a.r*.8+b.r*.45+b.b*.15-cr*.4+ms*.3; bk=.030*(1.-smoothstep(.02,.25,fg)); }
   } else if(id==26){ alb=rock(alb,N,fg,bh,bk); rough=mix(.90,.45,uWet*.8);
-  } else if(id==33){                               // the ground of the hills. vC: how many leaves lie there, how much of it is bare rock, -, how bright it is; uv: metres to the edge of the asphalt and of the nearest track. par: it is the roof of the wood as seen from afar, vC its colour, uv.x its height above the ground
+  } else if(id==33){                               // the ground of the hills. vC: how many leaves lie there, how much of it is bare rock, -, how bright it is; uv: metres to the edge of the asphalt and of the nearest track. par: it is the roof of the wood as seen from afar, uv.x its height above the ground
     vec2 p=vP.xz,X=Qx.xz,Y=Qy.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,tu=ns(p*.71+.2),peb=ns(p*1.15+.1)*.55+ns(mat2(.819,.574,-.574,.819)*p*.77+.4)*.45,h=0.,gv_=0.; vec3 a=vec3(0.); wrap=.25; rough=.92; bk=.012;
     if(par<.5){
       float bl=1.-smoothstep(.006,.03,fg),b=.5,b2=.5,tone=.70+.55*vC.a,eR=uv.x+(q-.5)*.9+(tu-.5)*.4,eD=uv.y+(q-.5)*.8+(tu-.5)*.5; if(bl>0.){ mat2 M=mat2(.8,.6,-.6,.8); b=nq(p,X,Y,vec2(.92,.23),vec2(0.)).b; b2=nq(M*p,M*X,M*Y,vec2(.27,.85),vec2(.4)).b; }
@@ -1502,8 +1542,14 @@ void main(){
       if(dr>0.){ vec3 c=mix(vec3(.118,.086,.056),vec3(.172,.134,.094),peb*.6+.4*l)*(.62+.76*g)*(1.-.34*rut)*(.85+.3*q); vec4 lt=litter(p+1.3,.10+.22*vC.r*(1.-rut),fg); c=mix(c,lt.rgb,lt.a); a=mix(a,c,dr); h=mix(h,g*.6+peb*.5-.5*rut,dr); }
       float by=vP.y+(q-.5)*.35-47.,sh=smoothstep(1.05,.55,by)*step(length((p-vec2(-2430.,235.))*vec2(.8,1.)),150.),ws=smoothstep(.42,.12,by); if(sh>0.){ vec3 c=mix(vec3(.170,.142,.104),vec3(.112,.104,.094),smoothstep(.45,.62,peb))*(.65+.7*g)*mix(1.,.46,ws); a=mix(a,c,sh); rough=mix(rough,.42,ws*sh); h=mix(h,peb,sh); }      // sand and pebbles, dark where the water has just been
     }
-    else { const mat2 M3=mat2(.819,.574,-.574,.819); float c=nq(p,X,Y,vec2(.0183),vec2(.4)).r*.5+nq(M3*p,M3*X,M3*Y,vec2(.0241),vec2(.1)).g*.5,far_=smoothstep(1.5,6.,fg),cr=mix(smoothstep(.28,.70,c),.10+.30*nq(M3*p,M3*X,M3*Y,vec2(.0019),vec2(.7)).r,far_); vec3 r=pow(vC.rgb,vec3(2.2))*(.26+.90*cr)*(.72+.5*vC.a)*mix(vec3(1.08,.94,.84),vec3(.92,1.05,1.),nq(M3*p,M3*X,M3*Y,vec2(.0047),vec2(.3)).r)*mix(.10,1.,smoothstep(1.,6.5,uv.x))*mix(.24,1.,smoothstep(300.,1000.,distance(vP,uCam))); a=r; h=c*3.2*(1.-smoothstep(3.,14.,fg)); bk=1.; wrap=.40; }      // near its edge one looks in between the trunks, and as long as every tree stands before it for itself it is no more than the dark below them
-    alb=a*mix(1.,mix(.66,.86,uNight),uWet)*(1.+.5*uNight); if(hi) bh=h; else bk=0.; dye=par>.5?vec3(1.06,.94,.70):mix(vec3(1.),vec3(.80,.68,.50),vC.r*(1.-gv_));
+    else {                                         // seen from the side one looks in between the trunks near its edge, and as long as every tree stands before it for itself it is no more than the dark below them. The wood as one sees it from above: its crowns, in the colours of its trees. vC.r: which colours those are (Woods::hue), vC.g: how many of them are firs
+      const vec3 K[6]=vec3[6](vec3(.375,.070,.019),vec3(.458,.120,.021),vec3(.463,.200,.025),vec3(.452,.226,.028),vec3(.263,.086,.023),vec3(.257,.180,.033)); const vec2 Z=vec2(1.,-1.);
+      float n4=vC.r*3.99,far_=smoothstep(.45,1.8,fg),fir=mix(smoothstep(.42,.58,vC.g+(q-.5)*.55+(l-.5)*.3),vC.g,far_),down=smoothstep(.06,.36,V.y),dist=distance(vP,uCam); float lay=smoothstep(.45,.55,nq(p,X,Y,vec2(.0031),vec2(.2)).r); vec4 a0=vec4(0.),a1=a0; if(fir<.99) a0=canopy(p*Z,X*Z,Y*Z,7.,lay); if(fir>.01) a1=canopy(p*Z,X*Z,Y*Z,8.,lay);
+      float f0=n4+a0.a*2.2; vec3 c0=mix(K[int(f0)%6],K[(int(f0)+1)%6],smoothstep(.2,.8,fract(f0))),cm=(K[int(n4+.4)%6]+K[int(n4+1.1)%6]+K[int(n4+1.8)%6])/3.; c0=mix(c0,cm,far_)*(.88+.24*fract(a0.a*7.)); vec3 c1=mix(vec3(.065,.124,.045),vec3(.099,.164,.054),a1.a);
+      vec4 t=mix(a0,a1,fir); float lt=max(t.b-.28,0.)/.72; a=mix(mix(vec3(.034,.026,.018),desat(mix(c0,c1,fir),.86)*(lt*1.25),smoothstep(.13,.32,t.b)),desat(mix(c0,c1,fir),.9)*(.34+.28*(far_>0.?nq(p,X,Y,vec2(.0019),vec2(.7)).r:0.)),far_)*(.80+.4*vC.a)*mix(vec3(1.08,.94,.84),vec3(.92,1.05,1.),nq(p,X,Y,vec2(.0047),vec2(.3)).r);
+      float in_=smoothstep(6.5,2.5,uv.x)*(1.-smoothstep(120.,520.,dist))*(1.-down),stems=in_>0.?nq(p,X,Y,vec2(.21),vec2(.1)).r:0.; a=mix(a*mix(mix(.30,1.,smoothstep(180.,700.,dist))*mix(.55,1.,smoothstep(1.,6.5,uv.x)),mix(.55,1.,smoothstep(0.,4.,uv.x)),down),mix(vec3(.020,.018,.012),vec3(.078,.060,.041),smoothstep(.52,.70,stems+(q-.5)*.3)),in_);
+      t.xy*=1.-far_; N=normalize(N-vec3(0.,1.,0.)+vec3(t.x,sqrt(max(1.-dot(t.xy,t.xy),.05)),-t.y)); wrap=.42; ao=mix(mix(.55,1.,smoothstep(.2,.7,lt)),1.,far_); bk=0.; }
+    alb=a*mix(1.,mix(.66,.86,uNight),uWet)*(1.+.5*uNight); if(hi) bh=h; else bk=0.; dye=par>.5?vec3(1.06,.94,.70):mix(mix(vec3(1.),vec3(.80,.72,.56),uNight*vC.g),vec3(.80,.68,.50),vC.r*(1.-gv_));
   }
 #endif
 
@@ -1511,16 +1557,17 @@ void main(){
   if(id==6){                                       // printed signage
     vec4 t=texture(uAtlas,vec3(fract(uv.x),uv.y,floor(uv.x))); alpha=t.a; if(alpha<.35) discard; alb=desat(t.rgb,.90)*vC.rgb*.90; emi=alb*em; alb*=.80+.3*ns(vP.xz*.4+vP.y*.3); if(par>.5) alpha=1.; if(rough<.68&&dot(vN.xyz,V)<0.){ alb=vec3(.115,.118,.122)*(.7+.6*ns(vP.xz*.9+vP.y*1.7)); emi=vec3(0.); } rough=.55;      // from behind: plain sheet metal; cloth (rough) shows through
   } else if(id==12){                               // foliage: cards cut out by a picture of twigs, lit as one soft crown
-    vec2 dx=dFdx(uv),dy=dFdy(uv); float lay=leafLayer(par,length(dFdx(vP))/max(length(dx),1e-7)); vec4 t=textureGrad(uLeaf,vec3(leafUV(uv,par),lay),dx,dy); if(lay<1.5||lay>4.5) t.a*=smoothstep(.04,.30,abs(dot(Ng,V)));      // a card seen from its edge would be a streak
+    vec2 dx=dFdx(uv),dy=dFdy(uv); float lay=leafLayer(par,length(dFdx(vP))/max(length(dx),1e-7)); vec4 t=textureGrad(uLeaf,vec3(leafUV(uv,par,dx,dy),lay),dx,dy); if(lay<1.5||lay>4.5) t.a*=smoothstep(.04,.30,abs(dot(Ng,V)));      // a card seen from its edge would be a streak
     alpha=clamp((t.a-.5)/max(fwidth(t.a),.02)+.5,0.,1.)*smoothstep(.45,1.5,distance(vP,uCam)); if(alpha<.02) discard;      // a branch right before the lens would hide everything
     float left=uBurntN>0?leafLeft(vP):9.; if(left<0.) discard;
-    float sh=t.r*1.35+.10,hue=t.g-.5; alb=desat(alb,.86)*mix(vec3(1.),vec3(1.22,.96,.62),hue)*sh*(.60+.62*t.b); N=normalize(vN.xyz+vec3(0,.25,0)+V*.6*max(1.-length(vN.xyz),0.)); wrap=.45; rough=.72; spec=.03; alb*=mix(1.,.8,uWet); if(vP.x<-1985.) dye=vec3(1.06,.94,.70);
+    float sh=t.r*1.35+.10,hue=t.g-.5; alb=desat(alb,.86)*mix(vec3(1.),vec3(1.22,.96,.62),hue)*sh*(.60+.62*t.b); N=normalize(vN.xyz+vec3(0,.25,0)+V*.6*max(1.-length(vN.xyz),0.)); wrap=.45; rough=.88; spec=.03; alb*=mix(1.,.8,uWet); if(vP.x<-1985.) dye=vec3(1.06,.94,.70);
     float back=max(dot(-N,uSun),0.)*.55+pow(max(dot(-V,uSun),0.),4.)*.8; if(uSunCol.g>.002) emi+=alb*vec3(1.05,1.,.55)*uSunCol*back*shadowAt(vP+uSun*.35,uSun)*.62;      // the sun shining through
     if(left<.40){ alb*=smoothstep(.02,.40,left)*.92+.08; emi+=vec3(2.4,.62,.07)*smoothstep(.16,.03,left)*(.55+.45*sin(uTime*7.+vP.x*9.+vP.z*7.)); }      // about to go: brown, black, glowing
   } else if(id==34){                               // a tree from afar, as it was photographed, in the light of the place where it stands. The byte that is a glow elsewhere tells which of the two pictures shows
-    vec4 t=portrait(vUV,vId); float left=uBurntN>0?leafLeft(vP):9.; if(left<0.&&t.b>.2*t.a) discard; alpha=clamp((t.a-.44)/max(fwidth(t.a),.10)+.5,0.,1.)*float(vId>>25&63)/63.; if(alpha<.03) discard; t/=max(t.a,.02);
-    vec4 D=uWood[vId>>10&63]; float sgn_=(vId>>24&1)==1?-1.:1.,e=clamp(vN.y,0.,.87); vec3 hz=normalize(vec3(vN.x,0.,vN.z)),r=vec3(hz.z,0.,-hz.x),U=vec3(0.,sqrt(1.-e*e),0.)-hz*e,F=cross(r,U); vec2 n=(t.xy*2.-1.)*vec2(sgn_,1.); N=normalize(r*n.x+U*n.y+F*sqrt(max(1.-dot(n,n),.02)));
-    float leafy=smoothstep(.15,.29,t.b),lt=max(t.b-.28,0.)/.72*mix(1.4,1.15,float(vId>>16&255)/255.); alb=mix((vId>>10&63)==2?vec3(.42,.41,.38):vec3(.085,.070,.056),desat(vC.rgb,.86)*lt,leafy); wrap=.45; rough=.72; spec=.03; emi=vec3(0.); alb*=mix(1.,.8,uWet); ao=mix(.45,1.,smoothstep(-.9,.35,vUV.y/D.y)); dye=vec3(1.06,.94,.70);
+    vec4 a=portrait(vUV,vId),b=crown(vTop,vId),t=a+b; float left=uBurntN>0?leafLeft(vP):9.; if(left<0.&&t.b>.2*t.a) discard; alpha=clamp((t.a-.44)/max(fwidth(t.a),.10)+.5,0.,1.)*float(vId>>25&63)/63.; if(alpha<.03) discard; t/=max(t.a,.02);
+    float sgn_=(vId>>24&1)==1?-1.:1.,e=clamp(vN.y,0.,.985),k=float(vId>>16&255)/127.5; vec3 hz=normalize(vec3(vN.x,0.,vN.z)+vec3(1e-5,0.,0.)),r=vec3(hz.z,0.,-hz.x),U=vec3(0.,sqrt(1.-e*e),0.)-hz*e,F=cross(r,U); vec2 n=(a.xy/max(a.a,.02)*2.-1.)*vec2(sgn_,1.),q=(b.xy/max(b.a,.02)*2.-1.)*vec2(sgn_,-1.); if((vId>>8&1)==1) q=vec2(-q.y,q.x);
+    N=normalize((r*n.x+U*n.y+F*sqrt(max(1.-dot(n,n),.02)))*a.a+vec3(q.x,sqrt(max(1.-dot(q,q),.02)),q.y)*b.a+vec3(0.,1e-4,0.));
+    float leafy=smoothstep(.15,.29,t.b),lt=max(t.b-.28,0.)/.72*mix(1.4,1.15,min(k,1.)); alb=mix((vId>>10&63)==2?vec3(.42,.41,.38):vec3(.085,.070,.056),desat(vC.rgb,.86)*lt,leafy); wrap=.45; rough=.88; spec=.03; emi=vec3(0.); alb*=mix(1.,.8,uWet); ao=mix(.45,1.,max(smoothstep(-.9,.35,vUV.y),k-1.)); dye=vec3(1.06,.94,.70);
     sunv=uSunCol.g>.002?shadowAt(vP+N*3.2+uSun*1.4,uSun):0.; float back=max(dot(-N,uSun),0.)*.55+pow(max(dot(-V,uSun),0.),4.)*.8; emi+=alb*vec3(1.05,1.,.55)*uSunCol*(back*sunv*.62*leafy); }      // the point that is shaded lies on the skin of the crown, not on the card, or the tree would stand half in its own shadow. Where it has burnt only the trunk is left
   else {                                         // chain link
     vec2 g=vec2(uv.x+uv.y,uv.x-uv.y)/.085; vec2 f=abs(fract(g)-.5); float d=.5-max(f.x,f.y); float k=fw/.085; alpha=mix(1.-smoothstep(.10-k*.7,.10+k*.7,d),.36,smoothstep(.20,.50,k)); if(alpha<.06) discard; metal=.7; rough=.45;
@@ -1682,13 +1729,13 @@ void main(){
 // ---- helper, particle and post shaders ----
 
 static const char *FS_DEPTH = R"GLSL(
-in vec3 vP; in vec2 vUV; flat in int vId;
+in vec3 vP; in vec2 vUV; in vec2 vTop; flat in int vId;
 uniform sampler2DArray uAtlas;
 void main(){ int id=vId&255; if(id==13){ vec2 g=vec2(vUV.x+vUV.y,vUV.x-vUV.y)/.085; vec2 f=abs(fract(g)-.5); if(.5-max(f.x,f.y)>.13) discard; }
   if(id==12&&uBurntN>0&&leafLeft(vP)<0.) discard;
-  if(id==12){ float par=float((vId>>8)&255)/255.; vec2 dx=dFdx(vUV),dy=dFdy(vUV); if(textureGrad(uLeaf,vec3(leafUV(vUV,par),leafLayer(par,length(dFdx(vP))/max(length(dx),1e-7))),dx,dy).a<.5) discard; }
+  if(id==12){ float par=float((vId>>8)&255)/255.; vec2 dx=dFdx(vUV),dy=dFdy(vUV); if(textureGrad(uLeaf,vec3(leafUV(vUV,par,dx,dy),leafLayer(par,length(dFdx(vP))/max(length(dx),1e-7))),dx,dy).a<.5) discard; }
   if(id==6&&texture(uAtlas,vec3(fract(vUV.x),vUV.y,floor(vUV.x))).a<.4) discard;
-  if(id==34&&portrait(vUV,vId).a<.42) discard; }
+  if(id==34&&portrait(vUV,vId).a+crown(vTop,vId).a<.42) discard; }
 )GLSL";
 
 static const char *VS_FULL = R"GLSL(
@@ -2963,7 +3010,7 @@ struct Renderer {
 
   static Prog material(int f, const char *defs) {
     static const char *fam[FM_N] = {"P_BASE", "P_GROUND", "P_WALL", "P_RICH", "P_CUT", "P_PANE"};
-    return makeProg(fam[f], VS_SCENE, FS_SCENE, std::string("#define COLOUR\n#define ") + fam[f] + "\n" + (f == FM_CUT || f == FM_BASE ? BURN_GLSL : "") + (f == FM_CUT || f == FM_RICH ? LEAF_GLSL : "") + (f == FM_CUT ? WOOD_GLSL : "") + defs);
+    return makeProg(fam[f], VS_SCENE, FS_SCENE, std::string("#define COLOUR\n#define ") + fam[f] + "\n" + (f == FM_CUT || f == FM_BASE ? BURN_GLSL : "") + (f == FM_CUT || f == FM_RICH ? LEAF_GLSL : "") + (f == FM_CUT ? WOOD_GLSL : f == FM_RICH ? CANOPY_GLSL : "") + defs);
   }
   static void depthArray(GLuint &t, GLuint *fb, int n, bool cmp) {
     if (t) glDeleteFramebuffers(n, fb), glDeleteTextures(1, &t);
@@ -7095,20 +7142,36 @@ struct Flora {
     Rng r(var * 13 + 71);
     const float lo = var ? .6f : 1.8f, R0 = var ? 2.20f : 1.80f;
     m.st = S(0x4e4034, M_WOOD, .95f, 0, 1);
-    m.cyl({0, -.7f, 0}, {0, .5f, 0}, .30f, .19f, lod ? 5 : 8, false), m.cyl({0, .5f, 0}, {0, 9.8f, 0}, .19f, .025f, lod ? 4 : 7, false);
+    {
+      const vec3 p[] = {{0, -.7f, 0}, {0, .15f, 0}, {0, .7f, 0}, {0, 3, 0}, {0, 9.8f, 0}};
+      const float w[] = {.36f, .25f, .20f, .15f, .025f};
+      m.limb(p, w, 5, lod ? 5 : 8);
+    }
     m.st = S(vec3{.40f, .42f, .40f}, M_LEAF, .9f, 0, 1);  // what one sees between the boughs is never the sky
-    m.cyl({0, lo + .9f, 0}, {0, 8.8f, 0}, R0 * .30f, .05f, lod ? 5 : 7, false);
-    const int n = lod ? 12 : 22;
+    m.cyl({0, lo + .9f, 0}, {0, 8.8f, 0}, R0 * (lod ? .40f : .30f), .05f, lod ? 5 : 7, false);
+    const int n = lod ? 16 : 22;
     for (int i = 0; i < n; i++) {
       const float t = i / (n - 1.f), y = lerp(lo, 9.62f, powf(t, .93f)), w = (R0 * powf(1 - t, .85f) + .22f) * r.r(.86f, 1.10f);
       const int k = lod ? 5 - (t > .7f) : 8 - (int)(t * 4);
       const float a0 = r.r(0, TAU);
       for (int j = 0; j < k; j++) {
-        const float a = a0 + TAU * j / k + r.r(-.26f, .26f), L = w * r.r(.74f, 1.20f) * (lod ? 1.10f : 1.f);
+        const float a = a0 + TAU * j / k + r.r(-.26f, .26f), L = w * r.r(.74f, 1.20f) * (lod ? 1.16f : 1.f);
         const vec3 o{cosf(a), 0, sinf(a)};
-        const float c = r.r(.70f, 1.02f) * lerp(.80f, 1.05f, t);
+        const float c = r.r(.86f, 1.16f) * lerp(.84f, 1.05f, t);
         m.st = S(vec3{c, c, c * r.r(.86f, 1.04f)} * PALE, M_LEAF, .9f, 0, .375f);
-        m.bough({0, y + r.r(-.14f, .14f), 0}, norm(o + vec3{0, lerp(-.10f, .62f, t * t) + r.r(-.08f, .08f), 0}), norm(o + vec3{0, .75f, 0}), L * 1.08f, lerp(.26f, .02f, t), r.i(13), lerp(.42f, .22f, t));  // the twigs hang down to both sides
+        const vec3 at{0, y + r.r(-.14f, .14f), 0}, d = norm(o + vec3{0, lerp(-.10f, .62f, t * t) + r.r(-.08f, .08f), 0}), n_ = norm(o + vec3{0, .75f, 0});
+        const float sag = lerp(.26f, .02f, t), fold = lerp(.42f, .22f, t);  // the twigs hang down to both sides
+        if (lod || t > .62f) {
+          m.bough(at, d, n_, L * 1.08f, sag, r.i(13), fold, .46f);
+          continue;
+        }
+        const Finish light = m.st;
+        m.st.col = m.st.col * .74f, m.bough(at, d, n_, L * .72f, sag, r.i(13), fold, .5f), m.st = light;  // near by one sees how it divides
+        for (int e = -1; e < 2; e++) {
+          const float b = e * r.r(.42f, .62f), l = L * (e ? .56f : .64f) * r.r(.9f, 1.1f);
+          const vec3 q{cosf(a + b), 0, sinf(a + b)};
+          m.bough(at + d * (L * (e ? .36f : .50f)) - vec3{0, sag * L * .4f, 0}, norm(q + vec3{0, d.y + r.r(-.05f, .10f), 0}), n_, l, sag * 1.3f, r.i(13), fold, .72f);
+        }
       }
     }
     m.st = S(vec3{.95f, .98f, .9f} * PALE, M_LEAF, .9f, 0, .375f);
@@ -7141,12 +7204,18 @@ struct Flora {
         m.st = S(0x55483d, M_WOOD, .95f, 0, 1);
         if (lod) m.cyl(b, e, .05f, .015f, 3, false);
         else m.cyl(b, h, .055f, .035f, 4, false), m.cyl(h, e, .035f, .012f, 3, false);
-        const int q = lod ? 2 : 5;
+        const int q = lod ? 3 : 7;
         for (int g = 0; g < q; g++) {
-          const float at = lod ? .35f + .30f * g : .30f + .16f * g, sd = g + 1 == q ? 0 : g & 1 ? 1.f : -1.f, l = (lod ? 1.75f : 1.18f) * lerp(1.f, .74f, t) * r.r(.85f, 1.15f), c = r.r(.74f, 1.04f) * lerp(.84f, 1.04f, t) * (g + 1 == q ? 1.05f : .92f);
+          const float at = lod ? .26f + .28f * g : .22f + .12f * g, sd = g + 1 == q ? 0 : g & 1 ? 1.f : -1.f, l = (lod ? 1.72f : 1.26f) * lerp(1.f, .74f, t) * r.r(.85f, 1.15f), c = r.r(.84f, 1.08f) * lerp(.86f, 1.04f, t) * lerp(.70f, 1.10f, sat(at * 1.15f - .1f));  // dark beside the trunk
           m.st = S(vec3{c, c, c} * PALE, M_LEAF, .9f, 0, 32 / 255.f);
-          m.bough(lerp(b, e, at), norm(o * .8f + s * (sd * r.r(.5f, .9f)) + vec3{0, .34f + up * .5f, 0}), norm(o * .35f + vec3{0, 1, 0}), l, .04f, r.i(13));
+          m.bough(lerp(b, e, at) + vec3{0, .09f, 0}, norm(o * .8f + s * (sd * r.r(.5f, .9f)) + vec3{0, .34f + up * .5f, 0}), norm(o * lerp(.55f, 1.05f, at) + vec3{0, .80f, 0}), l, .04f, r.i(13), .15f, .62f);
         }
+      }
+      for (int j = 0; j < (lod ? 2 : 4); j++) {  // and close round the trunk, or it would shine through from above like the bone of a fish
+        const float a = a0 + 2.4f * j + 1.1f * i, c = lerp(.62f, .84f, t);
+        const vec3 o{cosf(a), 0, sinf(a)};
+        m.st = S(vec3{c, c, c} * PALE, M_LEAF, .9f, 0, 32 / 255.f);
+        m.bough(stem(y) + o * .10f, norm(o + vec3{0, r.r(.35f, .8f), 0}), norm(o * .7f + vec3{0, 1, 0}), lerp(1.75f, 1.05f, t), .02f, r.i(13), .15f, .7f);
       }
     }
     m.st = S(vec3{1, 1, 1} * PALE, M_LEAF, .9f, 0, 32 / 255.f);
@@ -7186,12 +7255,13 @@ struct Flora {
       leaves(m, tips, c, E, lod ? 9 : 24, lod ? 1.15f : .74f, 0, r);
     } else if (kind == GR_FERN || kind == GR_TUFT || kind == GR_REED) {  // cards that stand in a ring and lean outwards
       const bool fern = kind == GR_FERN;
-      const int n = fern ? lod ? 5 : 9 : lod ? 3 : 5;
+      const int n = fern ? lod ? 6 : 10 : lod ? 3 : 5;
       for (int j = 0; j < n; j++) {
         const float a = TAU * j / n + r.r(-.3f, .3f), k = r.r(.76f, 1.05f), L = fern ? r.r(.60f, .92f) : kind == GR_REED ? r.r(1.35f, 1.8f) : r.r(.55f, .85f);
         const vec3 o{cosf(a), 0, sinf(a)}, at = fern ? vec3{0, .02f, 0} : o * r.r(.02f, .16f) - vec3{0, .05f, 0};
         m.st = S(vec3{k, k, k} * PALE, M_LEAF, .9f, 0, (fern ? 44 : kind == GR_REED ? 52 : 40) / 255.f);
-        m.bough(at, norm(o * (fern ? 1.f : r.r(.10f, .45f)) + vec3{0, fern ? r.r(.55f, 1.0f) : 1, 0}), norm(o * .3f + vec3{0, 1, 0}), L, fern ? .30f : .03f, r.i(13));
+        if (fern) m.frond(at, o, r.r(1.0f, 1.42f), r.r(1.0f, 1.7f), L * (j % 3 ? 1.12f : .8f), L * .46f, r.i(13), lod ? 2 : 4);
+        else m.bough(at, norm(o * r.r(.10f, .45f) + vec3{0, 1, 0}), norm(o * .3f + vec3{0, 1, 0}), L, .03f, r.i(13), .15f, .6f);
       }
     } else if (kind == GR_STONE) {  // a lump, broken off along a few planes and worn round since; one metre from its middle to its skin
       const int A = lod ? 8 : 16, B = lod ? 5 : 9;
@@ -7253,17 +7323,17 @@ struct Flora {
   }
 
   // ---- their portraits ----
-  // Every kind has a layer of eight pictures: both shapes from two sides, below from the height of a man, above from forty degrees up. What they hold: see portrait() in WOOD_GLSL.
+  // What they hold: see WOOD_GLSL and CANOPY_GLSL. The wood from above is put together out of the simpler models; what stands at its edge stands at the opposite one as well.
   void sit(const Mesh src[GR_TREES][VAR]) {
     for (int k = 0; k < GR_TREES; k++) {
       float w = 0, y1 = 0;
       for (int v = 0; v < VAR; v++)
         for (const Vtx &q : src[k][v].v) w = std::max(w, len(flat(q.p))), y1 = std::max(y1, q.p.y);
       const float h = (y1 + .4f) * .5f;
-      R.wood[k] = {w + .1f, h + .1f, h * .766f + w * .643f * .8f, h - .4f};
+      R.wood[k] = {w + .1f, h + .1f, h - .4f, 0};
     }
     Prog p = makeProg("portraits", VS_SIT, FS_SIT, LEAF_GLSL);
-    const int N = 1024;
+    const int N = 1024, LAYERS = GR_TREES + 3;
     GLuint fb[3], rb[2], half = makeTex(N, N, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glGenFramebuffers(3, fb);
     glGenRenderbuffers(2, rb);
@@ -7278,13 +7348,13 @@ struct Flora {
     glGenTextures(1, &R.port);
     Renderer::tex(TU_WOOD, GL_TEXTURE_2D_ARRAY, R.port);
     for (int l = 0, n = N / 2; n >= 4; l++, n /= 2) {
-      glTexImage3D(GL_TEXTURE_2D_ARRAY, l, GL_RGBA8, n, n, GR_TREES, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+      glTexImage3D(GL_TEXTURE_2D_ARRAY, l, GL_RGBA8, n, n, LAYERS, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
       glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, l);
     }
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
     Renderer::tex(TU_LEAF, GL_TEXTURE_2D_ARRAY, R.leaf);
     p.use();
     glEnable(GL_DEPTH_TEST);
@@ -7292,22 +7362,49 @@ struct Flora {
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_LEQUAL);
-    for (int k = 0; k < GR_TREES; k++) {
-      const vec4 D = R.wood[k];
+    auto sheet = [&](int kind, int var, int lod, const mat4 &VP, vec3 rt, vec3 u) {
+      p.m("uVP", VP), p.v3("uR", rt), p.v3("uU", u);
+      const GpuMesh &g = m[kind][var][lod];
+      glBindVertexArray(g.vao);
+      for (const Chunk &q : g.ch) glDrawElements(GL_TRIANGLES, (GLsizei)q.n[0], GL_UNSIGNED_INT, (void *)(size_t)(q.first[0] * 4));
+    };
+    for (int k = 0; k < LAYERS; k++) {
       glBindFramebuffer(GL_FRAMEBUFFER, fb[0]);
-      glClearColor(0, 0, 0, 0);
+      k > GR_TREES ? glClearColor(.5f, .5f, .06f, .5f) : glClearColor(0, 0, 0, 0);
       glViewport(0, 0, N, N);
       glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-      for (int c = 0; c < 8; c++) {
-        const float a = (c & 1) * PI / 2, up = c > 3 ? 40 * PI / 180 : 0;
-        const vec3 f = vec3{sinf(a) * cosf(up), sinf(up), cosf(a) * cosf(up)}, rt = norm(vec3{f.z, 0, -f.x}), u = cross(f, rt), at{0, D.w, 0};
-        const float hh = c > 3 ? D.z : D.y;
+      p.v2("uTone", 1, 0);
+      const vec3 X_{1, 0, 0}, U_{0, 0, -1};  // from straight above: east is right, north is up
+      for (int c = 0; c < 8 && k < GR_TREES; c++) {
+        const vec4 D = R.wood[k];
+        const float a = (c & 1) * PI / 2, up = c > 3 ? 40 * PI / 180 : 0, hh = c > 3 ? D.y * .766f + D.x * .643f * .8f : D.y;
+        const vec3 f = vec3{sinf(a) * cosf(up), sinf(up), cosf(a) * cosf(up)}, rt = norm(vec3{f.z, 0, -f.x}), at{0, D.z, 0};
         glViewport((c & 3) * N / 4, (c >> 2) * N / 2, N / 4, N / 2);
-        p.m("uVP", mOrtho(-D.x, D.x, -hh, hh, 1, 60) * mLook(at + f * 30.f, at, {0, 1, 0}));
-        p.v3("uR", rt), p.v3("uU", u);
-        const GpuMesh &g = m[k][c >> 1 & 1][0];
-        glBindVertexArray(g.vao);
-        for (const Chunk &q : g.ch) glDrawElements(GL_TRIANGLES, (GLsizei)q.n[0], GL_UNSIGNED_INT, (void *)(size_t)(q.first[0] * 4));
+        sheet(k, c >> 1 & 1, 0, mOrtho(-D.x, D.x, -hh, hh, 1, 60) * mLook(at + f * 30.f, at, {0, 1, 0}), rt, cross(f, rt));
+      }
+      for (int c = 0; c < GR_TREES * VAR && k == GR_TREES; c++) {
+        const float w = R.wood[c / VAR].x;
+        glViewport((c & 3) * N / 4, (c >> 2) * N / 4, N / 4, N / 4);
+        sheet(c / VAR, c % VAR, 0, mOrtho(-w, w, -w, w, 1, 60) * mLook({0, 40, 0}, {0, 0, 0}, U_), X_, U_);
+      }
+      if (k > GR_TREES) {
+        Rng r(k * 7);
+        const float A = 80;
+        const int n = k == LAYERS - 1 ? 15 : 12;
+        const mat4 VP = mOrtho(-A / 2, A / 2, -A / 2, A / 2, 1, 90) * mLook({A / 2, 60, -A / 2}, {A / 2, 0, -A / 2}, U_);
+        for (int j = 0; j < n * n; j++) {
+          const bool firs = k == LAYERS - 1;
+          const int kind = firs ? r.chance(.45f) ? GR_SPRUCE : GR_PINE : r.chance(.62f) ? GR_MAPLE : r.chance(.75f) ? GR_OAK : GR_BIRCH, var = r.chance(.15f);
+          const float x = (j % n + r.r(.05f, .95f)) * A / n, z = -(j / n + r.r(.05f, .95f)) * A / n, yaw = r.r(0, TAU), s = r.r(1.15f, 1.75f) * (kind == GR_PINE ? 1.2f : 1.f), w = R.wood[kind].x * s;
+          p.v2("uTone", r.f(), .75f);
+          for (float a : {-A, 0.f, A})
+            for (float b : {-A, 0.f, A}) {
+              if (x + a < -w || x + a > A + w || z + b > w || z + b < -A - w) continue;
+              mat4 M = mAt({x + a, 0, z + b}, yaw);
+              for (int e = 0; e < 11; e++) M.m[e] *= s;
+              sheet(kind, var, 1, VP * M, {cosf(yaw), 0, -sinf(yaw)}, {-sinf(yaw), 0, -cosf(yaw)});
+            }
+        }
       }
       glBindFramebuffer(GL_READ_FRAMEBUFFER, fb[0]);
       glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb[1]);
@@ -7401,13 +7498,13 @@ struct Woods {
     else if (kind == GR_BIRCH) c = rgb(B_[r.i(3)]);
     else if (kind == GR_PINE) c = rgb(0x5c7446);
     else if (kind == GR_SPRUCE) c = rgb(0x4c6640);
-    else if (kind == GR_FERN) c = lerp(rgb(0x748238), rgb(0xa67a34), r.f());
+    else if (kind == GR_FERN) c = r.chance(.5f) ? lerp(rgb(0x5a6e2c), rgb(0x7c7a36), r.f()) : lerp(rgb(0x8a642e), rgb(0x6c4628), r.f());
     else if (kind == GR_TUFT) c = lerp(rgb(0xb09a5c), rgb(0x8c8a48), r.f());
     else if (kind == GR_REED) c = lerp(rgb(0xa8935a), rgb(0x8a8448), r.f());
     else c = rgb(r.chance(.5f) ? 0x8c6e34 : 0x6a7436);
     return c * r.r(.86f, 1.12f);
   }
-  static vec3 roofHue(float x, float z, float y) { return lerp(lerp(rgb(0xa06030), rgb(0xa88c3e), landNoise(x * .009f + 40, z * .009f)), rgb(0x50663c), firs(x, z, y)); }  // the wood as a whole
+  static vec3 roofHue(float x, float z, float y) { return {landNoise(x * .009f + 40, z * .009f), firs(x, z, y), 0}; }  // the wood as a whole, for the shader: which colours, see hue(), and how many firs
   static void paint(Plant &q, vec3 c) { q.hue[0] = MB::b8(c.x), q.hue[1] = MB::b8(c.y), q.hue[2] = MB::b8(c.z); }
   static float trunk(const Plant &q) {  // how thick it stands, metres from its middle
     static const float T[] = {.32f, .24f, .14f, .24f, .20f, .28f};
@@ -29255,7 +29352,7 @@ struct Kit {
     static Pt mid(const Pt &a, const Pt &b, float s) {
       return {lerp(a.p, b.p, s), lerp(a.n, b.n, s), lerp(a.c, b.c, s), lerp(a.road, b.road, s), lerp(a.dirt, b.dirt, s), lerp(a.tone, b.tone, s), lerp(a.roof, b.roof, s), lerp(a.hue, b.hue, s)};
     }
-    static float roofAt(float x, float z, float w) { return smooth(.45f, .85f, w) * (6.2f + 3.2f * landNoise(x * .083f, z * .083f)); }  // it begins behind the first trees
+    static float roofAt(float x, float z, float w, float road) { return smooth(.45f, .85f, w) * smooth(2.5f, 7.8f, road) * (6.2f + 3.2f * landNoise(x * .083f, z * .083f)); }  // it begins behind the first trees, and low beside a road, for its edge has teeth
     Pt pt(int i, int j, int step, bool far_) const {
       const int a = std::max(0, std::min(Hills::NX - 1, i)), b = std::max(0, std::min(Hills::NZ - 1, j)), l = std::max(0, a - step), r = std::min(Hills::NX - 1, a + step), u = std::max(0, b - step), d = std::min(Hills::NZ - 1, b + step);
       const size_t q = (size_t)b * Hills::NX + a;
@@ -29264,7 +29361,7 @@ struct Kit {
       o.n = norm(vec3{(H.node(l, b) - H.node(r, b)) / (2.f * (r - l)), 1, (H.node(a, u) - H.node(a, d)) / (2.f * (d - u))});
       const HillSpot s = hillSpot(o.p.x, o.p.z);
       o.road = H.road[q] / 16.f, o.dirt = H.dirt[q] / 16.f, o.c = {smooth(.10f, .42f, s.wood), s.rock, 0}, o.tone = s.tone, o.roof = 0;
-      if (far_ && (o.roof = roofAt(o.p.x, o.p.z, s.wood) * (step == 2 && (a % N == 0 || b % N == 0) ? .45f : 1.f)) > 0) o.hue = Woods::roofHue(o.p.x, o.p.z, o.p.y);
+      if (far_ && (o.roof = roofAt(o.p.x, o.p.z, s.wood, o.road) * (step == 2 && (a % N == 0 || b % N == 0) ? .45f : 1.f)) > 0) o.hue = Woods::roofHue(o.p.x, o.p.z, o.p.y);
       return o;
     }
     static uint32_t land(MB &m, const Pt &q) {
@@ -29389,8 +29486,9 @@ struct Kit {
         for (int s = 0; s < N; s += step) {
           const int a = e == 0 ? s : e == 1 ? N + s * W : e == 2 ? N * W + N - s : (N - s) * W, d = e == 0 ? step : e == 1 ? step * W : e == 2 ? -step : -step * W;
           Pt u = P(a), v = P(a + d);
-          if (u.roof > 1 && v.roof > 1) {
-            const uint32_t x = lid(m, u, u.hue, u.roof), y = lid(m, v, v.hue, v.roof), z = lid(m, u, u.hue, -1), w = lid(m, v, v.hue, -1);
+          if (u.roof > 0 || v.roof > 0) {  // also where it is no more than a crack: there is no ground farther in, and the sky would shine through
+            const vec3 hue = u.roof > 0 ? u.hue : v.hue;
+            const uint32_t x = lid(m, u, hue, u.roof > 0 ? u.roof : -1.f), y = lid(m, v, hue, v.roof > 0 ? v.roof : -1.f), z = lid(m, u, hue, -1), w = lid(m, v, hue, -1);
             m.tri(x, z, y), m.tri(y, z, w);
           }
           const uint32_t x = V(a), y = V(a + d);
@@ -29531,7 +29629,7 @@ struct Kit {
       });
       board[B_LEAP] = A.add(320, 130, [](Paint &p) {
         p.all(0x7c6446);
-        p.text("LAKE WANNAGO LEAP", F_MARK, 34, 160, 92, 0xf4ecd8, 300);
+        p.text("LAKE WANNAGO LEAP", F_MARK, 34, 160, 92, 0xf4ecd8, 262);
         p.text("bring a towel", F_MARK, 30, 160, 42, 0xf4ecd8, 280);
       });
       board[B_CABIN] = A.add(260, 110, [=](Paint &p) {
@@ -31422,12 +31520,17 @@ struct World {
     for (auto &t : tile) {
       if (t->kind == TK_MASSIF) continue;
       const bool live = t->state == Tile::LIVE;
-      const GpuMesh *now = live ? &t->mesh : &t->far;
+      float k = live;  // how much of its near look it shows
+      if (live && t->far.n) {
+        k = sat((gTime - t->swap) / SWAP);
+        if (t->going) k = 1 - k;
+        if (t->kind == TK_HILL) k = std::min(k, floorf(smooth(160, 115, eye.y - t->far.c.y) * 4 + .5f) / 4);  // from high above a wood is a roof of crowns, near by as well
+      }
+      const GpuMesh *now = k > 0 ? &t->mesh : &t->far;
       if (!now->n || (!live && t->share <= 0)) continue;
       R.statics.push_back(now);
       if (t->share > 0 && t->share < 1) R.fades.push_back({now, t->share, false});
-      else if (float k = (gTime - t->swap) / SWAP; live && k < 1 && t->far.n) {
-        k = t->going ? 1 - sat(k) : sat(k);
+      else if (k > 0 && k < 1) {
         R.fades.push_back({&t->mesh, k, false});
         R.fades.push_back({&t->far, k, true});
       }

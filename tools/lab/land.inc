@@ -150,4 +150,80 @@ static void land() {
   std::sort(slow.begin(), slow.end());
   printf("drawn against trodden: at most %.4f m off (%.0f %.0f) at %d points; heaviest tile %zu triangles; a tile takes %.1f ms, the slowest %.1f (%s)\n", f.off, f.where.x, f.where.z, f.n, f.tris, slow[slow.size() / 2].first, f.slow, slow.back().second.c_str());
 }
+// The portraits of the trees and the wood from above, as they lie on the card: colours stand for the way a leaf faces, then how light it is.
+static void portraits() {
+  for (int k = 0; k < GR_N; k++) {
+    static const char *N[] = {"oak", "maple", "birch", "pine", "spruce", "snag", "bush", "fern", "tuft", "reed", "stone", "log", "stump"};
+    printf("%-7s", N[k]);
+    for (int l = 0; l < 2; l++)
+      for (int v = 0; v < Flora::VAR; v++) printf(" %6u", flora.m[k][v][l].n / 3);
+    printf(" triangles: both shapes near by, both farther off\n");
+  }
+  const char *d = getenv("LAB_PICS");
+  const int S = 512, L = GR_TREES + 3, W = S * 3, H = S * ((L + 2) / 3);
+  GLuint fb;
+  glGenFramebuffers(1, &fb);
+  glBindFramebuffer(GL_FRAMEBUFFER, fb);
+  std::vector<uint8_t> px((size_t)S * S * 4), a((size_t)W * H * 3), b(a.size());
+  for (int l = 0; l < L; l++) {
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, R.port, 0, l);
+    scr.read(0, 0, S, S, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    for (int y = 0; y < S; y++)
+      for (int x = 0; x < S; x++) {
+        const uint8_t *q = &px[((size_t)y * S + x) * 4];
+        const size_t o = ((size_t)((L - 1 - l) / 3 * S + y) * W + l % 3 * S + x) * 3;
+        const float c = l > GR_TREES ? 1 : q[3] / 255.f;
+        for (int e = 0; e < 3; e++) a[o + e] = (uint8_t)(e < 2 ? q[e] + 70 * (1 - c) : 70 * (1 - c)), b[o + e] = (uint8_t)(l > GR_TREES && e == 2 ? q[3] : q[2] + 70 * (1 - c));
+      }
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glDeleteFramebuffers(1, &fb);
+  png((std::string(d ? d : ".") + "/portraits_faces.png").c_str(), a, W, H), png((std::string(d ? d : ".") + "/portraits_light.png").c_str(), b, W, H);
+}
+// Everything that grows in the hills, set out on a flat meadow: what is small close by, then the trees as models and as portraits.
+static void plants(float hour) {
+  quiet();
+  alone = true;
+  const vec3 at{-2060, 0, 414};
+  W.stream(at, {0, 0, 0}, true);
+  player.toFoot({at.x, W.ground(at.x, at.z, 60).y, at.z + 40}, 0);
+  player.board = false;
+  gEnv.hour = hour;
+  play(.5f);
+  gEnv.hour = hour;
+  Tile *t = nullptr;
+  for (auto &q : W.tile)
+    if (q->state == Tile::LIVE && q->kind == TK_HILL && q->dist(at) <= 0) t = q.get();
+  if (!t) return;
+  const Grove keep = t->plants;
+  auto show = [&](const char *name, std::vector<Plant> p, vec3 eye, vec3 to, float fov) {
+    for (Plant &q : p) q.p = q.p + at, q.p.y = terrainY(q.p.x, q.p.z);
+    t->plants.p = p, t->plants.sort(t->x0, t->z0, 160);
+    seen = from(at + eye + vec3{0, terrainY(at.x + eye.x, at.z + eye.z), 0}, at + to + vec3{0, terrainY(at.x + to.x, at.z + to.z), 0}, fov * RAD);
+    shot(name, 4);
+  };
+  Rng r(9);
+  auto one = [&](int kind, float x, float z, float size, int var = 0) {
+    Plant q;
+    q.p = {x, 0, z}, q.kind = (uint8_t)kind, q.var = (uint8_t)var, q.yaw = r.r(0, TAU), q.size = size, q.rank = 0;
+    Woods::paint(q, Woods::hue(kind, at.x + x * 9, at.z + z * 9, r));
+    return q;
+  };
+  std::vector<Plant> a;
+  for (int i = 0; i < 4; i++) a.push_back(one(GR_FERN, -2.1f + i * .9f, -.2f - (i & 1) * .8f, .8f + i * .15f, i & 1)), a.push_back(one(GR_TUFT, 1.5f + i * .7f, .2f - (i & 1) * .8f, .8f + i * .15f, i & 1));
+  show("plants_low", a, {0, 1.5f, 4.2f}, {.3f, .2f, -.4f}, 50);
+  a.clear();
+  for (int i = 0; i < 3; i++) a.push_back(one(GR_REED, -4.0f + i * .8f, -1.f - (i & 1) * .7f, 1, i & 1)), a.push_back(one(GR_BUSH, -.9f + i * 1.6f, -1.2f - (i & 1) * 1.2f, 1, i & 1));
+  a.push_back(one(GR_STONE, 3.4f, -1, 1)), a.push_back(one(GR_STONE, 5.0f, -2, .7f, 1)), a.push_back(one(GR_STUMP, 2.2f, .8f, 1)), a.push_back(one(GR_LOG, -2.2f, .9f, .8f)), a.push_back(one(GR_MAPLE, 5.6f, -4, .3f)), a.push_back(one(GR_BIRCH, -5.6f, -4, .35f));
+  show("plants_mid", a, {0, 1.7f, 8}, {0, .7f, -1}, 60);
+  static const float AWAY[] = {21, 58, 110};
+  for (int d = 0; d < 3; d++) {
+    a.clear();
+    for (int k = 0; k < GR_TREES; k++) a.push_back(one(k, (k - 2.5f) * 10.5f, -k % 2 * 3.f, k == GR_PINE ? 1.8f : 1.5f, 0));
+    show(fmt("plants_trees%d", d).c_str(), a, {0, 5, AWAY[d]}, {0, 8, 0}, std::min(90.f, 2 * atanf(33 / AWAY[d]) / RAD * .62f));
+  }
+  a.assign(1, one(GR_SPRUCE, 0, 0, 1.6f)), a.push_back(one(GR_PINE, 7, -3, 1.9f));
+  show("plants_firs", a, {-2, 1.7f, 9.5f}, {2, 5.2f, 0}, 75);
+  t->plants = keep;
+}
 }  // namespace lab
