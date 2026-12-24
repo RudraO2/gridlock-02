@@ -70336,6 +70336,17 @@ struct Fauna {
     return L < .05f || W.ray(a + vec3{0, up, 0}, d / L, L, true) >= L;
   }
   static bool parked(const Vehicle &c) { return c.on && c.mode == VM_PARKED && c.s().cls == VC_CAR && c.driver < 0 && dot(c.v, c.v) < .01f && c.up().y > .97f && c.fireT <= 0 && !c.wrecked && !c.siren; }
+  // How far one can run from a along d, at most L: round the trunks of trees, but not through a wall.
+  static float clearWay(vec3 a, vec3 d, float L) {
+    float s = 0;
+    for (int k = 0; k < 5 && s < L; k++) {
+      int who = -1;
+      s += W.ray(a + d * s + vec3{0, .3f, 0}, d, L - s, true, &who);
+      if (who < 0 || !isTrunk(W.sol[who])) break;
+      s += 2 * W.sol[who].hx + .2f;
+    }
+    return std::min(s, L);
+  }
   bool peopleNear(vec3 p, float R) const {
     for (const auto &n : life.folk())
       if (n.on && len(n.p - p) < R) return true;
@@ -70434,7 +70445,7 @@ struct Fauna {
         if (!parked(c) || c.s().cy - c.s().half.y < .14f) continue;
         const vec3 e = flat(c.p - q.p);
         const float L = len(e);
-        if (L > 14 || fabsf(c.p.y - q.p.y) > .5f) continue;
+        if (L > 14 || fabsf(c.p.y - q.p.y) > .5f || clearWay(q.p, e / std::max(L, .1f), L) < L - 1.2f) continue;
         const float s = 6 - L * .5f + 3.5f * dot(e / std::max(L, .1f), off) + r.r(0, 1);
         if (s > best) best = s, q.goal = c.at({c.s().half.x * r.r(-.35f, .35f), 0, 0}), q.goal.y = c.p.y, q.under = true, q.car = c.id, q.gen = c.gen;
       }
@@ -70443,17 +70454,30 @@ struct Fauna {
         q.tree = t, q.goal = {W.sol[t].cx, q.p.y, W.sol[t].cz};
         return true;
       }
-    for (int k = 0; k < 14; k++) {
+    for (int k = 0; k < 20; k++) {  // as far as the way is free; past whoever frightened it only if there is nothing else
       const float a = yawOf(off) + r.r(-1, 1) * (.3f + k * .16f), L = r.r(7, 15) * (n.run > 9 ? 1.8f : 1);
-      vec3 g = q.p + yawDir(a) * L;
+      const vec3 d = yawDir(a), e = flat(q.foe - q.p);
+      const float way = clearWay(q.p, d, L), go_ = way < L ? way - n.wide - .35f : L, by = len(e - d * clampf(dot(e, d), 0, std::max(0.f, go_)));
+      if (go_ < 1.5f) continue;
+      vec3 g = q.p + d * go_;
       const Ground f = W.ground(g.x, g.z, q.p.y + 1.2f);
       g.y = f.y;
       if (g.y < waterY(g.x, g.z) + .05f || f.n.y < .6f || lane(g)) continue;
-      const float s = 3 * dot(norm(flat(g - q.p)), off) + (room(q.p, g, .3f) ? 1.5f : 0) + r.r(0, .7f) - (fabsf(g.y - q.p.y) > 1.5f ? 2 : 0);
+      const float s = 3 * dot(d, off) + 2 * go_ / L + r.r(0, .7f) - (fabsf(g.y - q.p.y) > 1.5f ? 2 : 0) - (by < 1.8f ? 3 : 0);
       if (s > best) best = s, q.goal = g, q.under = false, q.car = -1;
     }
-    if (best < -1e8f) q.goal = q.p + off * 8;
-    return true;
+    return best > -1e8f;
+  }
+  // No way out: it makes itself small, does not take its eyes off what drove it there, and is gone as soon as there is a gap.
+  void corner(Beast &q) {
+    q.doing = DO_HIDE, q.want = 0, q.t = r.r(.8f, 1.6f);
+    strike(q, NATURE[q.kind].wide > .25f ? BP_GO : BP_LOAF);
+  }
+  void flee(Beast &q) {
+    q.high = false;
+    if (!refuge(q)) return corner(q);
+    q.doing = DO_FLEE, q.want = NATURE[q.kind].run * r.r(.75f, 1), q.t = 0, q.stuck = 0;
+    strike(q, BP_GO);
   }
   static bool isTrunk(const Solid &s) { return s.tree(); }
   static float toBark(const Beast &q) { return q.tree < (int)W.sol.size() ? W.sol[q.tree].hx + NATURE[q.kind].wide + .10f : .3f; }  // it is there when it touches the trunk
@@ -70517,10 +70541,7 @@ struct Fauna {
     q.fear = std::max(q.fear, sec), q.foe = from, q.wary = 40;
     if (q.doing == DO_LEAP || q.doing == DO_CLIMB || (q.doing == DO_HIDE && !q.under) || (q.doing == DO_FLEE && q.t > -1.2f)) return;  // one decision at a time: who thinks again at every step stays where he is
     if (q.doing == DO_HIDE && len(flat(q.p - from)) > 1.6f) return;  // it is as well hidden as it can be
-    q.high = false;
-    refuge(q);
-    q.doing = DO_FLEE, q.want = NATURE[q.kind].run * r.r(.75f, 1), q.t = 0, q.stuck = 0;
-    strike(q, BP_GO);
+    flee(q);
   }
   // Legs on the ground: turns towards the goal, goes round what stands in the way. Returns true on arrival.
   bool walk(Beast &q, float dt, float reach) {
@@ -70779,7 +70800,7 @@ struct Fauna {
         if (there || q.stuck > .5f || q.t < -6) {
           if (len(flat(q.p - q.foe)) < 6 + n.shy && q.fear > 0 && q.t > -9) {  // not far enough
             q.stuck = 0;
-            refuge(q);
+            if (!refuge(q)) corner(q);
           } else if (q.under = false, q.tree = -1; !offRoad(q, n.trot))
             settle(q, q.kind == AN_CAT || q.kind == AN_DOG ? BP_SIT : BP_UP, r.r(2, 6)), q.eye = q.foe, q.eyeT = 3;
         }
@@ -70788,6 +70809,10 @@ struct Fauna {
       case DO_HIDE:
         q.sp = damp(q.sp, 0, 8, dt);
         q.yaw += clampf(wrapPi(yawOf(q.foe - q.p) - q.yaw), -2, 2) * dt;  // it keeps an eye on what drove it here
+        if (!q.under && q.fear > 0 && q.t <= 0) {
+          flee(q);
+          break;
+        }
         if (q.t <= 0 && q.fear <= 0) {
           q.under = false, q.car = -1;
           if (vec3 g; stroll(q, 2.5f, 7, 60, g)) {
