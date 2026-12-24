@@ -1,0 +1,457 @@
+// lab suite [parts]: every system of the game is played by script and what comes out is held against limits. A limit says what the game is meant to be, not what it
+// happens to do today: if a change breaks one, either the change is wrong or the aim has moved, and then the limit is changed on purpose, with a reason.
+// Without a word it goes through all parts; it returns 1 if anything is outside. Times are only judged loosely (LAB_SLOW=2 doubles them for a slow machine).
+namespace lab {
+static struct Court {
+  std::string part;
+  int n = 0, all = 0;
+  std::vector<std::string> bad;
+  double t0 = 0;
+  bool open = false;
+  void close() {
+    if (!open) return;
+    open = false;
+    int wrong = 0;
+    for (auto &b : bad) wrong += b.compare(0, part.size() + 1, part + ":") == 0;
+    printf("%-8s %3d limits, %s, %.1f s\n", part.c_str(), n, wrong ? fmt("%d BROKEN", wrong).c_str() : "all kept", gwNow() - t0);
+    fflush(stdout);
+    all += n;
+  }
+  void begin(const char *p) {
+    close();
+    part = p, n = 0, t0 = gwNow(), open = true;
+  }
+  void say(bool ok, const std::string &line) {
+    n++;
+    if (!ok) bad.push_back(part + ": " + line);
+    if (!ok || getenv("LAB_SAY")) printf("  %s %s\n", ok ? "ok    " : "BROKEN", line.c_str());
+  }
+  void want(const std::string &what, float v, float lo, float hi, const char *unit = "") {
+    say(v >= lo && v <= hi, lo <= -1e8f ? fmt("%s is %.4g%s, at most %.4g", what.c_str(), v, unit, hi) : hi >= 1e8f ? fmt("%s is %.4g%s, at least %.4g", what.c_str(), v, unit, lo)
+                                                                                                                       : fmt("%s is %.4g%s, meant to be %.4g to %.4g", what.c_str(), v, unit, lo, hi));
+  }
+  void most(const std::string &what, float v, float hi, const char *unit = "") { want(what, v, -1e9f, hi, unit); }
+  void least(const std::string &what, float v, float lo, const char *unit = "") { want(what, v, lo, 1e9f, unit); }
+  void must(bool ok, const std::string &what) { say(ok, what); }
+} court;
+static float slowness() {
+  const char *s = getenv("LAB_SLOW");
+  return s ? std::max(1.f, (float)atof(s)) : 1;
+}
+
+// ---- driving: quick, planted, forgiving; every car its own --------------------------------
+static void partRoad() {
+  struct Aim {
+    int kind;
+    float quick, slow, stop, grip;  // 0-100 km/h between these, metres from 100 to a stand at most, sideways g at least
+  };
+  static const Aim AIM[] = {{VK_CAB, 5.5f, 9, 36, 1.0f},     {VK_SEDAN, 5.5f, 9, 36, 1.0f},  {VK_COMPACT, 6.5f, 10, 36, 1.0f}, {VK_SPORT, 2.4f, 4, 26, 1.6f},   {VK_MUSCLE, 3.8f, 6, 34, 1.2f}, {VK_SUV, 5.5f, 9, 39, .9f},
+                            {VK_LIMO, 7, 11, 39, .95f}, {VK_POLICE, 4, 6.5f, 32, 1.15f}, {VK_VAN, 6.5f, 11, 40, .9f},      {VK_TRUCK, 9, 15, 44, .8f},      {VK_BUS, 15, 26, 46, .75f}};
+  for (auto &a : AIM) {
+    const Road o = road(a.kind);
+    const std::string n = VEH[a.kind].name;
+    court.want(n + ", 0-100", o.t100, a.quick, a.slow, " s");
+    court.want(n + ", top speed against its data", o.top / (VEH[a.kind].vmax * KMH), .85f, 1.12f);
+    court.most(n + ", 100-0", o.stop, a.stop, " m");
+    court.least(n + ", grip at 72 km/h", o.g[0], a.grip, " g");
+    court.most(n + ", tail at full lock", o.most, 22, " degrees");
+    court.most(n + ", answer to the wheel", o.quick, .6f, " s");
+    court.want(n + ", handbrake for a second turns it by", o.hb[1].turned, 40, 125, " degrees");
+    court.most(n + ", straight again after the handbrake", o.hb[1].home, 1.8f, " s");
+    court.most(n + ", tail after a swerve at 80", o.over, 14, " degrees");
+  }
+}
+// ---- crashes: seen, but the car drives on; out through the windscreen only in the worst -------
+static void partCrash() {
+  const float whole = wall(VK_SEDAN, 15).t100;
+  for (int k : {VK_SEDAN, VK_SPORT, VK_CAB, VK_MUSCLE, VK_SUV}) {
+    const std::string n = VEH[k].name;
+    for (float v : {30.f, 60.f, 100.f}) {
+      const After a = wall(k, v);
+      const std::string w = fmt("%s into a wall at %.0f km/h", n.c_str(), v);
+      court.must(!a.out, w + ": he stays in his seat");
+      court.least(w + ", health", a.health, v < 50 ? .93f : v < 80 ? .85f : .70f);
+      court.must(!a.wheel, w + ": the wheels stay on");
+      court.most(w + ", pull over 100 m", fabsf(a.pull), 3, " m");
+      if (v > 50) court.least(w + ", dent", a.dent, .15f, " m");
+      if (k == VK_SEDAN) court.most(w + ", 0-100 afterwards against a whole one", a.t100 / whole, 1.25f);
+    }
+  }
+  court.must(wall(VK_SEDAN, 160).out, "160 km/h into a wall without a belt: he goes through the windscreen");
+  player.belt = true;
+  court.must(!wall(VK_SEDAN, 160).out, "160 km/h into a wall with the belt on: he stays in");
+  player.belt = false;
+  for (float deg : {10.f, 20.f, 35.f}) {
+    const After a = wall(VK_SEDAN, 90, deg);
+    court.least(fmt("along a wall at %.0f degrees, km/h of 90 that are left", deg), a.left, deg < 30 ? 75 : 55);
+    court.must(!a.out, fmt("along a wall at %.0f degrees: he stays in", deg));
+  }
+  // twenty knocks as in a careless drive through the city: the car must still be one
+  quiet();
+  plane();
+  block({900, 0, 20}, 0, 30, 4, 12);
+  const int i = seat(VK_SEDAN, {900, 0, 0}, PI / 2);
+  Vehicle &c = cars.v[i];
+  for (int k = 0; k < 20; k++) {
+    c.p = {900, W.ground(900, 5, 2).y + .45f, 5}, c.q = qbasis({0, 0, 1}, {0, 1, 0}), c.v = {0, 0, 35 / KMH}, c.w = {0, 0, 0};
+    hands(0, 0);
+    run(1);
+  }
+  court.least("health after twenty knocks at 35 km/h", c.health, .45f);
+  court.must(!(c.broken >> VP_WHEEL_FL & 15), "twenty knocks at 35 km/h: the wheels stay on");
+  court.must(!c.wrecked && c.fireT <= 0, "twenty knocks at 35 km/h: no fire");
+}
+static void partKerb() {
+  for (int k : {VK_SEDAN, VK_SPORT, VK_SUV})
+    for (float deg : {90.f, 30.f, 10.f})
+      for (float v : {30.f, 60.f, 100.f}) {
+        const Hop o = overKerb(k, deg, v);
+        const std::string n = fmt("%s over a kerb at %.0f km/h, %.0f degrees", VEH[k].name, v, deg);
+        court.least(n + ", share of the speed kept", o.kept, .85f);
+        court.most(n + ", lean", o.roll, 14, " degrees");
+        court.most(n + ", off the ground", o.air, .75f, " s");
+        court.least(n + ", health", o.health, .97f);
+        court.most(n + ", dent", o.dent, .06f, " m");
+      }
+}
+// ---- on foot ------------------------------------------------------------------------------
+static void partFeet() {
+  quiet();
+  alone = true;
+  const vec3 at{796, 0, 640};
+  W.stream(at, {0, 0, 0}, true);
+  auto start = [&] {
+    hands(0, 0), key(K_MANUAL, false);
+    player.toFoot({at.x, W.ground(at.x, at.z, 5).y, at.z}, -PI / 2);
+    player.board = false;
+    hero.stamina = 1;
+    mcam.init = false, mcam.yaw = -PI / 2;
+    for (int k = 0; k < 40; k++) game.advance(1 / 60.f, true), clean();
+  };
+  auto pace = [&](float sec) {
+    const vec3 p = hero.p;
+    for (int k = 0; k < (int)(sec * 60); k++) game.advance(1 / 60.f, true), clean();
+    return len(hero.p - p) / sec;
+  };
+  start();
+  key(K_UP, true);
+  pace(.8f);
+  court.want("running", pace(1), 3.4f, 4.6f, " m/s");
+  key(K_MANUAL, true);
+  pace(.8f);
+  court.want("sprinting", pace(1), 6.2f, 7.8f, " m/s");
+  const vec3 p = hero.p;
+  hands(0, 0), key(K_MANUAL, false);
+  for (int k = 0; k < 60; k++) game.advance(1 / 60.f, true), clean();
+  court.most("way to a stand from a sprint", len(hero.p - p), 1.6f, " m");
+  start();
+  key(K_OLLIE, true);
+  float up = 0;
+  const float y0 = hero.p.y;
+  for (int k = 0; k < 70; k++) {
+    if (k == 6) key(K_OLLIE, false);
+    game.advance(1 / 60.f, true), clean();
+    up = std::max(up, hero.p.y - y0);
+  }
+  court.want("jump", up, .55f, 1.5f, " m");
+  court.must(hero.mode == PM_FOOT && fabsf(hero.p.y - y0) < .1f, "he lands on his feet");
+}
+// ---- weapons --------------------------------------------------------------------------------
+static void partArms() {
+  struct Aim {
+    int w;
+    float d;              // where it is at home, metres
+    float shots;          // that put somebody down there, at most
+    float useless;        // from here on it does little: fewer than half of six go down
+  };
+  static const Aim AIM[] = {{WP_PISTOL, 20, 4, 0}, {WP_SMG, 10, 7, 80}, {WP_REVOLVER, 25, 1.6f, 0}, {WP_SHOTGUN, 7, 1.4f, 35}, {WP_RIFLE, 40, 12, 0}, {WP_SNIPER, 90, 1.1f, 0}};
+  for (auto &a : AIM) {
+    const std::string n = ARMS[a.w].name;
+    const Fight f = fight(a.w, a.d, AT_CHEST, 6), h = fight(a.w, std::min(a.d, 15.f), AT_HEAD, 6);
+    court.must(f.down == 6, fmt("%s at %.0f m puts everybody down (%d of 6)", n.c_str(), a.d, f.down));
+    court.most(n + ", shots for that", f.shots, a.shots);
+    court.most(n + ", shots at the head against the chest", h.shots / std::max(1.f, fight(a.w, std::min(a.d, 15.f), AT_CHEST, 6).shots), ARMS[a.w].automatic ? 1.8f : 1.1f);  // a burst climbs off so small a mark
+    if (a.useless > 0) court.most(fmt("%s at %.0f m, down of 6", n.c_str(), a.useless), (float)fight(a.w, a.useless, AT_CHEST, 6).down, 2);
+  }
+  // the magazine: fired empty it is filled by itself, in the time the data says
+  for (int w = WP_PISTOL; w < WP_N; w++) {
+    const WeaponSpec &s = ARMS[w];
+    if (s.kind != WK_GUN) continue;
+    quiet();
+    plane();
+    player.toFoot({900, 0, -300}, 0);
+    tick();
+    hero.has[w] = true, hero.ammo[w] = s.cap, hero.clip[w] = s.mag;
+    player.choose(w);
+    run(.8f);
+    key(K_AIM, true);
+    run(.5f);
+    int fired = 0;
+    float t = 0, empty = -1, full = -1;
+    int was = hero.clip[w];
+    run(30, [&] {
+      t += DT;
+      const bool ready = player.fireT <= 0 && player.loadT < 0 && hero.clip[w] > 0 && empty < 0;
+      game.in.down[K_FIRE] = empty < 0 && (s.automatic || ready);
+      game.in.hit[K_FIRE] = ready && !s.automatic;
+      if (hero.clip[w] < was) fired += was - hero.clip[w];
+      was = hero.clip[w];
+      if (empty < 0 && !hero.clip[w]) empty = t, key(K_FIRE, false);
+      if (empty > 0 && hero.clip[w] == s.mag && player.loadT < 0) full = t;
+      return full > 0;
+    });
+    key(K_FIRE, false), key(K_AIM, false);
+    court.want(fmt("%s, shots from one magazine", s.name), (float)fired, (float)s.mag, (float)s.mag);
+    court.want(fmt("%s, time to load", s.name), full - empty, s.reload * (w == WP_SHOTGUN ? s.mag : 1) * .8f, s.reload * (w == WP_SHOTGUN ? s.mag : 1) * 1.3f + 1.1f, " s");
+    court.want(fmt("%s, seconds between two shots", s.name), empty / std::max(1, fired - 1), s.every * .7f, s.every * 1.35f + .05f);
+  }
+  // what flies: a grenade kills at 3 m and hardly touches at 14, a bottle sets the ground on fire, a rocket does both at 80 m
+  auto victims = [&](float near_, float far_) {
+    quiet();
+    plane();
+    player.toFoot({900, 0, -300}, 0);
+    tick();
+    const int a = life.eject({940 + near_, 0, -300}, PI, player.look), b = life.eject({940, 0, -300 + far_}, PI, player.look);
+    for (int k : {a, b}) life.npc[k].puppet = true, life.npc[k].mode = Life::M_PUPPET, life.npc[k].hp = 1;
+    alone = false;
+    return std::make_pair(a, b);
+  };
+  auto v = victims(3, 14);
+  arsenal.blast({940, .3f, -300}, 1.15f, 7.5f, 0);
+  run(.3f);
+  court.most("grenade, 3 m away: health left", life.npc[v.first].hp, 0);
+  court.least("grenade, 14 m away: health left", life.npc[v.second].hp, .7f);
+  v = victims(.6f, 9);
+  arsenal.fires.clear();
+  arsenal.smash({940, .1f, -300}, 0);
+  court.least("a broken bottle, pools of fire", (float)arsenal.fires.size(), 3);
+  run(4);
+  court.most("in the fire for four seconds: health left", life.npc[v.first].hp, .3f);
+  court.least("9 m from the fire: health left", life.npc[v.second].hp, .9f);
+  alone = true;
+}
+// ---- the law --------------------------------------------------------------------------------
+static void partLaw() {
+  const Siege one = stand_off(1, STANDS, 2, 90);
+  court.must(one.busted == 2, fmt("one star, he stands still: cuffed, not shot (%d cuffed, %d dead of 2)", one.busted, one.dead));
+  court.want("one star, the first officer is there after", one.first, 2, 40, " s");
+  const Siege three = stand_off(3, SHOOTS, 2, 90);
+  court.want("three stars, he shoots back: seconds until it is over", three.end, 12, 90);
+  court.least("three stars, officers there at once", (float)three.most, 4);
+  const Pursuit two = pursuit(2, 2, VK_SEDAN, 70);
+  court.must(two.dead == 0, "two stars at the wheel: nobody shoots him dead within 70 s");
+  court.least("two stars at the wheel, km/h", two.kmh, 45);
+  const Pursuit p = pursuit(3, 3, VK_SEDAN, 90);
+  court.least("three stars at the wheel, what is left of the car after 90 s", p.health, .4f);
+  court.least("three stars at the wheel, km/h", p.kmh, 40);
+  court.want("three stars, cruisers close to him", p.near_, .4f, 6);
+  court.most("three stars, bumps a minute", p.bumps, 45);
+}
+// ---- the street by itself -------------------------------------------------------------------
+static void partTown() {
+  for (const vec3 at : {vec3{611, 0, 330}, vec3{-190, 0, 640}}) {
+    quiet();
+    alone = false;
+    W.stream(at, {0, 0, 0}, true);
+    player.toFoot({at.x - 16, W.ground(at.x - 16, at.z, 5).y, at.z}, 0);
+    traffic.level = 1;
+    float v = 0, still = 0;
+    long n = 0;
+    int bumps = 0;
+    for (int k = 0; k < 60 * 60; k++) {
+      game.advance(1 / 60.f, true);
+      hero.hp = 1;
+      for (auto &e : gEvents.last) bumps += e.type == EV_CRASH && e.mag > 2.5f;
+      if (k < 600 || k % 10) continue;
+      for (auto &a : traffic.ag)
+        if (a.on) v += a.v, still += a.slow > 75, n++;
+    }
+    const std::string w = fmt("traffic at %.0f %.0f", at.x, at.z);
+    court.least(w + ", cars about", n / (3000 / 10.f), 12);
+    court.least(w + ", mean speed", v / std::max(1L, n) * KMH, 7, " km/h");
+    court.most(w + ", share that has waited for over 75 s", still / std::max(1L, n), .06f);
+    court.most(w + ", collisions a minute", (float)bumps, 4);
+  }
+  alone = true;
+}
+// ---- the whole map can be built, and no tile is out of proportion --------------------------
+static bool sane(const Mesh &m) {
+  for (auto &v : m.v)
+    if (!(fabsf(v.p.x) < 1e5f && fabsf(v.p.y) < 1e5f && fabsf(v.p.z) < 1e5f)) return false;
+  return true;
+}
+static void partMap() {
+  tapGl();
+  quiet();
+  alone = true;
+  int seen_ = 0, holes = 0;
+  size_t top = 0;
+  std::string where;
+  std::vector<bool> had(W.tile.size());
+  for (float z = -1400; z <= 1400; z += 220)
+    for (float x = -1950; x <= 2000; x += 220) {
+      W.stream({x, 0, z}, {0, 0, 0}, true);
+      for (size_t i = 0; i < W.tile.size(); i++) {
+        const Tile &t = *W.tile[i];
+        if (t.state != Tile::LIVE || had[i]) continue;
+        had[i] = true, seen_++;
+        const size_t n = (size_t)(t.mesh.n + t.glass.n) / 3;
+        if (n > top) top = n, where = fmt("%.0f %.0f", (t.x0 + t.x1) / 2, (t.z0 + t.z1) / 2);
+      }
+      const float y = W.ground(x, z, 200).y;
+      holes += !(y > -20 && y < 500);
+    }
+  int missing = 0;
+  for (size_t i = 0; i < had.size(); i++)
+    if (const Tile &t = *W.tile[i]; !had[i] && t.kind != TK_WATER) {  // the open water is one piece of its own
+      missing++;
+      if (getenv("LAB_SAY")) printf("  never: kind %d at %.0f..%.0f %.0f..%.0f state %d\n", (int)t.kind, t.x0, t.x1, t.z0, t.z1, (int)t.state);
+    }
+  court.most("tiles that never came", (float)missing, 0);
+  court.must(holes == 0, "there is ground everywhere");
+  court.most(fmt("triangles of the heaviest tile (%s)", where.c_str()), (float)top, 330000);
+}
+// ---- what a picture may cost ----------------------------------------------------------------
+static void partCost() {
+  struct Aim {
+    const char *name;
+    float tris, calls;
+  };
+  static const Aim AIM[] = {{"midtown", 1.25e6f, 1650}, {"times", 1.35e6f, 1650}, {"skate", 1.35e6f, 1650}, {"cpark", 1.35e6f, 1650}, {"drivenight", 1.3e6f, 1650}, {"river", 1.0e6f, 1400}};
+  for (auto &a : AIM)
+    for (auto &p : PLACES) {
+      if (strcmp(p.name, a.name)) continue;
+      const Bill b = bill(p);
+      court.most(std::string(p.name) + ", triangles", (float)b.tris, a.tris);
+      court.most(std::string(p.name) + ", calls", (float)b.calls, a.calls);
+      court.most(std::string(p.name) + ", processor without the driver", b.game + b.draw, 7 * slowness(), " ms");
+    }
+  const Stutter s = ride_(110, 20);
+  court.most("driving through the city at 110: handed over in one picture", s.top, 2.2f, " MB");
+  court.most("driving through the city at 110: 99 of 100 pictures below", s.at(.99f), 9 * slowness(), " ms");
+}
+static void partSmooth() {
+  for (auto &t : smoothness({60, 75, 144})) {
+    const std::string n = fmt("%s at %.0f Hz", t.name.c_str(), t.hz);
+    court.most(n + ", tremble of himself", t.me[1], .20f, " pixels");
+    if (t.name != "looking round") court.most(n + ", tremble of the street", t.near_[1], .60f, " pixels");
+  }
+}
+// ---- a game that is saved is the same game ---------------------------------------------------
+static void partSave() {
+  quiet();
+  SaveData d;
+  d.cash = 4321, d.jobs = 5, d.weapon = WP_RIFLE, d.armor = .5f, d.hour = 21.25f, d.secs = 777, d.look = 2, d.belt = true;
+  d.guns = 1 | 1ull << WP_RIFLE | 1ull << WP_PISTOL, d.ammo[WP_RIFLE] = 91, d.clip[WP_RIFLE] = 17, d.ammo[WP_PISTOL] = 33;
+  d.rides = {{VK_MUSCLE, 0x336699}};
+  const std::string a = Saves::text(d);
+  SaveData q;
+  court.must(Saves::parse(a, q), "what is written can be read");
+  court.must(Saves::text(q) == a, "and says the same");
+  saves.apply(q);
+  const SaveData now_ = saves.take();
+  court.must(now_.cash == 4321 && now_.weapon == WP_RIFLE && now_.ammo[WP_RIFLE] == 91 && now_.clip[WP_RIFLE] == 17 && (now_.guns & d.guns) == d.guns, "money and weapons come back");
+  court.must(now_.rides == d.rides && now_.jobs == d.jobs, "cars and jobs come back");
+  court.want("armour that comes back", now_.armor, .49f, .51f);
+  std::string junk = a.substr(0, a.size() / 2) + "\xff\x01 nonsense 99999999999999999999\n\n";
+  SaveData r;
+  Saves::parse(junk, r);
+  court.must(r.cash >= 0 && r.weapon >= 0 && r.weapon < WP_N, "a damaged file does no harm");
+  saves.apply(SaveData());
+  player.belt = false;
+}
+// ---- sounds -----------------------------------------------------------------------------------
+static void partSound() {
+  snd.begun = false;
+  snd.prepare();
+  while (!snd.settled()) gwSleep(.02);
+  court.most("making every sound", snd.genMs / 1000, 8 * slowness(), " s");
+  int none = 0, broken = 0;
+  float peak = 0;
+  std::string silent;
+  for (int k = 0; k < SX_VOX; k++) {
+    if (k == SX_SCRAPE_CAR || k == SX_SKID) continue;  // these are kept up by the vehicle itself
+    if (snd.bank[k].empty()) none++, silent += " " + std::to_string(k);
+    for (auto &w : snd.bank[k])
+      for (float v : w) broken += !(fabsf(v) < 4), peak = std::max(peak, fabsf(v));
+  }
+  court.must(none == 0, "every sound is there" + silent);
+  court.must(broken == 0, "no sound is out of bounds");
+  court.most("loudest sample", peak, 1.2f);
+  // a shot has to stand out: how far its front is above the loudest twentieth of a second
+  for (int k : {SX_SHOT, SX_SMG, SX_MAGNUM, SX_SHOTGUN, SX_RIFLE, SX_SNIPE})
+    for (auto &w : snd.bank[k]) {
+      float top = 0;
+      for (float v : w) top = std::max(top, fabsf(v));
+      court.least(fmt("front of shot %d above its body", k), 20 * log10f(top / Audio::loudest(w)), 6, " dB");
+    }
+  // ten seconds of a street with shots: nothing may reach the ceiling for long
+  stage({796, 0, 640}, -PI / 2);
+  snd.music = false;
+  alone = false;
+  traffic.level = 1;
+  arm(WP_SMG);
+  tape.start();
+  listen(6, [&](int f) { key(K_AIM, f > 60), key(K_FIRE, f > 120 && f < 260); });
+  key(K_AIM, false), key(K_FIRE, false);
+  size_t loud = 0, wrong = 0;
+  for (size_t i = 0; i < tape.l.size(); i++) loud += std::max(fabsf(tape.l[i]), fabsf(tape.r[i])) > .885f, wrong += !(fabsf(tape.l[i]) <= 1);
+  tape.on = false;
+  court.must(wrong == 0, "the mixer never leaves its bounds");
+  court.most("share of the time at the ceiling", loud / (float)tape.l.size(), .01f);
+  alone = true;
+}
+// ---- models --------------------------------------------------------------------------------------
+static void partModels() {
+  if (!gArms[WP_BAT].n) player.makeGuns();
+  for (int w = 1; w < WP_N; w++) {
+    if (w == WP_DECK) continue;  // his own board
+    const long n = (gArms[w].n + gMoving[w].n) / 3;
+    court.want(fmt("%s, triangles", ARMS[w].name), (float)n, w == WP_GRENADE || w == WP_MOLOTOV || w == WP_KNIFE || w == WP_TIRE || w == WP_BAT ? 60 : 200, 9000);
+  }
+  for (int k = 0; k < VK_N; k++) {
+    if (VEH[k].cls != VC_CAR) continue;
+    court.want(fmt("%s, triangles close by", VEH[k].name), carArt.lod[k][0].whole.n / 3.f, 3000, 60000);
+    court.most(fmt("%s, triangles farther off against close by", VEH[k].name), carArt.lod[k][1].whole.n / (float)std::max(1, carArt.lod[k][0].whole.n), .7f);
+  }
+}
+// ---- pictures (LAB_SEE=1): drawn by Mesa, not black, not burnt out, no error of the driver ------
+static void partEyes() {
+  if (!scr.w) return court.must(true, "no pictures without LAB_SEE=1");
+  const char *names[] = {"sixth", "quay", "midtown", "times", "rainnight", "cpark"};
+  for (auto n : names) {
+    char *w[] = {(char *)n};
+    see(1, w);
+    court.must(shotStats.error == 0, fmt("%s: no OpenGL error (%x)", n, shotStats.error));
+    court.want(fmt("%s, brightness", n), shotStats.mean, 24, 190);
+    court.most(fmt("%s, share of black", n), shotStats.black, .30f);
+    court.most(fmt("%s, share burnt out", n), shotStats.white, .10f);
+  }
+}
+static const struct Part {
+  const char *name;
+  void (*f)();
+} PARTS[] = {{"road", partRoad}, {"crash", partCrash}, {"kerb", partKerb}, {"feet", partFeet}, {"arms", partArms}, {"law", partLaw},     {"town", partTown},
+             {"cost", partCost}, {"smooth", partSmooth}, {"map", partMap}, {"save", partSave}, {"sound", partSound}, {"models", partModels}, {"eyes", partEyes}};
+static int suite(int n, char **want) {
+  if (!n) {  // each part in a game of its own: what one leaves behind cannot spoil the next, and one that crashes does not hide the others
+    std::string bad;
+    int broken = 0;
+    for (auto &p : PARTS) {
+      if (!strcmp(p.name, "eyes") && !getenv("LAB_SEE")) continue;
+      const int r = system(fmt("%s\"%s\" suite %s", strcmp(p.name, "eyes") ? "env -u LAB_SEE " : "", getenv("LAB_SELF"), p.name).c_str());
+      if (r) broken++, bad += std::string(" ") + p.name;
+    }
+    printf(broken ? "NOT GOOD:%s\n" : "the suite is content\n", bad.c_str());
+    return broken != 0;
+  }
+  for (auto &p : PARTS)
+    for (int i = 0; i < n; i++)
+      if (!strcmp(p.name, want[i])) {
+        court.begin(p.name);
+        p.f();
+        court.close();
+      }
+  return !court.bad.empty();
+}
+}  // namespace lab

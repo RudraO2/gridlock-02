@@ -606,7 +606,12 @@ static void tiers() {
 namespace lab {
 // Does what moves on the screen move evenly? At several rates of the screen: how far the player and points of the street lie from the middle between where they were a
 // picture earlier and are a picture later, in pixels of a picture 900 high. Even movement gives next to nothing; what trembles shows at once.
-static void smoothness() {
+struct Tremble {
+  std::string name;
+  float hz, me[2], near_[2], far[2];  // middle and worst twentieth, pixels: himself, the street close by, far off
+};
+static std::vector<Tremble> smoothness(std::vector<float> rates) {
+  std::vector<Tremble> out;
   struct Track {
     std::vector<vec2> p;
     void add(vec3 q) {
@@ -614,14 +619,14 @@ static void smoothness() {
       const float z = std::max(.1f, dot(d, f)), k = 450 / tanf(seen.fov * .5f) / z;
       p.push_back({dot(d, r) * k, dot(d, u) * k});
     }
-    void say(const char *n) const {
+    void say(float *o) const {
       std::vector<float> e;
       for (size_t i = 1; i + 1 < p.size(); i++) {
         const vec2 m = (p[i - 1] + p[i + 1]) * .5f - p[i];
         e.push_back(sqrtf(m.x * m.x + m.y * m.y));
       }
       std::sort(e.begin(), e.end());
-      printf("  %s %.2f / %.2f", n, e[e.size() / 2], e[e.size() * 95 / 100]);
+      o[0] = e.empty() ? 0 : e[e.size() / 2], o[1] = e.empty() ? 0 : e[e.size() * 95 / 100];
     }
   };
   auto scene = [&](const char *name, float hz, float sec, const std::function<void()> &start, const std::function<vec3()> &who, const std::function<void(int)> &each) {
@@ -637,12 +642,12 @@ static void smoothness() {
       if (dot(a - seen.eye, norm(seen.at - seen.eye)) > 12) near_.add(a);
       far.add(b);
     }
-    printf("%-22s %3.0f Hz:", name, hz);
-    me.say("himself"), near_.say("  street close by"), far.say("  far off");
-    printf("\n");
+    Tremble o;
+    o.name = name, o.hz = hz;
+    me.say(o.me), near_.say(o.near_), far.say(o.far);
+    out.push_back(o);
   };
-  printf("middle and worst twentieth, pixels\n");
-  for (float hz : {50.f, 60.f, 75.f, 90.f, 144.f}) {
+  for (float hz : rates) {
     auto foot = [&] { stage({796, 0, 640}, -PI / 2), key(K_UP, true), key(K_MANUAL, true); };
     scene("running", hz, 1, foot, [] { return game.shown.pos + vec3{0, 1, 0}; }, [](int) {});
     int c = 0;
@@ -657,5 +662,11 @@ static void smoothness() {
     key(K_UP, false), key(K_MANUAL, false);
     scene("looking round", hz, 1, [&] { stage({796, 0, 640}, -PI / 2); }, [] { return game.shown.pos + vec3{0, 1, 0}; }, [&](int) { game.in.mx += 420 / hz; });
   }
+  return out;
+}
+static void smooth_() {
+  printf("middle and worst twentieth, pixels\n");
+  for (auto &o : smoothness({50, 60, 75, 90, 144}))
+    printf("%-22s %3.0f Hz:  himself %.2f / %.2f  street close by %.2f / %.2f  far off %.2f / %.2f\n", o.name.c_str(), o.hz, o.me[0], o.me[1], o.near_[0], o.near_[1], o.far[0], o.far[1]);
 }
 }  // namespace lab

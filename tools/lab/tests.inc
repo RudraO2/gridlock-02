@@ -119,111 +119,120 @@ static float dentDepth(const Vehicle &c) {
 }
 
 // ---- how a car drives -------------------------------------------------------------
-static void drive(int from, int to) {
+struct Road {
+  float t50, t100, top, stop;       // seconds to 50 and to 100 km/h, top speed, metres from 100 to a stand
+  float g[2], rate, quick, most;    // full lock at 20 and 30 m/s: sideways g; degrees a second, seconds until nine tenths of it, the worst slip
+  struct { float turned, slip, left, home; } hb[2];  // the handbrake for .4 s and for 1 s: degrees turned, worst slip, km/h left, seconds until it runs straight again
+  float over, off;                  // round something in the road at 80: how far the tail swings, how far off the line it ends
+};
+static Road road(int k) {
+  Road o = {};
+  const VehSpec &s = VEH[k];
   plane();
+  quiet();
+  int i = seat(k, {1000, 0, -800}, PI / 2);
+  Vehicle &c = cars.v[i];
+  run(1);
+  float t = 0;
+  hands(0, 1);
+  run(38, [&] {
+    t += DT;
+    if (!o.t50 && len(c.v) > 50 / KMH) o.t50 = t;
+    if (!o.t100 && len(c.v) > 100 / KMH) o.t100 = t;
+    o.top = std::max(o.top, len(c.v) * KMH);
+    return c.p.z > 850;
+  });
+  // braking
+  quiet();
+  i = seat(k, {500, 0, -600}, PI / 2, 100 / KMH);
+  Vehicle &b = cars.v[i];
+  run(.2f);
+  b.v = yawDir(PI / 2) * (100 / KMH);
+  const vec3 p0 = b.p;
+  hands(0, -1);
+  run(12, [&] { return len(b.v) < .5f; });
+  o.stop = len(b.p - p0);
+  // full lock
+  for (int e = 0; e < 2; e++) {
+    const float v = e ? 30 : 20;
+    if (s.vmax < v + 3) continue;
+    quiet();
+    i = seat(k, {900, 0, -300}, PI / 2, v);
+    Vehicle &q = cars.v[i];
+    run(.3f);
+    std::vector<float> w;
+    hands(1, 1);
+    float sum = 0;
+    int n = 0;
+    float tt = 0;
+    run(2.2f, [&] {
+      tt += DT;
+      hands(1, len(q.v) < v ? 1 : 0);
+      w.push_back(turnRate(q));
+      o.most = std::max(o.most, fabsf(slip(q)));
+      if (tt > 1.2f) sum += turnRate(q) * len(q.v), n++;
+      return false;
+    });
+    o.g[e] = sum / n / 9.81f;
+    if (!e) {
+      o.rate = sum / n / v / RAD;
+      for (size_t j = 0; j < w.size() && !o.quick; j++)
+        if (w[j] > .9f * sum / n / v) o.quick = (j + 1) * DT;
+    }
+  }
+  // handbrake with the wheel turned, then the wheel straight and the throttle down
+  for (int e = 0; e < 2; e++) {
+    quiet();
+    i = seat(k, {900, 0, 300}, PI / 2, 18);
+    Vehicle &h = cars.v[i];
+    run(.3f);
+    float last = h.yaw(), turned = 0, ms = 0;
+    hands(1, 0, true);
+    run(e ? 1 : .4f, [&] {
+      turned += wrapPi(h.yaw() - last);
+      last = h.yaw();
+      ms = std::max(ms, fabsf(slip(h)));
+      return false;
+    });
+    const float left = len(h.v) * KMH;
+    hands(0, 1);
+    const float home = run(4, [&] {
+      turned += wrapPi(h.yaw() - last);
+      last = h.yaw();
+      ms = std::max(ms, fabsf(slip(h)));
+      return fabsf(slip(h)) < 5 && fabsf(turnRate(h)) < .15f;
+    });
+    o.hb[e] = {turned / RAD, ms, left, home};
+  }
+  // round something in the road at 80: left, right, straight. How far the tail swings past where it should
+  quiet();
+  i = seat(k, {900, 0, 300}, PI / 2, 80 / KMH);
+  Vehicle &z = cars.v[i];
+  run(.3f);
+  hands(-1, 1);
+  run(.45f);
+  hands(1, 1);
+  run(.55f);
+  hands(0, 1);
+  run(1.5f, [&] { o.over = std::max(o.over, fabsf(slip(z))); return false; });
+  o.off = fabsf(wrapPi(z.yaw() - PI / 2)) / RAD;
+  hands(0, 0);
+  return o;
+}
+static void drive(int from, int to) {
   printf("%-18s | 0-50 0-100 top | 100-0 m | full lock at 20 m/s: g, deg/s, to 90%% | 30 m/s: g | worst slip | handbrake at 65 km/h for .4 s        and 1 s: turned, slip, km/h left, s until straight | swerve at 80: deg over\n", "car");
   for (int k = from; k < to; k++) {
-    const VehSpec &s = VEH[k];
-    quiet();
-    int i = seat(k, {1000, 0, -800}, PI / 2);
-    Vehicle &c = cars.v[i];
-    run(1);
-    float t50 = 0, t100 = 0, t = 0, top = 0;
-    hands(0, 1);
-    run(38, [&] {
-      t += DT;
-      if (!t50 && len(c.v) > 50 / KMH) t50 = t;
-      if (!t100 && len(c.v) > 100 / KMH) t100 = t;
-      top = std::max(top, len(c.v) * KMH);
-      return c.p.z > 850;
-    });
-    // braking
-    quiet();
-    i = seat(k, {500, 0, -600}, PI / 2, 100 / KMH);
-    Vehicle &b = cars.v[i];
-    run(.2f);
-    b.v = yawDir(PI / 2) * (100 / KMH);
-    const vec3 p0 = b.p;
-    hands(0, -1);
-    run(12, [&] { return len(b.v) < .5f; });
-    const float stop = len(b.p - p0);
-    // full lock
-    float g[2] = {}, rate = 0, quick = 0, most = 0;
-    for (int e = 0; e < 2; e++) {
-      const float v = e ? 30 : 20;
-      if (s.vmax < v + 3) continue;
-      quiet();
-      i = seat(k, {900, 0, -300}, PI / 2, v);
-      Vehicle &q = cars.v[i];
-      run(.3f);
-      std::vector<float> w;
-      hands(1, 1);
-      float sum = 0;
-      int n = 0;
-      float tt = 0;
-      run(2.2f, [&] {
-        tt += DT;
-        hands(1, len(q.v) < v ? 1 : 0);
-        w.push_back(turnRate(q));
-        most = std::max(most, fabsf(slip(q)));
-        if (tt > 1.2f) sum += turnRate(q) * len(q.v), n++;
-        return false;
-      });
-      g[e] = sum / n / 9.81f;
-      if (!e) {
-        rate = sum / n / v / RAD;
-        for (size_t j = 0; j < w.size() && !quick; j++)
-          if (w[j] > .9f * sum / n / v) quick = (j + 1) * DT;
-      }
-    }
-    // handbrake with the wheel turned, then the wheel straight and the throttle down
-    struct { float turned, slip, left, home; } hb[2];
-    for (int e = 0; e < 2; e++) {
-      quiet();
-      i = seat(k, {900, 0, 300}, PI / 2, 18);
-      Vehicle &h = cars.v[i];
-      run(.3f);
-      float last = h.yaw(), turned = 0, ms = 0;
-      hands(1, 0, true);
-      run(e ? 1 : .4f, [&] {
-        turned += wrapPi(h.yaw() - last);
-        last = h.yaw();
-        ms = std::max(ms, fabsf(slip(h)));
-        return false;
-      });
-      const float left = len(h.v) * KMH;
-      hands(0, 1);
-      const float home = run(4, [&] {
-        turned += wrapPi(h.yaw() - last);
-        last = h.yaw();
-        ms = std::max(ms, fabsf(slip(h)));
-        return fabsf(slip(h)) < 5 && fabsf(turnRate(h)) < .15f;
-      });
-      hb[e] = {turned / RAD, ms, left, home};
-    }
-    // round something in the road at 80: left, right, straight. How far the tail swings past where it should
-    quiet();
-    i = seat(k, {900, 0, 300}, PI / 2, 80 / KMH);
-    Vehicle &z = cars.v[i];
-    run(.3f);
-    float over = 0;
-    hands(-1, 1);
-    run(.45f);
-    hands(1, 1);
-    run(.55f);
-    hands(0, 1);
-    run(1.5f, [&] { over = std::max(over, fabsf(slip(z))); return false; });
-    const float off = fabsf(wrapPi(z.yaw() - PI / 2)) / RAD;
-    printf("%-18s | %4.1f %5.1f %4.0f | %5.1f   | %11.2f %8.0f %8.2f     | %6.2f    | %6.0f     | %4.0f %4.0f %4.0f %4.1f               %4.0f %4.0f %4.0f %4.1f | slip %.0f, off line %.0f\n", s.name, t50, t100, top, stop, g[0], rate, quick,
-           g[1], most, hb[0].turned, hb[0].slip, hb[0].left, hb[0].home, hb[1].turned, hb[1].slip, hb[1].left, hb[1].home, over, off);
+    const Road o = road(k);
+    printf("%-18s | %4.1f %5.1f %4.0f | %5.1f   | %11.2f %8.0f %8.2f     | %6.2f    | %6.0f     | %4.0f %4.0f %4.0f %4.1f               %4.0f %4.0f %4.0f %4.1f | slip %.0f, off line %.0f\n", VEH[k].name, o.t50, o.t100, o.top, o.stop, o.g[0], o.rate, o.quick,
+           o.g[1], o.most, o.hb[0].turned, o.hb[0].slip, o.hb[0].left, o.hb[0].home, o.hb[1].turned, o.hb[1].slip, o.hb[1].left, o.hb[1].home, o.over, o.off);
     fflush(stdout);
   }
 }
 
 // ---- what a crash does --------------------------------------------------------------
 struct After {
-  float health, dent, toe, dv, bang, pull, t100, top;
-  bool out, wheel, lamps;
+  float health, dent, toe, dv, bang, pull, t100, top, left;  // left: km/h just after the crash
+  bool out, wheel;
   int gone;
 };
 // Drives the car on after the crash: how far it runs off a straight line in a hundred metres with the hands off the wheel, and how fast it still is.
@@ -260,45 +269,38 @@ static After after(int i, vec3 v0) {
   });
   return a;
 }
+// A car runs into a wall at so many km/h, square on or at a slant, and is driven on.
+static After wall(int kind, float kmh, float deg = 90) {
+  quiet();
+  plane();
+  const bool square = deg > 89;
+  block({900, 0, 20}, 0, square ? 30 : 200, 4, 12);
+  const float a = deg * RAD;
+  const int i = square ? seat(kind, {900, 0, 16 - VEH[kind].half.x - .9f - kmh / KMH * .4f}, PI / 2, kmh / KMH) : seat(kind, {760, 0, 16 - 1.2f - sinf(a) * kmh / KMH * .5f}, a, kmh / KMH);
+  float bang = 0;
+  hands(0, square ? 0 : 1);
+  const vec3 v0 = cars.v[i].v;
+  run(square ? 1.6f : 1.8f, [&] {
+    for (auto &e : gEvents.last)
+      if (e.type == EV_CRASH && e.who == i) bang = std::max(bang, e.mag);
+    return false;
+  });
+  const float left = len(cars.v[i].v) * KMH;
+  After o = after(i, v0);
+  o.bang = bang * KMH, o.left = left;
+  return o;
+}
 static void crash() {
   printf("%-34s | hit    | health | dent  toe  | parts | thrown out | then: 0-100   pull per 100 m\n", "sedan, hands off");
-  auto row = [&](const char *what, float kmh, const After &a, float bang) {
-    printf("%-34s | %3.0f %3.0f | %5.2f  | %.2f %4.1f%s | %2d    | %s | %6.1f %8.1f m\n", fmt("%s at %.0f km/h", what, kmh).c_str(), a.dv, bang * KMH, a.health, a.dent, a.toe,
+  auto row = [&](const char *what, float kmh, const After &a) {
+    printf("%-34s | %3.0f %3.0f | %5.2f  | %.2f %4.1f%s | %2d    | %s | %6.1f %8.1f m\n", fmt("%s at %.0f km/h", what, kmh).c_str(), a.dv, a.bang, a.health, a.dent, a.toe,
            a.wheel ? "*" : " ", a.gone, a.out ? "OUT       " : "          ", a.t100, a.pull);
     fflush(stdout);
   };
-  for (float kmh : {15.f, 30.f, 45.f, 60.f, 80.f, 100.f, 130.f, 160.f}) {
-    quiet();
-    plane();
-    block({900, 0, 20}, 0, 30, 4, 12);
-    const int i = seat(VK_SEDAN, {900, 0, 16 - 3.2f - kmh / KMH * .4f}, PI / 2, kmh / KMH);
-    float bang = 0;
-    hands(0, 0);
-    vec3 v0 = cars.v[i].v;
-    run(1.6f, [&] {
-      for (auto &e : gEvents.last)
-        if (e.type == EV_CRASH && e.who == i) bang = std::max(bang, e.mag);
-      return false;
-    });
-    row("wall, head on", kmh, after(i, v0), bang);
-  }
+  for (float kmh : {15.f, 30.f, 45.f, 60.f, 80.f, 100.f, 130.f, 160.f}) row("wall, head on", kmh, wall(VK_SEDAN, kmh));
   for (float deg : {10.f, 20.f, 35.f}) {
-    const float kmh = 90;
-    quiet();
-    plane();
-    block({900, 0, 20}, 0, 200, 4, 12);
-    const float a = deg * RAD, L = 16 - 1.3f;
-    const int i = seat(VK_SEDAN, {760 + 0 * L, 0, 16 - 1.2f - sinf(a) * kmh / KMH * .5f}, a, kmh / KMH);
-    hands(0, 1);
-    float bang = 0;
-    vec3 v0 = cars.v[i].v;
-    run(1.8f, [&] {
-      for (auto &e : gEvents.last)
-        if (e.type == EV_CRASH && e.who == i) bang = std::max(bang, e.mag);
-      return false;
-    });
-    const float left = len(cars.v[i].v) * KMH;
-    row(fmt("wall at %.0f deg, keeps %.0f km/h,", deg, left).c_str(), kmh, after(i, v0), bang);
+    const After a = wall(VK_SEDAN, 90, deg);
+    row(fmt("wall at %.0f deg, keeps %.0f km/h,", deg, a.left).c_str(), 90, a);
   }
   struct Two {
     const char *what;
@@ -330,34 +332,46 @@ static void crash() {
       return false;
     });
     const float left = dot(cars.v[i].v, vec3{0, 0, 1}) * KMH;
-    row(fmt("%s, keeps %.0f,", q.what, left).c_str(), q.mine, after(i, v0), bang);
+    After a = after(i, v0);
+    a.bang = bang * KMH;
+    row(fmt("%s, keeps %.0f,", q.what, left).c_str(), q.mine, a);
   }
 }
 // Over a kerb 14 cm high and back down, at several speeds and slants.
+struct Hop {
+  float kept, up, air, roll, dent, health, jolt;  // share of the speed, metres off the ground, seconds in the air, degrees
+};
+static Hop overKerb(int k, float deg, float kmh) {
+  quiet();
+  plane();
+  block({900, 0, 0}, 0, 300, 3, CURB);
+  const float a = deg * RAD, d = 3 / tanf(a) + 12;
+  const int i = seat(k, {900 - (deg < 90 ? 8 / tanf(a) : 0), 0, -8}, a, kmh / KMH);
+  Vehicle &c = cars.v[i];
+  const float v0 = len(c.v);
+  Hop o = {};
+  float t = 0;
+  hands(0, 1);
+  run((d + 16 / sinf(a)) / v0, [&] {
+    const bool off = !(c.contact[0] || c.contact[1] || c.contact[2] || c.contact[3]);
+    t = off ? t + DT : 0;
+    o.air = std::max(o.air, t);
+    o.up = std::max(o.up, c.p.y);
+    o.roll = std::max(o.roll, asinf(std::min(1.f, fabsf(c.right().y))) / RAD);
+    o.jolt = std::max(o.jolt, player.shake);
+    return false;
+  });
+  o.kept = len(c.v) / v0, o.dent = dentDepth(c), o.health = c.health;
+  hands(0, 0);
+  return o;
+}
 static void kerb() {
   printf("%-20s | speed kept | highest wheel off the ground, longest in the air | roll | dent  health  jolt\n", "kerb");
   for (int k : {VK_SEDAN, VK_SPORT, VK_SUV})
     for (float deg : {90.f, 30.f, 10.f})
       for (float kmh : {30.f, 60.f, 100.f}) {
-        quiet();
-        plane();
-        block({900, 0, 0}, 0, 300, 3, CURB);
-        const float a = deg * RAD, d = 3 / tanf(a) + 12;
-        const int i = seat(k, {900 - (deg < 90 ? 8 / tanf(a) : 0), 0, -8}, a, kmh / KMH);
-        Vehicle &c = cars.v[i];
-        const float v0 = len(c.v);
-        float up = 0, air = 0, t = 0, roll = 0, jolt = 0;
-        hands(0, 1);
-        run((d + 16 / sinf(a)) / v0, [&] {
-          const bool off = !(c.contact[0] || c.contact[1] || c.contact[2] || c.contact[3]);
-          t = off ? t + DT : 0;
-          air = std::max(air, t);
-          up = std::max(up, c.p.y);
-          roll = std::max(roll, fabsf(c.right().y));
-          jolt = std::max(jolt, player.shake);
-          return false;
-        });
-        printf("%-10s %3.0f km/h %2.0f d | %5.0f %%    | %.2f m %.2f s | %4.1f | %.2f %.2f %.2f\n", VEH[k].name, kmh, deg, 100 * len(c.v) / v0, up, air, asinf(roll) / RAD, dentDepth(c), c.health, jolt);
+        const Hop o = overKerb(k, deg, kmh);
+        printf("%-10s %3.0f km/h %2.0f d | %5.0f %%    | %.2f m %.2f s | %4.1f | %.2f %.2f %.2f\n", VEH[k].name, kmh, deg, 100 * o.kept, o.up, o.air, o.roll, o.dent, o.health, o.jolt);
       }
 }
 // Full lock at a steady speed, tenth by tenth.
@@ -422,67 +436,77 @@ static int stand(vec3 p, float yaw) {
   life.npc[k].mode = Life::M_PUPPET;
   return k;
 }
-// Every gun against somebody who stands still: shots and time until he is down, and how much of what is fired meets him.
+// A gun against somebody who stands d metres off, N times: shots and time until he is down, and how much of what is fired meets him.
+enum { AT_CHEST, AT_HEAD, WALKING };
+struct Fight {
+  float shots, secs, hits;  // each mean; hits: share of the shots
+  int down;
+};
+static Fight fight(int w, float d, int way, int N) {
+  const WeaponSpec &s = ARMS[w];
+  Fight o = {};
+  float hits = 0;
+  for (int n = 0; n < N; n++) {
+    quiet();
+    player.toFoot({900, 0, -300}, 0);
+    tick();
+    hero.has[w] = true;
+    hero.ammo[w] = s.cap;
+    hero.clip[w] = s.mag;
+    player.choose(w);
+    const int k = stand({900 + d, 0, -300}, PI);
+    const int id = life.npc[k].id;
+    auto aimed = [&] {
+      player.camEye = hero.p + vec3{-1.6f, 1.75f, .5f};
+      look(way == AT_HEAD && life.npc[k].rag < 0 ? life.npc[k].p + vec3{0, 1.68f, 0} : player.chestOf(k));
+      game.in.down[K_AIM] = true;
+    };
+    for (int q = 0; q < 70; q++) aimed(), tick();
+    float t = 0;
+    const int a0 = hero.ammo[w];
+    float hp = life.npc[k].hp;
+    while (life.npc[k].on && life.npc[k].id == id && life.npc[k].hp > 0 && t < 9) {
+      aimed();
+      if (way == WALKING) key(K_UP, fmodf(t, 1.2f) < .6f), key(K_DOWN, fmodf(t, 1.2f) >= .6f);
+      const bool ready = player.fireT <= 0 && player.loadT < 0;
+      game.in.down[K_FIRE] = s.automatic || ready;
+      game.in.hit[K_FIRE] = ready;
+      const int a1 = hero.ammo[w];
+      game.tick(true);
+      clean();
+      t += DT;
+      if (hero.ammo[w] < a1 && getenv("LAB_SAY") && !n) printf("\n  %.2f s hp %.2f -> %.2f npc %.2f %.2f %.2f v %.2f mode %d rag %d over %d aimAt %.2f %.2f %.2f gap %.4f cone %.4f", t, hp, life.npc[k].hp, life.npc[k].p.x, life.npc[k].p.y, life.npc[k].p.z, len(life.npc[k].v), (int)life.npc[k].mode, life.npc[k].rag, player.over, player.aimAt.x, player.aimAt.y, player.aimAt.z, player.gap, player.cone());
+      if (hero.ammo[w] < a1 && life.npc[k].hp < hp) hits++;
+      hp = life.npc[k].hp;
+    }
+    o.down += !(life.npc[k].hp > 0);
+    o.shots += a0 - hero.ammo[w];
+    o.secs += t;
+    key(K_FIRE, false), key(K_UP, false), key(K_DOWN, false), key(K_AIM, false);
+  }
+  o.hits = hits / std::max(1.f, o.shots);
+  o.shots /= N, o.secs /= N;
+  dummy = -1;
+  return o;
+}
 static void arms() {
   plane();
   printf("%-16s | mag, reload s | then for each distance: shots to put him down, seconds, share of shots that hit; aimed at the chest, standing | at the head from 15 m | walking, 15 m\n", "");
-  const float D[] = {4, 12, 25, 50, 90};
+  const float D[] = {4, 12, 25, 50, 90, 15, 15};
   for (int w = WP_PISTOL; w < WP_N; w++) {
     const WeaponSpec &s = ARMS[w];
     if (s.kind != WK_GUN) continue;
     printf("%-16s | %2d %4.1f |", s.name, s.mag, w == WP_SHOTGUN ? s.reload * s.mag : s.reload);
     for (int e = 0; e < 7; e++) {
-      const float d = e < 5 ? D[e] : 15;
-      float shots = 0, secs = 0, hits = 0;
-      const int N = 12;
-      int down = 0;
-      for (int n = 0; n < N; n++) {
-        quiet();
-        player.toFoot({900, 0, -300}, 0);
-        tick();
-        hero.has[w] = true;
-        hero.ammo[w] = s.cap;
-        hero.clip[w] = s.mag;
-        player.choose(w);
-        const int k = stand({900 + d, 0, -300}, PI);
-        const int id = life.npc[k].id;
-        auto aimed = [&] {
-          player.camEye = hero.p + vec3{-1.6f, 1.75f, .5f};
-          look(e == 5 && life.npc[k].rag < 0 ? life.npc[k].p + vec3{0, 1.68f, 0} : player.chestOf(k));
-          game.in.down[K_AIM] = true;
-        };
-        for (int q = 0; q < 70; q++) aimed(), tick();
-        float t = 0;
-        const int a0 = hero.ammo[w];
-        float hp = life.npc[k].hp;
-        while (life.npc[k].on && life.npc[k].id == id && life.npc[k].hp > 0 && t < 9) {
-          aimed();
-          if (e == 6) key(K_UP, fmodf(t, 1.2f) < .6f), key(K_DOWN, fmodf(t, 1.2f) >= .6f);
-          const bool ready = player.fireT <= 0 && player.loadT < 0;
-          game.in.down[K_FIRE] = s.automatic || ready;
-          game.in.hit[K_FIRE] = ready;
-          const int a1 = hero.ammo[w];
-          game.tick(true);
-          clean();
-          t += DT;
-          if (hero.ammo[w] < a1 && getenv("LAB_SAY") && !n) printf("\n  %.2f s hp %.2f -> %.2f npc %.2f %.2f %.2f v %.2f mode %d rag %d over %d aimAt %.2f %.2f %.2f gap %.4f cone %.4f", t, hp, life.npc[k].hp, life.npc[k].p.x, life.npc[k].p.y, life.npc[k].p.z, len(life.npc[k].v), (int)life.npc[k].mode, life.npc[k].rag, player.over, player.aimAt.x, player.aimAt.y, player.aimAt.z, player.gap, player.cone());
-          if (hero.ammo[w] < a1 && life.npc[k].hp < hp) hits++;
-          hp = life.npc[k].hp;
-        }
-        down += !(life.npc[k].hp > 0);
-        shots += a0 - hero.ammo[w];
-        secs += t;
-        key(K_FIRE, false), key(K_UP, false), key(K_DOWN, false), key(K_AIM, false);
-      }
-      if (down == N)
-        printf(" %s%.0f m: %.1f %.2fs %.0f%%", e == 5 ? "| " : e == 6 ? "| " : "", d, shots / N, secs / N, 100 * hits / std::max(1.f, shots));
+      const Fight o = fight(w, D[e], e == 5 ? AT_HEAD : e == 6 ? WALKING : AT_CHEST, 12);
+      if (o.down == 12)
+        printf(" %s%.0f m: %.1f %.2fs %.0f%%", e > 4 ? "| " : "", D[e], o.shots, o.secs, 100 * o.hits);
       else
-        printf(" %s%.0f m: %d of %d down, %.0f%%", e == 5 ? "| " : e == 6 ? "| " : "", d, down, N, 100 * hits / std::max(1.f, shots));
+        printf(" %s%.0f m: %d of 12 down, %.0f%%", e > 4 ? "| " : "", D[e], o.down, 100 * o.hits);
       fflush(stdout);
     }
     printf("\n");
   }
-  dummy = -1;
 }
 }  // namespace lab
 namespace lab {
@@ -539,12 +563,17 @@ static void far() {
 }  // namespace lab
 namespace lab {
 // What happens at so many stars: he stands in the street and does nothing, runs, or shoots at whoever he sees. Several goes each.
-static void law(int st, int goes) {
-  static const char *WAY[] = {"stands still", "runs about", "shoots back, rifle", "shoots back, crouched"};
-  for (int way = 0; way < 4; way++) {
-    float first = 0, end = 0, hurt = 0;
-    int dead = 0, busted = 0, kills = 0, most = 0, gas = 0, loads = 0;
-    std::map<int, int> seen_;
+enum { STANDS, RUNS, SHOOTS, CROUCHES };
+struct Siege {
+  float first = 0, end = 0;  // seconds until they are there, and until it is over; means
+  int goes = 0, dead = 0, busted = 0, kills = 0, most = 0, gas = 0, loads = 0;
+  float all = 0;  // seconds of all goes together
+  std::map<int, int> arms;
+};
+static Siege stand_off(int st, int way, int goes, float T = 150) {
+  float first = 0, end = 0;
+  int dead = 0, busted = 0, kills = 0, most = 0, gas = 0, loads = 0;
+  std::map<int, int> seen_;
     for (int g = 0; g < goes; g++) {
       quiet();
       alone = false;
@@ -563,7 +592,6 @@ static void law(int st, int goes) {
       police.raise((float)st, st);
       float t = 0, met = 0;
       bool out[LAW_N] = {};
-      const float T = 150;
       while (t < T && !hero.dead && !hero.busted) {
         hero.heat = std::max(hero.heat, st - .4f);
         police.unseen = 0;
@@ -587,10 +615,8 @@ static void law(int st, int goes) {
           game.in.down[K_AIM] = true;
           game.in.down[K_FIRE] = b >= 0 && fmodf(t, .75f) < .34f;  // bursts, and he is no machine
         }
-        const float h0 = hero.hp;
         tick();
         if (police.tick % 20 == 0) W.stream(hero.p, hero.v);
-        hurt += std::max(0.f, h0 - hero.hp);
         t += DT;
         int n = 0;
         for (int k = 0; k < LAW_N; k++) {
@@ -615,21 +641,33 @@ static void law(int st, int goes) {
       hero.deadT = 0;
       key(K_AIM, false), key(K_FIRE, false), key(K_X, false), key(K_MANUAL, false), hands(0, 0);
     }
-    printf("%d stars, %-22s | met after %4.1f s | over after %5.1f s: %d dead, %d cuffed, %d still standing | %.1f officers down a minute, at most %d there | gas %.0f s | loading %.0f s |", st, WAY[way], first / goes, end / goes, dead, busted, goes - dead - busted, kills * 60 / end, most, (float)gas / goes, (float)loads / goes);
+  alone = true;
+  dummy = -1;
+  Siege o;
+  o.first = first / goes, o.end = end / goes, o.all = end, o.goes = goes, o.dead = dead, o.busted = busted, o.kills = kills, o.most = most, o.gas = gas, o.loads = loads, o.arms = seen_;
+  return o;
+}
+static void law(int st, int goes) {
+  static const char *WAY[] = {"stands still", "runs about", "shoots back, rifle", "shoots back, crouched"};
+  for (int way = 0; way < 4; way++) {
+    const Siege o = stand_off(st, way, goes);
+    printf("%d stars, %-22s | met after %4.1f s | over after %5.1f s: %d dead, %d cuffed, %d still standing | %.1f officers down a minute, at most %d there | gas %.0f s | loading %.0f s |", st, WAY[way], o.first, o.end, o.dead, o.busted, goes - o.dead - o.busted, o.kills * 60 / o.all, o.most, (float)o.gas / goes, (float)o.loads / goes);
     int all = 0;
-    for (auto &q : seen_) all += q.second;
-    for (auto &q : seen_) printf(" %s %d%%", ARMS[q.first].name, 100 * q.second / std::max(1, all));
+    for (auto &q : o.arms) all += q.second;
+    for (auto &q : o.arms) printf(" %s %d%%", ARMS[q.first].name, 100 * q.second / std::max(1, all));
     printf("\n");
     fflush(stdout);
   }
-  alone = true;
-  dummy = -1;
 }
 }  // namespace lab
 namespace lab {
 // A pursuit: he drives away through the real streets at so many stars, along the roads and as fast as a decent player would. What do they manage, and how much
 // is left of his car?
-static void chase(int st, int goes, int kind) {
+struct Pursuit {
+  float secs, km, kmh, health, hurt, near_, bumps, shots, stopped;  // health: what is left of the car, hurt: what he has lost, 0..1; near_: cruisers within 40 m; bumps and shots a minute
+  int goes, dead, busted, wreck, units;
+};
+static Pursuit pursuit(int st, int goes, int kind, float T = 120) {
   float dist = 0, secs = 0, health = 0, near_ = 0, hit = 0, shotsAt = 0, block = 0, stopped = 0, hurt = 0;
   int dead = 0, busted = 0, wreck = 0, lost = 0, units = 0;
   for (int g = 0; g < goes; g++) {
@@ -649,7 +687,6 @@ static void chase(int st, int goes, int kind) {
     Pilot me;
     vec3 to = at;
     float t = 0, stuckT = 0, toT = 0, free_ = 0;
-    const float T = 120;
     vec3 was = c.p;
     while (t < T && !hero.dead && !hero.busted && hero.veh == i && !c.wrecked) {
       hero.heat = std::max(hero.heat, st - .4f);
@@ -698,9 +735,13 @@ static void chase(int st, int goes, int kind) {
     hands(0, 0);
     key(K_OLLIE, false);
   }
-  printf("%d stars, %s: %.0f s and %.1f km each, %.0f km/h; %d dead, %d cuffed, %d burnt out of %d | car %.0f%% well, he lost %.0f%% | %.1f cruisers within 40 m, at most %d; %.1f bumps and %.0f shots a minute; standing %.0f%% of the time\n", st,
-         VEH[kind].name, secs / goes, dist / goes / 1000, dist / secs * 3.6f, dead, busted, wreck, goes, 100 * health / goes, 100 * hurt / goes, near_ / secs, units, hit * 60 / secs, shotsAt * 60 / secs, 100 * stopped / secs);
   alone = true;
   dummy = -1;
+  return {secs / goes, dist / goes / 1000, dist / secs * 3.6f, health / goes, hurt / goes, near_ / secs, hit * 60 / secs, shotsAt * 60 / secs, stopped / secs, goes, dead, busted, wreck, units};
+}
+static void chase(int st, int goes, int kind) {
+  const Pursuit o = pursuit(st, goes, kind);
+  printf("%d stars, %s: %.0f s and %.1f km each, %.0f km/h; %d dead, %d cuffed, %d burnt out of %d | car %.0f%% well, he lost %.0f%% | %.1f cruisers within 40 m, at most %d; %.1f bumps and %.0f shots a minute; standing %.0f%% of the time\n", st,
+         VEH[kind].name, o.secs, o.km, o.kmh, o.dead, o.busted, o.wreck, goes, 100 * o.health, 100 * o.hurt, o.near_, o.units, o.bumps, o.shots, 100 * o.stopped);
 }
 }  // namespace lab

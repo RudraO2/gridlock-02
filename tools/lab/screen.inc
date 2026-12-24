@@ -52,6 +52,10 @@ static void screen(int w, int h) {
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, t[1], 0);
 }
 #include "png.inc"
+static struct {
+  GLenum error = 0;
+  float mean = 0, black = 0, white = 0;  // brightness 0..255; shares of points that are nearly black or nearly white
+} shotStats;
 static void grab(const std::string &name) {
   std::vector<uint8_t> a((size_t)scr.w * scr.h * 4), b((size_t)scr.w * scr.h * 3);
   glBindFramebuffer(GL_FRAMEBUFFER, scr.fb);
@@ -60,7 +64,15 @@ static void grab(const std::string &name) {
     for (int k = 0; k < 3; k++) b[i * 3 + k] = a[i * 4 + k];
   const char *d = getenv("LAB_PICS") ? getenv("LAB_PICS") : "work/lab-pics";
   png((std::string(d) + "/" + name + ".png").c_str(), b, scr.w, scr.h);
-  if (const GLenum e = scr.error()) printf("OpenGL error %x before picture %s\n", e, name.c_str());
+  shotStats = {};
+  for (size_t i = 0; i < b.size(); i += 3) {
+    const float l = b[i] * .3f + b[i + 1] * .59f + b[i + 2] * .11f;
+    shotStats.mean += l, shotStats.black += l < 6, shotStats.white += l > 250;
+  }
+  const float n = b.size() / 3.f;
+  shotStats.mean /= n, shotStats.black /= n, shotStats.white /= n;
+  shotStats.error = scr.error();
+  if (shotStats.error) printf("OpenGL error %x before picture %s\n", shotStats.error, name.c_str());
   printf("picture %s\n", name.c_str());
   fflush(stdout);
 }

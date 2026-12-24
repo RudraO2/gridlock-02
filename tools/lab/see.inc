@@ -52,3 +52,56 @@ static void see(int n, char **want) {
   }
 }
 }  // namespace lab
+namespace lab {
+// lab cars [hour] [rain]: one of each kind in the street, from close by. lab folk [hour]: people from close by.
+static void closeCars(float hour, float rain) {
+  quiet();
+  alone = true;
+  const vec3 at{796, 0, 640};
+  W.stream(at, {0, 0, 0}, true);
+  player.toFoot(at + vec3{0, W.ground(at.x, at.z, 5).y, 30}, -PI / 2);
+  player.board = false;
+  play(.5f);
+  gEnv.rain = gEnv.rate = rain, gEnv.wet = rain;
+  static const struct { int kind; uint32_t col; float turn; } K[] = {{VK_SPORT, 0xb01818, .8f}, {VK_SEDAN, 0x1c2a48, -.6f}, {VK_CAB, 0, 2.4f}, {VK_POLICE, 0, .7f}, {VK_MUSCLE, 0xf2b01a, -2.3f}, {VK_SUV, 0x15161a, .6f}, {VK_VAN, 0xd8d6cc, .9f}, {VK_SPORTBIKE, 0xd8201a, 1.1f}};
+  int n = 0;
+  for (auto &k : K) {
+    for (auto &c : cars.v) c.on = false;
+    const vec3 p{at.x, W.ground(at.x, at.z, 5).y, at.z};
+    const int i = k.col ? cars.spawn(k.kind, p, -PI / 2 + k.turn, VM_PARKED, rgb(k.col)) : cars.spawn(k.kind, p, -PI / 2 + k.turn, VM_PARKED);
+    own(i);
+    play(.6f);
+    gEnv.hour = hour;
+    seen = from(p + vec3{-1.2f, 1.55f, 5.6f}, p + vec3{0, .62f, 0}, 50 * RAD);
+    shot(fmt("car_%d_%s", n++, VEH[k.kind].name), 5);
+  }
+}
+static void folk(float hour) {
+  quiet();
+  alone = false;
+  const vec3 at{500, 0, 250};
+  W.stream(at, {0, 0, 0}, true);
+  player.toFoot({at.x, W.ground(at.x, at.z, 5).y, at.z}, -PI / 2);
+  player.board = false;
+  gEnv.hour = hour, gEnv.rain = gEnv.rate = gEnv.wet = 0;
+  int n = 0;
+  uint32_t had[8] = {};
+  for (int go = 0; go < 60 && n < 8; go++) {
+    play(.5f);
+    for (int i = 0; i < NPC_N && n < 8; i++) {
+      const auto &q = life.npc[i];
+      if (!q.on || len(q.p - hero.p) > 14 || q.rag >= 0) continue;
+      bool old = false;
+      for (uint32_t h : had) old |= h == (uint32_t)q.id + 1;
+      if (old) continue;
+      had[n] = (uint32_t)q.id + 1;
+      gEnv.hour = hour;
+      const vec3 f = yawDir(q.yaw), r{-f.z, 0, f.x};
+      const View keep = seen;
+      seen = from(q.p + f * 1.7f + r * (n & 1 ? .8f : -.6f) + vec3{0, 1.6f, 0}, q.p + vec3{0, n & 2 ? 1.45f : 1.0f, 0}, (n & 2 ? 30 : 58) * RAD);
+      shot(fmt("folk_%d", n++), 4);
+      seen = keep;
+    }
+  }
+}
+}  // namespace lab

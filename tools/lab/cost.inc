@@ -105,6 +105,28 @@ __attribute__((noinline)) static void measured() {
   seen = game.advance(1 / 60.f, true);
   game.draw(seen, 1 / 60.f, 0, 1600, 900, 1);
 }
+struct Bill {
+  float game, draw, worst;  // milliseconds of the processor
+  long calls, tris;
+};
+static Bill bill(const Place &p, int N = 40) {  // what a picture of this place costs on average, without a driver
+  tapGl();
+  R.scale = 1, R.budget = 1e9f;
+  goTo(p);
+  passes.clear();
+  Bill o = {};
+  for (int k = 0; k < N; k++) {
+    const double a = gwNow();
+    seen = game.advance(1 / 60.f, true);
+    const double b = gwNow();
+    game.draw(seen, 1 / 60.f, 0, 1600, 900, 1);
+    const double c = gwNow();
+    clean();
+    o.game += (float)(b - a) * 1000 / N, o.draw += (float)(c - b) * 1000 / N, o.worst = std::max(o.worst, (float)(c - a) * 1000);
+  }
+  for (auto &q : passes) o.calls += q.second.calls / N, o.tris += q.second.tris / N;
+  return o;
+}
 static void cost(const char *only) {
   tapGl();
   R.scale = 1, R.budget = 1e9f;
@@ -227,7 +249,17 @@ static void cost(const char *only) {
 }
 // What stutters: a car goes through the city at a steady speed for a while, and every picture is timed on its own. The driver's time is not in it, but what is handed to
 // it is counted. Then the cuts: into the game, home, to a place far away.
-static void hitch(float kmh) {
+struct Pic {
+  float ms, game, draw, mb;
+  vec3 p;
+  int tiles, k;
+};
+struct Stutter {
+  std::vector<Pic> o;  // quickest first
+  float mb = 0, top = 0;  // megabytes handed over in all, and at most in one picture
+  float at(float share) const { return o[std::min(o.size() - 1, (size_t)(o.size() * share))].ms; }
+};
+static Stutter ride_(float kmh, float secs) {
   tapGl();
   quiet();
   alone = false;
@@ -237,15 +269,10 @@ static void hitch(float kmh) {
   const int i = seat(VK_SEDAN, way[0], -PI / 2, 5);
   traffic.level = 1;
   for (int k = 0; k < 90; k++) play(1 / 60.f);
-  struct Pic {
-    float ms, game, draw, mb;
-    vec3 p;
-    int tiles, k;
-  };
   std::vector<Pic> pic;
   int leg = 0;
   vec3 p = way[0];
-  const int N = (int)(40 * 60);
+  const int N = (int)(secs * 60);
   for (int k = 0; k < N && leg < 6; k++) {
     vec3 d = way[leg + 1] - p;
     const float step = kmh / KMH / 60;
@@ -272,10 +299,16 @@ static void hitch(float kmh) {
     pic.push_back({(float)(e - a) * 1000, (float)(b - a) * 1000, (float)(e - b) * 1000, sent / 1048576.f, p, W.version - v0, k});
     gwSleep(1 / 60. - (gwNow() - a));  // the workers get the time they have in the real game
   }
-  std::vector<Pic> o = pic;
-  std::sort(o.begin(), o.end(), [](const Pic &a, const Pic &b) { return a.ms < b.ms; });
-  float mb = 0, top = 0;
-  for (auto &q : pic) mb += q.mb, top = std::max(top, q.mb);
+  Stutter w;
+  for (auto &q : pic) w.mb += q.mb, w.top = std::max(w.top, q.mb);
+  std::sort(pic.begin(), pic.end(), [](const Pic &a, const Pic &b) { return a.ms < b.ms; });
+  w.o = std::move(pic);
+  return w;
+}
+static void hitch(float kmh) {
+  const Stutter w = ride_(kmh, 40);
+  const auto &o = w.o;
+  const float mb = w.mb, top = w.top;
   printf("%zu pictures at %.0f km/h: half below %.1f ms, 95%% below %.1f, 99%% below %.1f, worst %.1f; %.0f MB of tiles handed over, at most %.1f MB in one picture\n", o.size(), kmh, o[o.size() / 2].ms,
          o[o.size() * 95 / 100].ms, o[o.size() * 99 / 100].ms, o.back().ms, mb, top);
   for (size_t k = 0; k < 14; k++) {

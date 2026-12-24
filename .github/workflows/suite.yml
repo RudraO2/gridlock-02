@@ -1,0 +1,32 @@
+# Plays every system of the game by script on each change and holds what comes out against limits (tools/lab/suite.inc). Red means a limit is broken; which one is
+# shown in the notes of the run. The pictures it takes hang on the run as the artifact "pictures".
+name: suite
+on:
+  push:
+    paths: ['gridlock.cpp', 'tools/lab/**', 'shared/**', 'android/platform.*', 'android/es.cpp', 'windows/gl*', 'voices/voices.pak', 'sounds/sounds.pak', '.github/workflows/suite.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: suite-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q clang libegl1 libgl1-mesa-dri fonts-liberation fonts-dejavu
+      - name: play
+        run: |
+          mkdir -p work/lab-pics; export LAB_O=2 LAB_SLOW=2 LAB_SEE=1 LAB_SIZE=960x540
+          if ! LAB_B=1 bash tools/lab/lab.sh > build.log 2>&1; then echo "::error title=build::$(grep -m6 -A3 error build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')"; exit 1; fi
+          r=0; bash tools/lab/lab.sh suite 2>&1 | grep -vE "^(picture|  [0-9.]+ s$)" | tee suite.txt; [ "${PIPESTATUS[0]}" = 0 ] || r=1
+          echo "::$([ $r = 0 ] && echo notice || echo error) title=suite::$(sed 's/%/%25/g' suite.txt | awk '{printf "%s%%0A",$0}')"
+          exit $r
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: work/lab-pics
