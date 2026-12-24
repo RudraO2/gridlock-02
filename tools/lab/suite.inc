@@ -332,6 +332,42 @@ static void partArms() {
   court.least("9 m from the fire: health left", life.npc[v.second].hp, .9f);
   alone = true;
 }
+// What bullets leave: every round a hole, on the surface it met and looking the way that looks.
+static void partHoles() {
+  struct Aim {
+    const char *name;
+    vec3 from, at, wide;  // wide: how far the rounds are spread
+    int kind;
+    vec3 n;
+  };
+  float kerb = 796;
+  W.stream({796, 0, 640}, {0, 0, 0}, true);
+  while (kerb < 830 && W.ground(kerb, 638, 1).y < .08f) kerb += .02f;
+  const Aim AIM[] = {{"road", {796, 1.7f, 640}, {799, 0, 637}, {.4f, 0, .4f}, Fx::IN_ROAD, {0, 1, 0}},
+                     {"kerb", {kerb - 2, 1.1f, 638}, {kerb, .075f, 638}, {0, .03f, .7f}, Fx::IN_STONE, {-1, 0, 0}},
+                     {"shop window", {-80, 1.5f, 47}, {-76, 1.6f, 48}, {0, .4f, .8f}, Fx::IN_GLASS, {-1, 0, 0}}};
+  for (auto &a : AIM) {
+    quiet();
+    alone = true;
+    W.stream(a.from, {0, 0, 0}, true);
+    player.toFoot(onLand(a.from + vec3{0, 1, 0} - norm(flat(a.at - a.from)) * 3.f), 0);
+    play(.2f);
+    const long n0 = fx.holed;
+    Rng q(5);
+    for (int i = 0; i < 9; i++) player.bullet(a.from, norm(a.at + a.wide * vec3{q.r(-1, 1), q.r(-1, 1), q.r(-1, 1)} - a.from), 60, 35, 0, -1);
+    const int n = (int)(fx.holed - n0);
+    float off = 0;
+    int right = 0;
+    for (long i = n0; i < fx.holed; i++) {
+      const Fx::Hole &h = fx.hole[i % Fx::HOLES];
+      right += h.kind == a.kind && dot(h.n, a.n) > .95f;
+      if (a.n.y > 0) off = std::max(off, fabsf(h.p.y - W.ground(h.p.x, h.p.z, h.p.y + .3f).y));
+    }
+    court.least(fmt("nine rounds into the %s, holes", a.name), (float)n, 6);  // two into the same place are one
+    court.least(fmt("nine rounds into the %s, holes that look the right way", a.name), (float)right, (float)n);
+    if (a.n.y > 0) court.most(fmt("holes in the %s, off its surface", a.name), off, .01f, " m");
+  }
+}
 // ---- the law --------------------------------------------------------------------------------
 static void partLaw() {
   const Siege one = stand_off(1, STANDS, 2, 90);
@@ -502,6 +538,41 @@ static void partSound() {
   court.must(wrong == 0, "the mixer never leaves its bounds");
   court.most("share of the time at the ceiling", loud / (float)tape.l.size(), .01f);
   alone = true;
+  // places that can be heard: music comes out of an open door whole and through a wall as its bass, nothing drowns the street, and four of them at once cost next to nothing
+  const double t0 = gwNow();
+  for (int k = 0; k < VE_N; k++) {
+    const VenueSound o = venueSound(k, false);
+    const std::string n = VENUE_NAME[k];
+    const float a = Ears::PLACE[k].loud;
+    court.want(n + ", loudness at the door", o.open * a, .010f, .11f);
+    court.most(n + ", highest point", o.peak * a, .6f);
+    if (k < VE_KITCHEN || k == VE_ARCADE) court.most(n + ", through the wall against at the door", o.shut / o.open, .85f);
+    if (k < VE_KITCHEN) court.least(n + ", share of the bass through the wall", o.low, .6f);
+  }
+  court.most("one place, a second of sound", (float)((gwNow() - t0) * 1000 / (VE_N * 24)), 6 * slowness(), " ms");
+  struct Aim {
+    const char *name;
+    vec3 at;
+    float hour;
+    bool music;
+  };
+  for (const Aim &a : {Aim{"before the bar on 10th Avenue at nine in the evening", {-79, 0, 36}, 21, true}, Aim{"the same place in the morning", {-79, 0, 36}, 9, false}, Aim{"the lawn of the park", {600, 0, -960}, 21, false}}) {
+    quiet();
+    gEnv.hour = a.hour;
+    W.stream(a.at, {0, 0, 0}, true);
+    player.toFoot(onLand(a.at + vec3{0, 1, 0}), 0);
+    mcam.init = false;
+    listen(1.5f);
+    bool music = false;
+    for (const VenueIn &v : ears.spots) music = music || (v.gain > .01f && v.kind < VE_KITCHEN);
+    court.must(music == a.music, fmt("%s %s music", a.name, a.music ? "has" : "has no"));
+  }
+  // the cathedral strikes twelve
+  quiet();
+  gEnv.hour = 11.995f, gEnv.rate = .5f;
+  int strokes = 0, was = 0;
+  listen(40, [&](int) { strokes += ears.tolls < was, was = ears.tolls; });
+  court.want("strokes of the bell at noon", strokes + (was == 0 ? 1 : 0), 12, 12);
 }
 // ---- models --------------------------------------------------------------------------------------
 static void partModels() {
@@ -649,6 +720,45 @@ static void partEyes() {
     court.most(fmt("%s, share burnt out", n), shotStats.white, .10f);
   }
 }
+// ---- on the water and in the air: quick, forgiving, and a way out for everybody ----
+static void partCraft() {
+  static const struct { int kind; float top[2], bend[2], lean[2], air; } AIM[] = {{VK_RUNABOUT, {70, 90}, {11, 24}, {18, 36}, .3f}, {VK_JETSKI, {80, 102}, {6, 15}, {30, 50}, .45f}, {VK_HARBOR, {66, 92}, {16, 32}, {8, 24}, .2f}};
+  for (auto &a : AIM) {
+    const Sailed o = sail(a.kind);
+    const Leap l = leap(a.kind);
+    const std::string n = VEH[a.kind].name;
+    court.want(n + ", top speed", o.top * KMH, a.top[0], a.top[1], " km/h");
+    court.most(n + ", up on the step", o.plane, 7.5f, " s");
+    court.want(n + ", radius of a full turn", o.turn, a.bend[0], a.bend[1], " m");
+    court.least(n + ", share of its speed left in it", o.bend / o.top, .45f);
+    court.want(n + ", leans in it by", o.lean, a.lean[0], a.lean[1], " degrees");
+    court.want(n + ", runs on without the engine for", o.coast, 50, 190, " m");
+    court.most(n + ", leaves quiet water for", o.air, .12f, " s");
+    court.want(n + ", over a ship's wake it flies for", l.t, a.air, 1.6f, " s");
+    court.most(n + ", and lies askew when it is back by", l.askew, 45, " degrees");
+    court.most(n + ", and has lost of its health", l.hurt, .05f);
+  }
+  const Flown f = fly();
+  court.most("the helicopter is off the ground after", f.start, 5, " s");
+  court.want("it climbs", f.climb, 6, 12, " m/s");
+  court.want("its top speed", f.top * KMH, 180, 260, " km/h");
+  court.most("it stops within", f.stop, 300, " m");
+  court.want("it turns by", f.turn, 60, 140, " degrees a second");
+  court.most("hands off for ten seconds it drifts", f.drift, 3, " m");
+  court.most("and lies askew by", f.sway, 4, " degrees");
+  court.most("SHIFT all the way down: it touches at", f.bump, 3.5f, " m/s");
+  court.least("and is as good as new", f.whole, .99f);
+  court.must(f.out, "he gets out of it on the ground");
+  court.must(leapOut(), "he gets out of it at sixty metres as well");
+  const Voyage v = voyage();
+  court.must(v.offered, "from the dock a boat can be taken (" + v.where + ")");
+  court.must(v.taken && v.dock, "he steps in, and out onto the dock again");
+  court.must(v.away && v.hp > .99f, "nothing is in the way out to the river");
+  court.must(v.swims && v.again, "he goes overboard, and climbs back in");
+  court.most("at three stars a launch comes after", v.came, 32, " s");
+  court.most("it gets as close as", v.close, 25, " m");
+  court.must(v.caught, "and takes him once he lies still");
+}
 static const struct Part {
   const char *name;
   void (*f)();
@@ -661,6 +771,7 @@ static const struct Part {
     {"feet", partFeet},
     {"arms", partArms},
     {"law", partLaw},
+    {"craft", partCraft},
     {"town", partTown},
     {"cost", partCost},
     {"smooth", partSmooth},
@@ -670,6 +781,7 @@ static const struct Part {
     {"models", partModels},
     {"zoo", partZoo},
     {"fire", partFire},
+    {"holes", partHoles},
     {"eyes", partEyes},
 };
 static int suite(int n, char **want) {

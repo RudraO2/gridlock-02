@@ -6,6 +6,8 @@
 #include "screen.inc"
 #include "tests.inc"
 #include "looks.inc"
+#include "tour.inc"
+#include "craft.inc"
 #include "cost.inc"
 #include "cut.inc"
 #include "ear.inc"
@@ -48,6 +50,7 @@ static const struct Test {
     {"far", "", false, [](const Args &) { return far(), 0; }},
     {"armory", "[weapon]", true, [](const Args &q) { const int w = q.whole(2, -1); return armoury(w < 0 ? 1 : w, w < 0 ? WP_N : w + 1), 0; }},
     {"guns", "[weapon]", true, [](const Args &q) { const int w = q.whole(2, -1); return guns(w < 0 ? 1 : w, w < 0 ? WP_N : w + 1), 0; }},
+    {"holes", "[hour]", true, [](const Args &q) { return holes(q.num(2, 14)), 0; }},
     {"blasts", "", true, [](const Args &) { return blasts(), 0; }},
     {"boom", "[hour]", true, [](const Args &q) { return booms(q.num(2, 15)), 0; }},
     {"gas", "", true, [](const Args &) { return gasOnly(), 0; }},
@@ -60,6 +63,14 @@ static const struct Test {
     {"film", "job", true, [](const Args &q) { return film(q.whole(2, 1)), 0; }},
     {"first", "", true, [](const Args &) { return first(), 0; }},
     // looks
+    {"crafts", "[hour] [name]", true, [](const Args &q) { return crafts(q.num(2, 15), q.word(3)), 0; }},
+    {"wakes", "[hour]", true, [](const Args &q) { return wakes(q.num(2, 15)), 0; }},
+    {"signs", "[page]", true, [](const Args &q) { return signs(q.whole(2, -1)), 0; }},
+    {"boats", "", false, [](const Args &) { return boats(), 0; }},
+    {"riverlaw", "[hour]", true, [](const Args &q) { return riverLaw(q.num(2, 21)), 0; }},
+    {"voyage", "", false, [](const Args &) { return voyageShow(), 0; }},
+    {"flight", "", false, [](const Args &) { return flight(), 0; }},
+    {"tour", "[hour] [rain] [names]", true, [](const Args &q) { return tour(q.num(2, 15), q.num(3, 0), std::max(0, q.n - 4), q.a + 4), 0; }},
     {"see", "[places]", true, [](const Args &q) { return see(q.n - 2, q.a + 2), 0; }},
     {"what", "x y z yaw pitch", false, [](const Args &q) { return what({q.num(2, 0), q.num(3, 1.7f), q.num(4, 0)}, q.num(5, 0), q.num(6, 0)), 0; }},
     {"folk", "[hour]", true, [](const Args &q) { return folk(q.num(2, 15)), 0; }},
@@ -85,6 +96,7 @@ static const struct Test {
     {"hear-guns", "", false, [](const Args &) { return hearGuns(), 0; }},
     {"hear-car", "[kind]", false, [](const Args &q) { return hearCar(q.whole(2, VK_SEDAN)), 0; }},
     {"hear-street", "", false, [](const Args &) { return hearStreet(), 0; }},
+    {"hear-venues", "", false, [](const Args &) { return hearVenues(), 0; }},
     {"hear-trouble", "", false, [](const Args &) { return hearTrouble(), 0; }},
     {"hear-hits", "", false, [](const Args &) { return hearHits(), 0; }},
     {"hear-zoo", "", false, [](const Args &) { return hearZoo(), 0; }},

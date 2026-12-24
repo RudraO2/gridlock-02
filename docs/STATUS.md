@@ -4,7 +4,7 @@ Everything is on **one branch, `ccr-6219c4dc-81r04n`**: the four graphics branch
 
 ## What only the owner can do
 1. Start the newest build. GitHub, *Actions*: the run "windows" holds `gridlock.exe` (one file, nothing to install), the run "android" holds `gridlock02.apk`.
-2. OPTIONS, *TIMES: ON* shows what a picture costs. On the GTX 1650 at HIGH the limits are 13 ms graphics and 6 ms processor. Good places to look: Times Square at night, 12th Avenue by the river, 5th Avenue at noon, a chase with three stars.
+2. OPTIONS, *Cost of a picture* (SHOWN / OFF) puts the times on the screen. On the GTX 1650 at HIGH the limits are 13 ms graphics and 6 ms processor. Good places to look: Times Square at night, 12th Avenue by the river, 5th Avenue at noon, a chase with three stars.
 3. Listen: guns, engines, crashes, animals. They were judged by spectrum and loudness only, never by ear.
 4. Try the phone, keyboard and gamepad by hand. Say what feels wrong; a test cannot feel.
 
@@ -13,10 +13,11 @@ Everything is on **one branch, `ccr-6219c4dc-81r04n`**: the four graphics branch
 |---|---|---|
 | Graphics | light, streets, fronts, trees, water with waves, evenings, car paint, people, fire and smoke, animals. Quality LOW, MEDIUM, HIGH, chosen by a measurement at the first start | `reports/gfx_*.md` |
 | Cars | every kind drives in its own way (table `FEEL`), damage shows but hardly slows, thrown out only when more than 100 km/h are gone at once; parked cars everywhere are real ones, also on roofs and in yards | `reports/feel.md` |
+| Boats, helicopter | a runabout, a jet ski, the launch of the harbour police and a light helicopter to take and drive; wakes to jump over; launches that chase him on the river | `reports/craft.md` |
 | Weapons | 14, each with its own mechanics, from one table (`ARMS`); models built like the real thing (`Armory`); shooting from vehicles | `reports/combat.md` |
 | Police | five stars, search circle, pursuit, roadblocks, helicopter, arrests; held to numbers | `reports/combat.md` |
 | Story | 17 jobs (five of them Sal's, one for each kind of gun), side jobs, a shooting range. A new game begins on foot | `reports/world.md` |
-| Sound | guns, blasts, hits, engines, animals, recorded doors and tyres | `tools/lab/ear.inc`, `tools/sound` |
+| Sound | guns, blasts, hits, engines, boats, helicopter, animals, the places of the city (bars, clubs, stadium, bells), recorded doors and tyres | `tools/lab/ear.inc`, `tools/sound` |
 | Android | the whole game: touch, gamepad, pause, sound; starts in a real Android 14 | `reports/mobile.md` |
 | Animals | 14 kinds, by place and hour | `reports/wild.md` |
 | Speed | far people and cars on several cores, tiles sent in slices, cheaper shadows; processor limits in the suite | `reports/gfx_speed.md` |
@@ -27,10 +28,10 @@ Everything is on **one branch, `ccr-6219c4dc-81r04n`**: the four graphics branch
 - A limit says what the game is meant to be. If a change breaks one, either the change is wrong or the aim has moved, and then the limit is changed on purpose, with a reason.
 
 ## Next
-1. Fire that spreads, then mountains and woods outside the city with their animals (in work, branch-local; `reports/wild.md`).
-2. Graphics: light of an explosion on fronts at night, muzzle flash close by, rust blotches on dark panels, far skyline.
-3. Sound of the city: what is heard where, by day and by night.
-4. Weapons: bullet holes, a heavy blow and a parry, a second gun shop, icons from the models.
+1. Mountains, a lake and woods outside the city with their animals (in work; `reports/wild.md`), then their sound.
+2. A parachute for whoever jumps out of the helicopter (in work).
+3. Graphics: light of an explosion on fronts at night, a critical look at every district by day and night (`lab tour`).
+4. Weapons: a heavy blow and a parry, a second gun shop, icons from the models.
 5. Speed: the traffic after a jump across the map in slices, meshes built when first needed.
 6. After a test on the graphics card: tune, then `main`.
 

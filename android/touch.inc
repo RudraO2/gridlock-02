@@ -66,16 +66,21 @@ struct Touch {
     } else if (m == PM_CAR || m == PM_BIKE) {
       const Vehicle *c = hero.veh >= 0 ? &cars.v[hero.veh] : nullptr;
       const int cls = c ? c->s().cls : VC_CAR;
-      add(K_UP, -1, cls == VC_BICYCLE ? "PEDAL" : "GAS", 108, 132, 66);
-      add(K_DOWN, -1, "BRAKE", 254, 100, 52);
-      if (cls == VC_BICYCLE) {
-        add(K_OLLIE, -1, "HOP", 112, 290, 48);
-        add(K_KICK, -1, "TRICK", 236, 238, 44, FLICK);
-        add(K_MANUAL, -1, "MANUAL", 372, 176, 38);
+      if (cls == VC_HELI) {  // the stick leans it
+        add(K_OLLIE, -1, "UP", 108, 176, 62);
+        add(K_MANUAL, -1, "DOWN", 176, 66, 48);
       } else {
-        add(K_OLLIE, -1, cls == VC_CAR ? "DRIFT" : "SLIDE", 112, 290, 46);
-        if (cls != VC_CAR) add(K_MANUAL, -1, "WHEELIE", 372, 176, 38);
-        add(K_HORN, -1, c && c->kind == VK_POLICE ? "SIREN" : "HORN", 350, 262, 32);
+        add(K_UP, -1, cls == VC_BICYCLE ? "PEDAL" : "GAS", 108, 132, 66);
+        add(K_DOWN, -1, cls == VC_BOAT ? "ASTERN" : "BRAKE", 254, 100, 52);
+        if (cls == VC_BICYCLE) {
+          add(K_OLLIE, -1, "HOP", 112, 290, 48);
+          add(K_KICK, -1, "TRICK", 236, 238, 44, FLICK);
+          add(K_MANUAL, -1, "MANUAL", 372, 176, 38);
+        } else {
+          if (cls != VC_BOAT) add(K_OLLIE, -1, cls == VC_CAR ? "DRIFT" : "SLIDE", 112, 290, 46);
+          if (cls == VC_MOTO) add(K_MANUAL, -1, "WHEELIE", 372, 176, 38);
+          add(K_HORN, -1, c && patrol(c->kind) ? "SIREN" : "HORN", 350, 262, 32);
+        }
       }
       add(K_ENTER, -1, "OUT", 372, 84, 36);
       if (Player::oneHanded(w) && hero.ammo[w] > 0 && cls != VC_BICYCLE) add(K_FIRE, gunIcon(w), "", 236, 222, 46, SHOOT);
@@ -289,7 +294,8 @@ struct Touch {
       if (player.wheelOn && !open && !want[K_T]) want[K_T] = false;
       const bool walks = s.mode == PM_FOOT || s.mode == PM_SWIM;
       if (held && walks && rim > .22f) want[K_MANUAL] = true;  // pushed all the way: he runs
-      if (s.mode == PM_BOARD || hero.riding())
+      const bool heli = hero.riding() && hero.veh >= 0 && cars.v[hero.veh].s().heli();
+      if (s.mode == PM_BOARD || (hero.riding() && !heli))
         in.sx = st.x, in.sy = 0;
       else
         in.sx = st.x, in.sy = st.y;

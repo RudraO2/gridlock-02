@@ -755,3 +755,63 @@ static void smooth_() {
     printf("%-22s %3.0f Hz:  himself %.2f / %.2f  street close by %.2f / %.2f  far off %.2f / %.2f\n", o.name.c_str(), o.hz, o.me[0], o.me[1], o.near_[0], o.near_[1], o.far[0], o.far[1]);
 }
 }  // namespace lab
+namespace lab {
+// lab holes [hour]: what bullets leave on stone, glass, wood, asphalt, an iron post and a car, from two metres and from eight.
+static void holes(float hour) {
+  auto rounds = [](vec3 from, vec3 at, int n, float spread, float dmg) {
+    Rng q(77);
+    for (int i = 0; i < n; i++) {
+      const vec3 d = norm(at + q.dir() * (spread * q.f()) - from);
+      player.bullet(from, d, 60, dmg, 0, -1);
+    }
+  };
+  struct Spot_ {
+    const char *name;
+    vec3 stand, at;
+    float dmg;
+  };
+  for (const Spot_ &s : {Spot_{"stone", {-79.2f, 1.6f, 28}, {-76, 1.7f, 30}, 35}, Spot_{"glass", {-80, 1.5f, 47}, {-76, 1.6f, 48}, 35}, Spot_{"road", {796, 1.7f, 640}, {799, 0, 637}, 45}, Spot_{"wood", {600, 0, -960}, {0, 0, 0}, 35}}) {
+    quiet();
+    alone = true;
+    gEnv.hour = hour;
+    vec3 eye = s.stand, at = s.at;
+    W.stream(eye, {0, 0, 0}, true);
+    if (len(at) < 1) {  // the nearest trunk
+      float best = 1e9f;
+      W.near(eye.x, eye.z, 60, [&](int, const Solid &q) {
+        if (q.surf == SF_WOOD && q.t == SOL_CYL && len(vec3{q.cx, 0, q.cz} - flat(eye)) < best) best = len(vec3{q.cx, 0, q.cz} - flat(eye)), at = {q.cx, W.ground(q.cx + 1, q.cz, 5).y + 1.4f, q.cz};
+        return false;
+      });
+      eye = at + vec3{1.9f, .1f, 1.2f};
+    }
+    player.toFoot(onLand(eye + vec3{0, 1, 0} - norm(flat(at - eye)) * 3.f), 0);
+    play(.3f);
+    rounds(eye, at, 9, .45f, s.dmg);
+    if (s.at.y == 0 && s.at.x > 700) rounds(eye, at + vec3{1, 0, 1}, 9, .5f, 9);  // and a load of shot
+    play(1.2f);
+    gEnv.hour = hour;
+    const vec3 to = norm(at - eye);
+    seen = from(at - to * 2.1f + vec3{0, .15f, 0}, at, .75f);
+    shot(fmt("holes_%s_near", s.name));
+    seen = from(at - to * 6.5f + vec3{0, .8f, 0}, at, .75f);
+    shot(fmt("holes_%s_far", s.name));
+  }
+  quiet();
+  alone = true;
+  gEnv.hour = hour;
+  const int c = seat(VK_SEDAN, {796, 0, 640}, -PI / 2);
+  hero.veh = -1;
+  cars.v[c].driver = DR_NONE;
+  player.toFoot(onLand({790, 1, 646}), 0);
+  play(.5f);
+  const Vehicle &v = cars.v[c];
+  rounds(v.p + vec3{-5, 1.3f, .5f}, v.p + vec3{0, .62f, .4f}, 12, .8f, 35);
+  play(1);
+  seen = from(v.p + vec3{-3.2f, 1.3f, .9f}, v.p + vec3{0, .6f, .2f}, .75f);
+  shot("holes_car");
+  cars.v[c].v = {0, 0, -9}, cars.v[c].mode = VM_SIM;
+  play(.8f);
+  seen = from(v.p + vec3{-3.2f, 1.3f, .9f}, v.p + vec3{0, .6f, .2f}, .75f);
+  shot("holes_car_later");
+}
+}  // namespace lab
