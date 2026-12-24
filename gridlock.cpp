@@ -1421,7 +1421,7 @@ void main(){
     v=min(v,1.); alb*=1.-fb.w*v; ao=1.-.45*v; if(hi){ bh=h*d; bk=1.; }
   } else if(id==16){ emi=alb*(em*mix(1.,2.6,uNight)+1.5*uGain)*mix(1.,.42,uPal[16].w);             // neon, lamps; by day pale beside the sun
   } else if(id==17){                               // car paint under clear coat. Some colours carry flakes, all carry dust near the sills and streaks where the rain ran down
-    vec3 b=vB; float sat_=max(alb.r,max(alb.g,alb.b)),fl=(vId>>24&1)!=0?step(sat_,.62):0.; clear=1.; rough=max(rough,.42); alb=desat(alb,.94)*(.80+.08*ns(vP.xz*.5));
+    vec3 b=vB; float sat_=max(alb.r,max(alb.g,alb.b)),fl=(vId>>24&1)!=0?step(sat_,.62):0.; clear=1.; rough=max(rough,.42); alb=desat(alb,.92)*(.58+.06*ns(vP.xz*.5));
     float dust=smoothstep(.85,.22,b.y)*(.45+.55*ns(b.xy*vec2(.7,1.3)+b.z)),run=smoothstep(.50,.95,ns(vec2(b.x*2.1+b.z*1.7,b.y*.16+.3)))*smoothstep(.55,.25,abs(N.y)); dust=max(dust,run*.30)*mix(.45,1.,smoothstep(.02,.22,lum(alb))); alb=mix(alb,vec3(.13,.115,.10),dust*.42); clear=1.-dust*.62;
     if(hi&&fl>0.){ alb*=mix(.74,1.22,pow(clamp(dot(N,V),0.,1.),1.4)); metal=.38; rough=.38; float c0=smoothstep(.0035,.0012,length(fwidth(b))); if(c0>0.) alb*=1.+c0*(1.1*step(.955,h21(floor(b.xy*620.)+floor(b.z*620.)*7.))-.05); }
     if((vId>>25&1)!=0){                      // bent: the folds again, sharp to the pixel, scuffs where something rubbed, and a little bare metal where a fold is sharp enough to crack the paint
@@ -1429,6 +1429,9 @@ void main(){
       float n=ns(b.xy*.42+b.z*.31),m=ns(b.zy*1.3+b.x*.9),near=smoothstep(.10,.42,vN.w),rub=near*smoothstep(.55,.72,n*.5+m*.5+dm*.10),lines=ns(vec2(b.x*.55+b.z*.5,b.y*4.6)); rub*=smoothstep(.40,.64,lines)*.9+.1;
       vec4 e4=smoothstep(vec4(.80),vec4(.985),abs(f))*vec4(k.x+k.z*.5,k.x+k.z*.5,k.x*.6,k.y); float crack=max(max(e4.x,e4.y),max(e4.z,e4.w)); crack=smoothstep(.16,.46,crack*(.35+1.3*m)*smoothstep(.42,.60,n+dm*.12));
       vec3 mark=mix(vec3(.115,.11,.105),vec3(.05,.047,.044),smoothstep(.03,.30,lum(alb))); alb=mix(alb*mix(1.,.80,smoothstep(.05,.7,dm)),mark,rub*.62); alb=mix(alb,vec3(.20,.195,.19),crack*.75); metal=max(metal,crack*.55); clear*=1.-.80*max(rub,crack); rough=mix(rough,mix(.66,.42,crack),max(rub,crack)); }
+  } else if(id==31){                               // the glass of a lamp: coloured plastic, smooth outside, with rows of prisms moulded into its back (if the parameter is high) and a mirror behind them
+    vec3 nb=abs(cross(dFdx(vB),dFdy(vB))); vec2 q=nb.x>max(nb.y,nb.z)?vB.zy:nb.z>nb.y?vB.xy:vB.xz,fq=fwidth(q)/.0085,p2=abs(fract(q/.0085)-.5)*2.; float k=1.-smoothstep(.25,.9,max(fq.x,fq.y)),pr=1.-max(p2.x,p2.y);
+    alb*=mix(1.,par>.5?.42+1.7*pr:1.,k)*(.35+.80*pow(clamp(dot(N,V),0.,1.),2.)); clear=1.; rough=.35;
   } else if(id==18){ wrap=.25; rough=.52; alb=desat(alb,.70)*vec3(.93,.90,.92);            // skin: far less colour in it than one thinks, the light adds the rest
   } else if(id==20){ float g=texture(uNoise,uv*.9).b,l=ns(uv*.07); alb*=(.6+.6*l)*(.8+.4*g); rough=.95;
     if(par>.5){                                    // a flat roof: strips of felt tarred over each other, mended here and there, pale dried ponds with a dark rim, soot
@@ -1465,7 +1468,7 @@ void main(){
   if(rough<(hi?.86:.62)||metal>.3) c+=ENV(R,rough)*Fe*(mix(.55,1.,metal)*(1.-rough*.55)*mix(.3,1.,ao));
 #ifdef P_BASE
   if(clear>0.){ float Fc=pow(1.-nv,5.),gr=mix(.05,.20,uNight),e=420.,g=5.; vec3 r=R;
-    if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.10+.90*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min(b*4.,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
+    if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.15+.85*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min(b*4.,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
     else Fc=.04+.96*Fc;
     c=mix(c,ENV(r,gr),Fc*clear); c+=(uSunCol*pow(max(dot(R,uSun),0.),e)*g*sn+ls)*clear; }
   if(fuzz>0.) c+=dcol*(amb+uSunCol*(sn*.20))*(fuzz*pow(1.-nv,3.));
@@ -33129,7 +33132,7 @@ struct CarBuild {
         k.m.st = S(0xaab4ba, M_METAL, .10f, 0, .55f);
         k.grid(lin(t0, t1, 3), {w0, w1}, [&](float t, float w) { return F(t, w); });
         if (amber1 > amber0) {
-          k.m.st = S(0xd87a1c, M_PLAIN, .2f);
+          k.m.st = lampGlass(1, false);
           k.grid(lin(amber0, amber1, 1), {w0, w1}, [&](float t, float w) { return F(t, w, -.004f); });
         }
         return;
@@ -33146,7 +33149,7 @@ struct CarBuild {
         k.m.ball(p - vec3{dep * .62f, 0, 0}, {.018f, .013f, .013f}, 8, 5);
       }
       if (amber1 > amber0) {
-        k.m.st = S(0xd9791a, M_PLAIN, .16f);
+        k.m.st = lampGlass(1, true);
         k.grid(lin(amber0, amber1, 5), lin(w0, w1, 1), [&](float t, float w) { return F(t, w, .006f); });
       }
     });
@@ -33168,15 +33171,18 @@ struct CarBuild {
         k.grid(lin(amber0, amber1, 3), {w0 + .01f, w1 - .01f}, [&](float t, float w) { return F(t, w, -.005f); });
       });
   }
+  // The glass of a lamp that is off: 0 red, 1 amber, 2 clear.
+  static Finish lampGlass(int c, bool prisms) {
+    static const unsigned col[] = {0x5e0a0f, 0x8c4a10, 0x74797d};  // dark: nothing shines behind it
+    return S(col[c], M_LENS, .12f, 0, prisms ? .8f : .2f);
+  }
   // Tail lamp segment. c: 0 red (tail and brake), 1 amber (indicator), 2 white (reverse).
-  void taillamp(float t0, float t1, float w0, float w1, int c, float ribs = 60, bool low = true) {
-    static const unsigned base[] = {0x8e0d14, 0xc46a12, 0xc9ced0};
+  void taillamp(float t0, float t1, float w0, float w1, int c, bool prisms = true, bool low = true) {
     if (c == 0) o.tail = B((t0 + t1) * .5f, (w0 + w1) * .5f, 0);
-    auto rib = [=](float t) { return ribs > 0 ? .0012f * sinf(t * ribs * 4) : 0; };
     both(o.body, [&](Pen &k) {
-      k.m.st = S(base[c], M_PLAIN, .10f);
+      k.m.st = lampGlass(c, prisms);
       if (hi) {
-        k.grid(cuts(t0, t1, .022f), lin(w0, w1, 2), [&](float t, float w) { return B(t, w, .004f + rib(t)); });
+        k.grid(cuts(t0, t1, .05f), lin(w0, w1, 2), [&](float t, float w) { return B(t, w, .004f); });
         k.m.st = S(0x2a0608, M_PLAIN, .5f);
         k.recess(t0, t1, w0, w1, .02f, [&](float t, float w, float dp) { return B(t, w, dp); }, 3, false);
       } else
@@ -34084,11 +34090,11 @@ struct CarBuild {
     headlamp(l0, l1, w0, w1, .085f, {{.50f, .655f, .060f}, {.64f, .655f, .060f}}, sh.uOf(2.47f + f), l1);
     float r0 = .46f, r1 = sh.L - sh.uOf(-2.40f + r), v0 = .62f, v1 = sh.sh(sh.L) - .065f, a = lerp(r0, r1, .34f), b = lerp(r0, r1, .62f);
     fascia(o.body, true, .445f, sh.L - sh.uOf(-2.30f + r), c.yR + .006f, {{r0, r1, v0, v1}}, paint);
-    taillamp(r0, a, v0, v1, 2, 50);
+    taillamp(r0, a, v0, v1, 2);
     float va = lerp(v0, v1, .30f);
-    taillamp(a, r1, va, v1, 0, 60);
-    taillamp(a, b, v0, va, 0, 60);
-    taillamp(b, r1, v0, va, 1, 60);
+    taillamp(a, r1, va, v1, 0);
+    taillamp(a, b, v0, va, 0);
+    taillamp(b, r1, v0, va, 1);
     bumper(false, .262f, c.yF, .40f, .285f, .355f, bump);
     bumper(true, .275f, c.yR, 0, 0, 0, bump);
     chin(false, .19f, .266f, trim);
@@ -34295,10 +34301,10 @@ struct CarBuild {
     headlamp(l0, l1, w0, w1, .085f, {{.45f, .615f, .040f}, {.57f, .615f, .040f}}, sh.uOf(2.44f), l1);
     float r0 = .42f, r1 = sh.L - sh.uOf(-2.34f), v0 = .655f, v1 = sh.sh(sh.L) - .075f, a = lerp(r0, r1, .42f);
     fascia(o.body, true, .40f, sh.L - sh.uOf(-2.26f), c.yR + .006f, {{r0, r1, v0, v1}}, paint);
-    taillamp(r0, a, v0, lerp(v0, v1, .42f), 2, 0);
-    taillamp(r0, a, lerp(v0, v1, .44f), v1, 0, 40);
-    taillamp(a + .004f, r1, v0, v1, 0, 40);
-    taillamp(a + .014f, r1 - .012f, v0 + .008f, lerp(v0, v1, .30f), 1, 0);
+    taillamp(r0, a, v0, lerp(v0, v1, .42f), 2, false);
+    taillamp(r0, a, lerp(v0, v1, .44f), v1, 0);
+    taillamp(a + .004f, r1, lerp(v0, v1, .33f), v1, 0);  // each lamp has a field of its own: two at one depth would fight for every point
+    taillamp(a + .004f, r1, v0, lerp(v0, v1, .31f), 1);
     bumper(false, .255f, c.yF, .56f, .275f, .36f, paint);
     bumper(true, .27f, c.yR, 0, 0, 0, paint);
     chin(false, .185f, .259f, trim);
@@ -34337,10 +34343,10 @@ struct CarBuild {
     headlamp(l0, l1, w0, w1, .08f, {{.44f, .60f, .050f}}, sh.uOf(1.765f), l1);
     float r1 = sh.L - sh.uOf(-1.66f), r0 = .50f, v0 = .60f, v1 = sh.sh(sh.L) - .05f;
     fascia(o.body, true, .485f, sh.L - sh.uOf(-1.58f), c.yR + .006f, {{r0, r1, v0, v1}}, paint);
-    taillamp(r0, r1, lerp(v0, v1, .60f), v1, 0, 40);
-    taillamp(r0, r1, lerp(v0, v1, .34f), lerp(v0, v1, .58f), 1, 40);
-    taillamp(r0, lerp(r0, r1, .5f), v0, lerp(v0, v1, .32f), 2, 0);
-    taillamp(lerp(r0, r1, .5f), r1, v0, lerp(v0, v1, .32f), 0, 0);
+    taillamp(r0, r1, lerp(v0, v1, .60f), v1, 0);
+    taillamp(r0, r1, lerp(v0, v1, .34f), lerp(v0, v1, .58f), 1);
+    taillamp(r0, lerp(r0, r1, .5f), v0, lerp(v0, v1, .32f), 2, false);
+    taillamp(lerp(r0, r1, .5f), r1, v0, lerp(v0, v1, .32f), 0, false);
     Finish b = S(0x2a2c2f, M_PLAIN, .7f);
     bumper(false, .225f, c.yF, .50f, .25f, .33f, b);
     bumper(true, .235f, c.yR, 0, 0, 0, b);
@@ -34511,15 +34517,15 @@ struct CarBuild {
     both(o.body, [&](Pen &k) {
       vec3 p = B(t, w, -.004f);
       if (!hi) {
-        k.m.st = S(0x9a1016, M_PLAIN, .12f);
+        k.m.st = lampGlass(0, false);
         k.turn(p, {-1, 0, 0}, {{r, 0}, {.001f, .012f}}, 8);
         return;
       }
       k.m.st = S(0x2a2c30, M_METAL, .3f, 0, .7f);
       k.turn(p, {-1, 0, 0}, {{r * 1.14f, -.004f}, {r * 1.12f, .010f}, {r, .010f}, {r, 0}}, 20);
-      k.m.st = S(0x9a1016, M_PLAIN, .10f);
+      k.m.st = lampGlass(0, true);
       k.turn(p, {-1, 0, 0}, {{r, .003f}, {r * .7f, .014f}, {r * .42f, .018f}}, 20);
-      k.m.st = rev ? S(0xc9ced0, M_PLAIN, .10f) : S(0xc46a12, M_PLAIN, .10f);
+      k.m.st = lampGlass(rev ? 2 : 1, true);
       k.turn(p, {-1, 0, 0}, {{r * .42f, .018f}, {.001f, .022f}}, 14);
     });
     auto lit = [&](Mesh &a, Mesh &b, unsigned c, float e, float r0, float r1) {
@@ -34596,9 +34602,9 @@ struct CarBuild {
       k.m.st = S(0x111214, M_PLAIN, .4f);
       k.grid(cuts(0, .84f, step), {.59f, .77f}, [&](float t, float w) { return B(t, w, .012f); });
     });
-    for (int i = 0; i < 3; i++) taillamp(.30f + i * .17f, .455f + i * .17f, .62f, .745f, i == 0 ? 0 : i == 1 ? 0 : 0, 50);
-    taillamp(.655f, .78f, .625f, .650f, 1, 0);
-    taillamp(.21f, .275f, .64f, .72f, 2, 0);
+    for (int i = 0; i < 3; i++) taillamp(.30f + i * .17f, .455f + i * .17f, .62f, .745f, 0);
+    taillamp(.655f, .78f, .625f, .650f, 1, false);
+    taillamp(.21f, .275f, .64f, .72f, 2, false);
     surround(o.body, true, 0, .84f, .59f, .77f, .010f, chrome);
     const Edge a = line(.60f, .605f), d = line(-.70f, -.74f);
     wing(o.body, .60f, 2.20f, a, false);
@@ -34666,9 +34672,9 @@ struct CarBuild {
     headlamp(l0, l1, w0 + .02f, w1, .09f, {{.65f, .835f, .066f}}, sh.uOf(2.40f), l1);
     float r0 = .80f, r1 = sh.L - sh.uOf(-2.27f), v0 = .74f, v1 = 1.07f;
     fascia(o.body, true, .785f, sh.L - sh.uOf(-2.18f), c.yR + .006f, {{r0, r1, v0, v1}}, paint);
-    taillamp(r0, r1, .86f, v1, 0, 40);
-    taillamp(r0, r1, .80f, .855f, 1, 0);
-    taillamp(r0, r1, v0, .795f, 2, 0);
+    taillamp(r0, r1, .86f, v1, 0);
+    taillamp(r0, r1, .80f, .855f, 1, false);
+    taillamp(r0, r1, v0, .795f, 2, false);
     bumper(false, .38f, c.yF, .55f, .45f, .55f, clad, .014f);
     bumper(true, .40f, c.yR, 0, 0, 0, clad, .014f);
     side4(line(.985f, .995f), line(-.07f, -.08f), line(-.08f, -.09f), line(-.985f, -1.10f, .5f, 1.1f, .01f), 2.16f, -2.18f, clad);
@@ -34750,9 +34756,9 @@ struct CarBuild {
     // rear doors: two leaves with a window each
     {
       fascia(o.body, true, .92f, sh.L - sh.uOf(-2.55f), c.yR + .006f, {{.925f, 1.02f, .66f, 1.06f}}, paint);
-      taillamp(.925f, 1.02f, .82f, 1.06f, 0, 30);
-      taillamp(.925f, 1.02f, .74f, .815f, 1, 0);
-      taillamp(.925f, 1.02f, .66f, .735f, 2, 0);
+      taillamp(.925f, 1.02f, .82f, 1.06f, 0);
+      taillamp(.925f, 1.02f, .74f, .815f, 1, false);
+      taillamp(.925f, 1.02f, .66f, .735f, 2, false);
       Mesh &d = o.part[VP_TRUNK];
       Cuts U = cuts(-1, 1, hi ? .16f : .5f, {-.86f, -.10f, .10f, .86f}), V = cuts(0, 1, hi ? .2f : .4f, {.18f, .80f});
       auto hole = [&](int i, int j) {
@@ -34982,20 +34988,20 @@ struct CarBuild {
     for (float q_ : {-1.f, 1.f}) {
       m.st = steel;
       m.roundBox({x0 + .03f, .86f, q_ * .85f}, {.05f, .07f, .19f}, .015f);
-      auto lens = [&](float z, float w_, unsigned c0, Mesh &lt, unsigned c1, float e) {
-        m.st = S(c0, M_PLAIN, .1f);
+      auto lens = [&](float z, float w_, int c0, Mesh &lt, unsigned c1, float e) {
+        m.st = lampGlass(c0, true);
         m.box({x0 - .024f, .86f, q_ * z}, {.004f, .05f, w_});
         MB l(&lt);
         l.st = S(c1, M_GLOW, .4f, e);
         l.box({x0 - .030f, .86f, q_ * z}, {.002f, .045f, w_ * .92f});
       };
-      lens(.95f, .055f, 0x9a1016, o.lit[LT_TAIL], 0xa80f12, 0);
-      lens(.95f, .055f, 0x9a1016, o.lit[LT_BRAKE], 0xff2214, .28f);
-      lens(.83f, .05f, 0xc46a12, o.lit[q_ < 0 ? LT_IND_L : LT_IND_R], 0xff9a1e, .3f);
-      lens(.72f, .045f, 0xc9ced0, o.lit[LT_REV], 0xf4f8ff, .25f);
+      lens(.95f, .055f, 0, o.lit[LT_TAIL], 0xa80f12, 0);
+      lens(.95f, .055f, 0, o.lit[LT_BRAKE], 0xff2214, .28f);
+      lens(.83f, .05f, 1, o.lit[q_ < 0 ? LT_IND_L : LT_IND_R], 0xff9a1e, .3f);
+      lens(.72f, .045f, 2, o.lit[LT_REV], 0xf4f8ff, .25f);
       for (float x : {x0 - .055f, x1 + .055f}) {
         bool r = x < 0;
-        m.st = S(r ? 0x9a1016 : 0xc46a12, M_PLAIN, .15f);
+        m.st = lampGlass(r ? 0 : 1, false);
         m.box({x, y1 - .03f, q_ * .95f}, {.008f, .018f, .04f});
         MB l(&o.lit[LT_TAIL]);
         l.st = S(r ? 0xc01014 : 0xd87a14, M_GLOW, .4f, .02f);
@@ -35006,7 +35012,7 @@ struct CarBuild {
       MB l(&o.lit[LT_TAIL]);
       for (float z : {-.35f, 0.f, .35f}) {
         vec3 p = sh.roof(.05f, z / .9f) + vec3{0, .02f, 0};
-        m.st = S(0xc46a12, M_PLAIN, .15f);
+        m.st = lampGlass(1, false);
         m.roundBox(p, {.035f, .02f, .05f}, .01f);
         l.st = S(0xd87a14, M_GLOW, .4f, .02f);
         l.roundBox(p, {.037f, .022f, .052f}, .01f);
@@ -35154,7 +35160,7 @@ struct CarBuild {
       float t = 1.02f;
       int cc = y < 1 ? 1 : 0;
       both(o.body, [&](Pen &k) {
-        k.m.st = S(cc ? 0xc46a12 : 0x9a1016, M_PLAIN, .1f);
+        k.m.st = lampGlass(cc, true);
         k.turn(B(t, y, -.002f), {-1, 0, 0}, {{.075f, 0}, {.05f, .016f}, {.001f, .020f}}, n(16) + 4);
       });
       auto lit = [&](Mesh &a, Mesh &b, unsigned cl, float e) {
