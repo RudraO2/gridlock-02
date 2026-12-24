@@ -32,6 +32,7 @@ void gridlockMain();  // window.inc
 
 static struct App {
   ANativeActivity *act = nullptr;
+  AAssetManager *assets = nullptr;
   std::mutex m;
   std::condition_variable cv;
   // what the system has given (its thread writes them) and what the game holds of it
@@ -130,7 +131,22 @@ static void onQueueGone(ANativeActivity *, AInputQueue *) {
   wake();
   app.cv.wait_for(l, std::chrono::seconds(4), [] { return !app.myQueue || app.over; });
 }
-static void onDestroy(ANativeActivity *) {
+// Does the player close the game, or does the system only want to put up a new window for it (another language, a SIM card that has just been read, memory needed
+// while the game lay behind)? Then the city stays as it is and waits: onCreate comes again.
+static bool leaving(ANativeActivity *a) {
+  JNIEnv *e = a->env;
+  jclass c = e->GetObjectClass(a->clazz);
+  jmethodID m = e->GetMethodID(c, "isFinishing", "()Z");
+  const bool b = !m || e->CallBooleanMethod(a->clazz, m);
+  if (e->ExceptionCheck()) e->ExceptionClear();
+  e->DeleteLocalRef(c);
+  return b;
+}
+static void onDestroy(ANativeActivity *a) {
+  if (!leaving(a)) {
+    SAY("the system puts up a new window");
+    return;
+  }
   {
     std::unique_lock<std::mutex> l(app.m);
     app.quit = true;
@@ -168,7 +184,12 @@ static void *body(void *) {
   return nullptr;
 }
 extern "C" __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActivity *a, void *, size_t) {
-  app.act = a;
+  {
+    std::lock_guard<std::mutex> l(app.m);
+    app.act = a;
+    a->env->NewGlobalRef(a->clazz);  // the game reads its recordings through the first window's assets for as long as it runs
+    if (!app.assets) app.assets = a->assetManager;
+  }
   auto *c = a->callbacks;
   c->onResume = onResume;
   c->onPause = onPause;
@@ -430,7 +451,7 @@ void gwFail(const char *text) {
   _exit(1);
 }
 const uint8_t *gwPack(const char *name, size_t &n) {  // stored in the app as they are, so this is only a view into the file
-  AAsset *a = AAssetManager_open(app.act->assetManager, !strcmp(name, "VOICES") ? "voices.pak" : "sounds.pak", AASSET_MODE_BUFFER);
+  AAsset *a = AAssetManager_open(app.assets, !strcmp(name, "VOICES") ? "voices.pak" : "sounds.pak", AASSET_MODE_BUFFER);
   n = a ? (size_t)AAsset_getLength(a) : 0;
   return a ? (const uint8_t *)AAsset_getBuffer(a) : nullptr;
 }

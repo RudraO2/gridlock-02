@@ -185,6 +185,27 @@ static void live() {
   s->on = false;
   s->b.error(s, s->b.eu, AAUDIO_ERROR_DISCONNECTED);
   ok(until([&] { return gSpeaker.opened > o0; }, 5), "sound is opened again after the headphones have gone");
+  // the system tears the window down and puts up a new one in the same process, as after a change of the language
+  {
+    const int seen = shown();
+    const vec3 was = hero.p;
+    cb.onPause(&act);
+    window(false);
+    cb.onInputQueueDestroyed(&act, queue);
+    cb.onDestroy(&act);
+    static ANativeActivity second = act;
+    static ANativeActivityCallbacks fresh{};
+    second.callbacks = &fresh;
+    ANativeActivity_onCreate(&second, nullptr, 0);
+    cb = fresh, act.callbacks = &cb;
+    cb.onResume(&act);
+    cb.onInputQueueCreated(&act, queue = new AInputQueue);
+    window(true);
+    cb.onWindowFocusChanged(&act, 1);
+    frames(4);
+    ok(shown() > seen + 2 && game.mode == Game::PAUSE && len(hero.p - was) < 3, "a new window, the same game");
+    ok(press("RESUME") && until([] { return game.mode == Game::PLAY; }, 10), "and it goes on");
+  }
   // the queue of touches is replaced
   cb.onInputQueueDestroyed(&act, queue);
   cb.onInputQueueCreated(&act, queue = new AInputQueue);
@@ -212,6 +233,7 @@ static void live() {
   window(false);
   cb.onInputQueueDestroyed(&act, queue);
   say(bad ? "%d THINGS WRONG" : "all good", bad);
+  java::finishing = true;
   cb.onDestroy(&act);  // does not come back
 }
 // Phones that do not exist: milliseconds the graphics chip needs for a full picture and for what does not depend on its size, the processor, and how much hotter and

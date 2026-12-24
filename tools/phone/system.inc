@@ -280,6 +280,9 @@ static jmethodID GetMethodID(JNIEnv *, jclass, const char *n, const char *sig) {
 }
 static jobject CallObjectMethodV(JNIEnv *, jobject, jmethodID, va_list) { return (jobject)2; }
 static void CallVoidMethodV(JNIEnv *, jobject, jmethodID, va_list) {}
+static bool finishing = false;  // what isFinishing() says
+static jboolean CallBooleanMethodV(JNIEnv *, jobject, jmethodID, va_list) { return finishing; }
+static jobject NewGlobalRef(JNIEnv *, jobject o) { return o; }
 static jfloat CallFloatMethodV(JNIEnv *, jobject, jmethodID, va_list) { return 1 / (float)BEAT; }
 static jboolean ExceptionCheck(JNIEnv *) { return 0; }
 static void ExceptionClear(JNIEnv *) {}
@@ -289,7 +292,7 @@ static void DeleteLocalRef(JNIEnv *, jobject) {}
 static JNIEnv *env() {
   static JNINativeInterface t = {};
   t.GetObjectClass = GetObjectClass, t.GetMethodID = GetMethodID, t.CallObjectMethodV = CallObjectMethodV, t.CallVoidMethodV = CallVoidMethodV, t.CallFloatMethodV = CallFloatMethodV;
-  t.ExceptionCheck = ExceptionCheck, t.ExceptionClear = ExceptionClear, t.PushLocalFrame = PushLocalFrame, t.PopLocalFrame = PopLocalFrame, t.DeleteLocalRef = DeleteLocalRef;
+  t.ExceptionCheck = ExceptionCheck, t.ExceptionClear = ExceptionClear, t.PushLocalFrame = PushLocalFrame, t.PopLocalFrame = PopLocalFrame, t.DeleteLocalRef = DeleteLocalRef, t.CallBooleanMethodV = CallBooleanMethodV, t.NewGlobalRef = NewGlobalRef;
   static JNIEnv e;
   e.functions = &t;
   return &e;
