@@ -109,6 +109,50 @@ static Dive dive(int kind) {
   hands(0, 0);
   return o;
 }
+// From the dock on Lake Wannago into a boat, with the keys a player has, once round the lake and ashore at full speed.
+struct Cruise {
+  bool taken = false, swims = false;
+  float top = 0, off = 0, bumps = 0, hp = 0, ashore = 0, up = 0;  // km/h; how far its middle was from the level of the lake; what the shore left of it, how far it slid up and how high above the ground it lies
+  std::string where;
+};
+static Cruise cruise() {
+  Cruise o;
+  quiet();
+  alone = false;
+  W.stream({DOCK.x - 20, 0, DOCK.y}, {0, 0, 0}, true);
+  const vec3 d = norm(vec3{-1, 0, -.10f}), r{-d.z, 0, d.x}, at = vec3{DOCK.x, LAKE_Y + .52f, DOCK.y} + d * 20.5f + r * .5f;
+  player.toFoot(at, atan2f(r.z, r.x));
+  play(2);
+  o.where = fmt("he stands at %.1f %.2f %.1f", hero.p.x, hero.p.y, hero.p.z);
+  const int i = boatNear();
+  if (i < 0 || !(o.taken = press(K_ENTER, 5, [&] { return hero.veh == i && hero.riding(); }))) return o;
+  const Vehicle &c = cars.v[i];
+  run(1);
+  hands(0, 1);
+  auto towards = [&](vec3 g) { game.in.sx = clampf(wrapPi(atan2f(g.z - c.p.z, g.x - c.p.x) - c.yaw()) * 1.5f, -1, 1) + 1e-4f; };
+  float t = 0;
+  run(34, [&] {
+    const vec3 e{c.p.x - LAKE.x, 0, c.p.z - LAKE.y};
+    const float a = atan2f(e.z, e.x) + .7f;  // round the middle, well away from the shore
+    if (t += DT; t > 1.2f) towards({LAKE.x + cosf(a) * 62, 0, LAKE.y + sinf(a) * 46});
+    if (t > 4) o.off = std::max(o.off, fabsf(c.p.y - LAKE_Y));
+    o.top = std::max(o.top, len(flat(c.v)) * 3.6f), o.bumps += c.hitT < DT * .5f;
+    return false;
+  });
+  o.where += fmt(", after a round at %.0f %.1f %.0f", c.p.x, c.p.y, c.p.z);
+  if (getenv("LAB_CRUISE_SHOT")) seen = from(c.p + vec3{16, 5, 12}, c.p + vec3{0, .8f, 0}), shot("cruise");
+  run(9, [&] {
+    towards({LAKE.x - 40, 0, LAKE.y + 400});
+    o.ashore = std::max(o.ashore, lakeEdge(c.p.x, c.p.z));
+    o.up = std::max(o.up, c.p.y - std::max(LAKE_Y, W.ground(c.p.x, c.p.z, c.p.y + 1).y));
+    return false;
+  });
+  hands(0, 0), game.in.sx = 0;
+  run(3);
+  o.hp = c.health;
+  o.where += fmt(", ashore at %.0f %.1f %.0f, %.1f m/s, ground %.1f", c.p.x, c.p.y, c.p.z, len(c.v), W.ground(c.p.x, c.p.z, c.p.y + 1).y);
+  return o;
+}
 // What the tiles keep with the graphics card, and what the program itself holds, in megabytes.
 static void holds(const char *where) {
   double far = 0, hills_ = 0, near_ = 0, rss = 0;
@@ -124,6 +168,11 @@ static void holds(const char *where) {
   printf("%-12s far looks of the city %.1f MB, of the hills %.1f, tiles in full %.1f; the program itself %.0f\n", where, far / 1e6, hills_ / 1e6, near_ / 1e6, rss / 1e6);
 }
 static void land() {
+  if (getenv("LAB_CRUISE")) {
+    const Cruise o = cruise();
+    printf("a boat from the dock: %s, %.0f km/h, %.2f m off the level of the lake at most, %.0f bumps; ashore: edge %.2f, %.1f m in the air, %.0f%% of it left\n%s\n", o.taken ? "taken" : "NOT TAKEN", o.top, o.off, o.bumps, o.ashore, o.up, o.hp * 100, o.where.c_str());
+    return;
+  }
   holds("at the start");
   for (vec3 p : {vec3{611, 0, 330}, vec3{-2700, 0, -900}, vec3{-2996, 0, -300}}) W.stream(p, {0, 0, 0}, true), holds(p.x > 0 ? "midtown" : p.z < -500 ? "in the wood" : "on the top");
   for (int k : {VK_SPORT, VK_SEDAN, VK_VAN, VK_SPORTBIKE}) {

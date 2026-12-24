@@ -5434,7 +5434,7 @@ static const NjLand &njLand() {
 // Hills is the net of heights over all that can be reached, with roads and trails cut into it: whatever walks or rolls there stands on its triangles, and the same triangles are drawn.
 static const vec2 LAKE{-2430, 235};
 // The leap: where a track straight down the hill crosses the road, runs up a deck and ends in the air; the way it goes there. The others: what people have built.
-static const vec2 LEAP{-2600, -34}, LEAP_WAY{.534f, .845f}, CABIN{-2589, 148}, LOOKOUT{-3008, -303}, MAST{-3024, -314}, CAMP{-3462, -311}, PAD{-2992.5f, -303};
+static const vec2 LEAP{-2600, -34}, LEAP_WAY{.534f, .845f}, CABIN{-2589, 148}, LOOKOUT{-3008, -303}, MAST{-3024, -314}, CAMP{-3462, -311}, PAD{-2992.5f, -303}, DOCK{-2283, 243.6f};
 static const float PAD_Y = 375.8f;  // a level rock beside the lookout, big enough for a helicopter
 static const float LAKE_Y = 47, HILL_X = -1985;  // the level of Lake Wannago; west of HILL_X the land is no longer flat
 static float lakeEdge(float x, float z) {        // 0 in the middle of the lake, 1 at its shore, more outside
@@ -7014,7 +7014,7 @@ struct LawSigns {
   }
 };
 // ============================================================================
-//  28. THE WOODS
+//  29. THE WOODS
 //      What grows and lies about in the hills. Near the eye a tree is a model of its own, farther off a simpler one with the same limbs, and
 //      beyond that its portrait: a card of its tile that turns to whoever looks (VS_SCENE, M_TREE). The portraits are taken of the models at
 //      the start. Whatever is to take the place of something stands there in full before that goes, so nothing ever springs up.
@@ -25606,23 +25606,24 @@ struct Kit {
     for (float s : {-1.f, 1.f}) m.box({(x0 + x1) * .5f, y + .5f, (s < 0 ? z0 : z1) + s * .05f}, {(x1 - x0) * .5f, .5f, .05f}, 4);
   }
   // Roll-up doors in a wall. o: foot of the wall, r: along, n: out.
-  // A dock that floats: a gangway down from the quay, planks on black floats between piles. p: where it leaves the quay, yaw: out over the water.
+  // A dock that floats: a gangway down from the quay, planks on black floats between piles. p: where it leaves the quay, yaw: out over the water; level, bed: of the water it lies on; piles: how far they stand
+  // out of it, for the tide.
   static constexpr float DOCK_W = 366, DOCK_E = 806;  // the one on the Hudson and the one on the East River
-  void floatDock(vec3 p, float yaw, float L, bool fine) {
+  void floatDock(vec3 p, float yaw, float L, bool fine, float level = WATER_Y, float bed = RIVERBED, float piles = 3.3f) {
     MB m = mb();
     m.X = mAt({p.x, 0, p.z}, yaw);
-    const float y = WATER_Y + .50f, x0 = 8.4f, w = 1.25f;
+    const float y = level + .50f, x0 = 8.4f, w = 1.25f;
     const Finish wood = S(0x9a8264, M_WOOD, .8f, 0, .5f), dark = S(0x1c1e20, M_RUBBER, .85f), pile = S(0x5a4632, M_WOOD, .9f, 0, .1f), steel = S(0x8c9296, M_METAL, .4f, 0, .7f);
     m.st = wood;
     m.quad({x0, y, w}, {L, y, w}, {L, y, -w}, {x0, y, -w});
     m.quad({-.1f, p.y, .95f}, {x0 + .3f, y + .02f, .95f}, {x0 + .3f, y + .02f, -.95f}, {-.1f, p.y, -.95f});
     m.bbox({x0, y - .16f, -w}, {L, y - .002f, w}, 8);
     m.st = dark;
-    for (float x = x0 + .4f; x < L - 1.5f; x += 3.1f) m.bbox({x, WATER_Y - .35f, -w + .12f}, {x + 1.9f, y - .16f, w - .12f}, 12);
+    for (float x = x0 + .4f; x < L - 1.5f; x += 3.1f) m.bbox({x, level - .35f, -w + .12f}, {x + 1.9f, y - .16f, w - .12f}, 12);
     for (float x = x0 + 1.4f; x < L; x += 7.3f)
       for (float s : {-1.f, 1.f}) {
         m.st = pile;
-        m.cyl({x, RIVERBED, s * (w + .22f)}, {x, 1.1f, s * (w + .22f)}, .17f, .15f, fine ? 10 : 6);
+        m.cyl({x, bed, s * (w + .22f)}, {x, level + piles, s * (w + .22f)}, .17f, .15f, fine ? 10 : 6);
         m.st = steel;
         if (fine) m.bbox({x - .24f, y - .02f, s * (w + .22f) - .24f}, {x + .24f, y + .06f, s * (w + .22f) + .24f});
       }
@@ -25646,7 +25647,7 @@ struct Kit {
     solid(SOL_WEDGE, o + f * (x0 * .5f), {x0 * .5f, 0, .95f}, yaw + PI, y - .3f, y, p.y, SF_WOOD);
     for (float s : {-1.f, 1.f}) solid(SOL_BOX, o + f * (x0 * .45f) + vec3{-f.z, 0, f.x} * (s * .95f), {x0 * .42f, 0, .03f}, yaw, y, p.y + .6f, p.y + .6f, SF_METAL, true);
     for (float x = x0 + 1.4f; x < L; x += 7.3f)
-      for (float s : {-1.f, 1.f}) solid(SOL_CYL, o + f * x + vec3{-f.z, 0, f.x} * (s * (w + .22f)), {.17f, 0, .17f}, 0, RIVERBED, 1.1f, 1.1f, SF_WOOD);
+      for (float s : {-1.f, 1.f}) solid(SOL_CYL, o + f * x + vec3{-f.z, 0, f.x} * (s * (w + .22f)), {.17f, 0, .17f}, 0, bed, level + piles, level + piles, SF_WOOD);
     lights.push_back({o + f * (x0 + 5) + vec3{0, y + 1.1f, 0}, rgb(0xffe0b0) * 1.1f, 7});
   }
   void docks(vec3 o, vec3 r, vec3 n, float w, int k, float dw, float dh, int tag = -1) {
@@ -29985,25 +29986,20 @@ struct Kit {
       for (float x : {-1.0f, .1f, 1.1f}) b.box({x, .27f, 0}, {.12f, .02f, x > 1 ? .46f : .56f});
       k.solid(SOL_BOX, p, {1.8f, 0, .6f}, yaw, p.y - .3f, p.y + .28f, p.y + .28f, SF_WOOD, true);
     }
-    void dock() {  // planks on posts out into the lake, and boats
-      const vec3 a{-2289, LAKE_Y + .8f, 243}, d = norm(vec3{-1, 0, -.10f});
-      if (!here(a.x - 8, a.z)) return;
-      const float yaw = atan2f(d.z, d.x), L = 26;
-      const vec3 c = a + d * (L * .5f), r{-d.z, 0, d.x};
-      MB m = k.mb();
-      m.X = mAt(c, yaw + PI / 2);
-      m.st = planks();
-      m.bbox({-1.1f, -.10f, -L * .5f}, {1.1f, 0, L * .5f});
-      k.solid(SOL_BOX, c, {1.1f, 0, L * .5f}, yaw + PI / 2, a.y - .15f, a.y, a.y, SF_WOOD);
-      for (float s : {-1.f, 1.f}) k.rail({a + r * (s * 1.1f) + d * .3f, a + r * (s * 1.1f) + d * (L - .1f)}, SF_WOOD, "Boat Dock");
-      m.st = timber();
-      for (float z = -L * .5f + .6f; z < L * .5f; z += 3.1f)
-        for (float s : {-1.f, 1.f}) m.cyl({s * 1.18f, -7, z}, {s * 1.18f, .55f, z}, .10f, .10f, 8);
-      static const unsigned hue[] = {0xb03a2a, 0x3a6a4a, 0x3a5a8a};
-      for (int i = 0; i < 3; i++) {
-        const vec3 p = a + d * (L - 3.f - i * 5.2f) + r * (i & 1 ? -2.0f : 2.0f);
-        rowboat({p.x, LAKE_Y, p.z}, yaw + (i & 1 ? .12f : -.08f), hue[i]);
-      }
+    void dock(bool fine) {  // out into the lake, with boats that anybody may take: they lie with their sterns to it, so that nobody lies in front of anybody
+      const vec3 a{DOCK.x, H.y(DOCK.x, DOCK.y) + .06f, DOCK.y}, d = norm(vec3{-1, 0, -.10f}), r{-d.z, 0, d.x};
+      if (!here(a.x - 16, a.z)) return;
+      const float yaw = atan2f(d.z, d.x), L = 34;
+      k.floatDock(a, yaw, L, fine, LAKE_Y, LAKE_Y - 5, 1.1f);
+      if (!fine) return;
+      auto moor = [&](float s, float side, float off, int kind, unsigned c) {
+        const vec3 p = a + d * s + r * (side * off);
+        k.lotCar({p.x, LAKE_Y, p.z}, yaw + side * PI / 2, kind, c);
+      };
+      moor(20.5f, 1, 5.3f, VK_RUNABOUT, 0xb8342a), moor(27.5f, 1, 5.3f, VK_RUNABOUT, 0x2c5a48), moor(24, -1, 3.1f, VK_JETSKI, 0xf2b01a), moor(27, -1, 3.1f, VK_JETSKI, 0x2a6ac0);
+      const vec3 e = a + d * (L - 1.2f) - r * 2.2f;
+      rowboat({e.x, LAKE_Y, e.z}, yaw + .10f, 0x3a5a8a);
+      rowboat(on(-2284.5f, 252.5f, .10f), 2.5f, 0xb03a2a), rowboat(on(-2283.2f, 236.4f, .10f), 3.7f, 0x3a6a4a);  // two that have been pulled up on the shore
     }
     void hearth(vec2 at) {  // stones round old embers, and logs to sit on
       const vec3 p = on(at.x, at.y);
@@ -30077,8 +30073,8 @@ struct Kit {
       run({FX, FZ1}, {FX, FZ0}, 0), run({FX, FZ0}, {HILL_X - 2, FZ0}, PI / 2), run({HILL_X - 2, FZ1}, {FX, FZ1}, -PI / 2);
     }
     void places(bool fine) {
-      leap(fine), deck(fine), mast(fine), cabin(fine);
-      if (fine) roadside(), lot(), dock(), camp(), landing(), border();
+      leap(fine), deck(fine), mast(fine), cabin(fine), dock(fine);
+      if (fine) roadside(), lot(), camp(), landing(), border();
     }
 
     // ---- beyond the map ----
@@ -84020,7 +84016,7 @@ struct Chart {
       }
     }
     fixed.push_back({{-33, 0, -1}, 0x62d884, BI_SKATE, false, "THE SKATE BLOCK"});
-    for (vec3 p : {vec3{SHORE_W - 20, 0, Kit::DOCK_W}, vec3{SHORE_E + 18, 0, Kit::DOCK_E}}) fixed.push_back({p, 0x37b6d6, BI_BOAT, false, "BOAT DOCK"});
+    for (vec3 p : {vec3{SHORE_W - 20, 0, Kit::DOCK_W}, vec3{SHORE_E + 18, 0, Kit::DOCK_E}, vec3{DOCK.x - 20, 0, DOCK.y - 2}}) fixed.push_back({p, 0x37b6d6, BI_BOAT, false, "BOAT DOCK"});
     fixed.push_back({{-1200, 0, -399}, 0x37b6d6, BI_BOAT, false, nullptr});
     fixed.push_back({{-525, 0, 948}, 0x37b6d6, BI_HELI, false, nullptr});
   }
