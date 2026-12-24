@@ -9,7 +9,7 @@ permissions:
   contents: read
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false  # a test that has begun may finish
 jobs:
   build:
     runs-on: ubuntu-latest
