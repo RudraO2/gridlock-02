@@ -58,12 +58,12 @@ def cexpr(e, src, env):
 def programs(text, src):
     fam = ["P_BASE", "P_GROUND", "P_WALL", "P_RICH", "P_CUT", "P_PANE"]
     body = text[text.index("struct Renderer {"):]
-    extra = re.search(r'std::string\("#define COLOUR\\n#define "\) \+ fam\[f\] \+ "\\n" \+ \(f == FM_CUT \|\| f == FM_BASE \? BURN_GLSL : ""\) \+ \(f == FM_CUT \|\| f == FM_RICH \? LEAF_GLSL : ""\) \+ defs\);', body)
+    extra = re.search(r'std::string\("#define COLOUR\\n#define "\) \+ fam\[f\] \+ "\\n" \+ \(f == FM_CUT \|\| f == FM_BASE \? BURN_GLSL : ""\) \+ \(f == FM_CUT \|\| f == FM_RICH \? LEAF_GLSL : ""\) \+ \(f == FM_CUT \? WOOD_GLSL : ""\) \+ defs\);', body)
     if not extra:
         print("note: the defines of the scene families are written differently now; the checker's copy may be out of date")
     progs = []
     for k, f in enumerate(fam):
-        d = "#define COLOUR\n#define " + f + "\n" + (src["BURN_GLSL"] if f in ("P_CUT", "P_BASE") else "") + (src["LEAF_GLSL"] if f in ("P_CUT", "P_RICH") else "")
+        d = "#define COLOUR\n#define " + f + "\n" + (src["BURN_GLSL"] if f in ("P_CUT", "P_BASE") else "") + (src["LEAF_GLSL"] if f in ("P_CUT", "P_RICH") else "") + (src["WOOD_GLSL"] if f == "P_CUT" else "")
         progs.append((f, src["VS_SCENE"], src["FS_SCENE"], d, False, True))
         progs.append((f + " lean", src["VS_SCENE"], src["FS_SCENE"], d + "#define LOW\n", False, True))  # the quality Low
         if f != "P_PANE":
