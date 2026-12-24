@@ -1478,7 +1478,7 @@ void main(){
   if(rough<(hi?.86:.62)||metal>.3) c+=ENV(R,rough)*Fe*(mix(.55,1.,metal)*(1.-rough*.55)*mix(.3,1.,ao));
 #ifdef P_BASE
   if(clear>0.){ float Fc=pow(1.-nv,5.),gr=mix(.05,.20,uNight),e=420.,g=5.; vec3 r=R;
-    if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.15+.85*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min(b*4.,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
+    if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.15+.85*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min((b-.05)*4.+.03,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
     else Fc=.04+.96*Fc;
     c=mix(c,ENV(r,gr),Fc*clear); c+=(uSunCol*pow(max(dot(R,uSun),0.),e)*g*sn+ls)*clear; }
   if(fuzz>0.) c+=dcol*(amb+uSunCol*(sn*.20))*(fuzz*pow(1.-nv,3.));
@@ -1536,7 +1536,7 @@ void main(){ vec4 f=uIVP*vec4(q*2.-1.,1.,1.); vec3 d=normalize(f.xyz/f.w-uCam); 
     float ci=texture(uNoise,vec2(dot(p,vec2(.8,.6))*.012,dot(p,vec2(-.6,.8))*.060)+uTime*.0002).r; c=mix(c,uPal[12].rgb*.74+uPal[14].rgb*.53*mu*mu,smoothstep(.52,.80,ci)*.34*smoothstep(.05,.3,d.y));                          // high streaks
     vec2 u=p*.046+vec2(uTime*.0006,.17); float n=dens(u)+uCloud*.32,n2=dens(u+e*.011)+uCloud*.32; cl=smoothstep(.515,.625,n)*smoothstep(.015,.13,d.y); float lit=clamp(.5+(n-n2)*5.5,0.,1.)*mix(1.,.62,smoothstep(.60,.80,n))*(1.-.55*uCloud);       // fair-weather heaps, lit from the sun side
     vec3 cc=mix(uPal[13].rgb,uPal[12].rgb,lit)+uPal[14].rgb*pow(mu,6.)*(1.-.6*cl)*(1.-uCloud)+uMoon.w*vec3(.10,.12,.17)*pow(ms,24.)*(1.-cl*.7); c=mix(c,mix(cc,hazeCol(d),smoothstep(.22,.03,d.y)*.7),cl*.90); }
-  if(s>.99){ float a=degrees(sqrt(max(2.-2.*s,0.))); c+=uPal[15].rgb*((1.-uCloud)*(1.-.94*cl)*mix(vec3(9.,6.5,3.),vec3(26.),smoothstep(0.,.35,uSky.y))*(smoothstep(.56,.46,a)*sqrt(max(1.-a*a*2.6,.25))+.13*exp(-a*1.9)+.030*exp(-a*.55))); }      // the sun: small and far brighter than anything round it, so that the glare is the lens's doing, duller at its rim, and an orange coal when it is low
+  if(s>.99){ float a=degrees(sqrt(max(2.-2.*s,0.))),g=max(1.-a*.125,0.); c+=uPal[15].rgb*((1.-uCloud)*(1.-.94*cl)*mix(vec3(9.,6.5,3.),vec3(26.),smoothstep(0.,.35,uSky.y))*(smoothstep(.56,.46,a)*sqrt(max(1.-a*a*2.6,.25))+g*g*(.018+.15*g*g*g*g))); }      // the sun: small and far brighter than anything round it, so that the glare is the lens's doing, duller at its rim, and an orange coal when it is low
   if(d.y<0.) c=mix(c,hazeCol(d),smoothstep(0.,-.03,d.y)); o=vec4(mix(c,hazeCol(d),uFog.w*exp(-max(d.y,0.)*5.)),0.); }
 )GLSL";
 
@@ -2529,13 +2529,13 @@ static const SkyKey SKY[] = {{-18,
                                {2.35f, 1.22f, .55f}}},
                              {15,
                               .94f,
-                              {{1.14f, .69f, .35f},
-                               {.50f, .49f, .60f},
-                               {.66f, .53f, .44f},
-                               {.22f, .36f, .65f},
-                               {.066f, .165f, .43f},
-                               {1.15f, .60f, .22f},
-                               {.82f, .57f, .36f},
+                              {{1.12f, .74f, .43f},
+                               {.50f, .50f, .62f},
+                               {.47f, .48f, .54f},
+                               {.21f, .36f, .66f},
+                               {.064f, .165f, .44f},
+                               {.95f, .57f, .27f},
+                               {.78f, .59f, .42f},
                                {.40f, .45f, .58f},
                                {.62f, .67f, .79f},
                                {.30f, .25f, .215f},
@@ -2547,13 +2547,13 @@ static const SkyKey SKY[] = {{-18,
                                {2.75f, 1.72f, .95f}}},
                              {30,
                               .94f,
-                              {{1.30f, .88f, .50f},
-                               {.52f, .53f, .64f},
-                               {.78f, .60f, .44f},
-                               {.23f, .38f, .66f},
-                               {.070f, .175f, .44f},
-                               {1.0f, .58f, .25f},
-                               {.90f, .65f, .43f},
+                              {{.94f, .86f, .74f},
+                               {.54f, .60f, .74f},
+                               {.36f, .47f, .69f},
+                               {.23f, .39f, .70f},
+                               {.068f, .180f, .47f},
+                               {.60f, .49f, .34f},
+                               {.74f, .66f, .56f},
                                {.40f, .46f, .60f},
                                {.64f, .70f, .82f},
                                {.31f, .26f, .22f},
