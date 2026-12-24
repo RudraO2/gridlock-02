@@ -763,9 +763,31 @@ static void partCraft() {
   court.must(v.taken && v.dock, "he steps in, and out onto the dock again");
   court.must(v.away && v.hp > .99f, "nothing is in the way out to the river");
   court.must(v.swims && v.again, "he goes overboard, and climbs back in");
-  court.most("at three stars a launch comes after", v.came, 32, " s");
+  const std::vector<float> run_ = chases();
+  court.least("chases on both rivers", run_.size(), 7);
+  court.most("at full speed and three stars a launch is beside him after", run_[run_.size() / 2], 16, " s");
+  court.most("and at the worst after", run_.back(), 28, " s");
   court.most("it gets as close as", v.close, 25, " m");
   court.must(v.caught, "and takes him once he lies still");
+  bool told = false;
+  court.most("whoever sails or flies out of the world gets past the line by", bounds(false, told), SEA_ROOM + 30, " m");
+  court.must(told, "and is told so, and unhurt");
+  std::string legs;
+  court.must(!blockedLegs(legs), "from gate to gate there is open water" + legs);
+  for (int k = 0; k < RACE_N; k++)
+    if (VEH[RACES[k].kind].boat()) {
+      const Work w = regatta(k);
+      const std::string n = RACES[k].name;
+      court.must(w.began && w.foes == 3, n + ": it begins, with three rivals");
+      court.must(w.done, n + ": it can be finished");
+      court.most(n + ": in", w.t, 150, " s");
+      court.must(w.cash > 0, n + ": and won, which pays");
+      court.least(n + ": the boat is as good as new", w.health, .85f);
+    }
+  court.must(fished(), "whoever falls out of his boat in a race gets another one at the last gate");
+  const Work g = guests();
+  court.must(g.began && g.done, "guests come aboard, see the sights and pay");
+  court.least("flown gently they enjoy it", g.comfort, .75f);
 }
 static const struct Part {
   const char *name;

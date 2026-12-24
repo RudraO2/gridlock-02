@@ -1,8 +1,14 @@
 // Scenes to be looked at: played by script and drawn with screen.inc.
 namespace lab {
 static int steps = 0;  // pictures the game has shown so far, sixty a second
+static void passHud(float dt) {  // what is written on the screen goes by as well, though nothing is drawn
+  if (!gDash.big.empty() && (gDash.bigT += dt) > gDash.big.front().dur) gDash.big.pop_front(), gDash.bigT = 0;
+  if (!gDash.line.empty() && (gDash.lineT += dt) > gDash.line.front().dur) gDash.line.pop_front(), gDash.lineT = 0;
+  gDash.tipT -= dt;
+}
 static void play(float sec) {  // like run(), but with the camera, the menus and the streaming of a real game
   for (int n = (int)lroundf(sec * 60); n-- > 0; steps++) {
+    passHud(1 / 60.f);
     seen = game.advance(1 / 60.f, true);
     clean();
   }

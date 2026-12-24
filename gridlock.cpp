@@ -38762,7 +38762,7 @@ struct Fx {
 
   // ---- effects other systems ask for ----
   // Each request goes into a log with its moment and its own random seed, so that the cinematic replay shows the same sparks again.
-  enum Ask { A_BURST, A_SMOKE, A_FIRE, A_SPARKS, A_SHARDS, A_SPLASH, A_BOOM, A_FLASH, A_TYRE, A_DUST, A_EXHAUST, A_WAKE, A_TRACER, A_GAS };
+  enum Ask { A_BURST, A_SMOKE, A_FIRE, A_SPARKS, A_SHARDS, A_SPLASH, A_BOOM, A_FLASH, A_TYRE, A_DUST, A_EXHAUST, A_WAKE, A_TRACER, A_GAS, A_WASH };
   struct Call {
     float t;
     int what, n, kind;
@@ -38799,6 +38799,7 @@ struct Fx {
     ask(A_SPLASH, p, v, power);
     for (int i = 0; i < (int)(7 * power); i++) foam(p + vec3{r.r(-1, 1), 0, r.r(-1, 1)} * (.4f + .8f * power), r.r(.3f, .7f) * (.5f + .5f * power), .30f);
   }  // v: how fast it came in
+  void wash(vec3 p, vec3 v, vec3 out, float hard, float big) { ask(A_WASH, p, v, hard, big, 0, 0, out); }  // what a hull throws aside. v: how it goes, out: the way to that side
   void explode(vec3 p, float power) {
     ask(A_BOOM, p, {0, 0, 0}, power);
     mark(p, {0, 0, 0}, 0, .9f, SF_ASPHALT, 2.4f * power);
@@ -38930,6 +38931,15 @@ struct Fx {
           add(p + r.dir() * r.r(0, .25f), v * r.r(.3f, .8f) + r.dir() * r.r(.5f, 3.4f) + vec3{0, r.r(0, 1.6f), 0}, r.r(.7f, 1.6f), r.r(.006f, .017f),
               r.r(.006f, .014f), {.74f, .92f, .95f}, .92f, DROP, 9.8f, .25f);
         break;
+      case A_WASH: {  // a ragged curtain of white water, and fine drops that fly out of it
+        const vec3 w{.90f, .95f, 1};
+        const float s = q.y;
+        for (int i = 0; i < 2; i++)
+          add(p + v * r.r(0, .022f), v * r.r(.30f, .60f) + q.c * (r.r(1.0f, 3.6f) * k) + vec3{0, r.r(.6f, 2.1f) * k, 0}, r.r(.26f, .55f), .08f * s, r.r(.32f, .62f) * s, w, std::min(.5f, .34f * k), VAPOUR, 6.5f, 1.4f);
+        for (int i = 0; i < 6; i++)
+          add(p + v * r.r(0, .022f), v * r.r(.35f, .75f) + q.c * (r.r(1.4f, 5.0f) * k) + vec3{0, r.r(.8f, 3.0f) * k, 0}, r.r(.35f, .75f), r.r(.004f, .011f), .008f, w, .85f, DROP, 9.8f, .5f);
+        break;
+      }
       case A_SPLASH: {  // a crown of heavy drops, a column behind it, and mist
         const vec3 w{.88f, .94f, 1};
         float u = sqrtf(k);
@@ -38937,7 +38947,7 @@ struct Fx {
           float a = r.r(0, TAU), o = r.r(.2f, 1);
           add(p + vec3{cosf(a), 0, sinf(a)} * (o * (.5f + .6f * k)),
               vec3{cosf(a) * o * (1 + 1.5f * k), r.r(2, 6.5f) * u * (1.25f - .5f * o), sinf(a) * o * (1 + 1.5f * k)} + v * r.r(.1f, .5f), r.r(.7f, 1.6f),
-              r.r(.012f, .05f), .03f, w, .75f, DROP, 9.8f, .3f);
+              r.r(.006f, .024f), .014f, w, .8f, DROP, 9.8f, .3f);
         }
         for (int i = 0; i < (int)(26 * k); i++) {
           float a = r.r(0, TAU), o = r.r(0, 1);
@@ -54846,7 +54856,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
 }
 
 // ============================================================================
-//  28. ON THE WATER AND IN THE AIR
+//  29. ON THE WATER AND IN THE AIR
 //      Boats, a jet ski and a helicopter: how they look, float and fly. They
 //      live in the same pool as cars and motorcycles, are entered, left, shot
 //      at and blown up like those, and take part in the same collisions.
@@ -55355,6 +55365,20 @@ struct CraftArt {
 static CraftArt craftArt;
 
 // ---- how they float and fly ----
+// The world ends somewhere. Whoever sails or flies on towards its end is called back, and then the current or the wind lets him go no farther.
+// Metres past the nearest line, below 0 inside; out: the way he must not go.
+static const float SEA_ROOM = 90;  // from the line to where nobody gets through
+static float outside(const Vehicle &c, vec3 &out) {
+  const bool sea = c.s().boat();
+  const float x0 = MAP_X0 + 40, x1 = sea ? 2110.f : MAP_X1, z0 = MAP_Z0 + 40, z1 = MAP_Z1 - (sea ? 0 : 60), l = x0 - c.p.x, r = c.p.x - x1, n = z0 - c.p.z, s = c.p.z - z1, far = std::max({l, r, n, s});
+  out = far == l ? vec3{-1, 0, 0} : far == r ? vec3{1, 0, 0} : far == n ? vec3{0, 0, -1} : vec3{0, 0, 1};
+  return far;
+}
+// How fast he may still go that way: slower and slower, so that whoever comes at full speed stops in time as well, and beyond the end only back.
+static float leave(const Vehicle &c, vec3 &out, float brake) {
+  const float d = SEA_ROOM - outside(c, out);
+  return d > 0 ? sqrtf(2 * brake * d) : d * .3f;
+}
 struct BoatTune {
   float draft, hump, rise, trim, lean;  // how deep it lies at rest, metres. hump: m/s at which it climbs over its own bow wave; above that it planes, rise of its draft higher and trim radians up at the bow. lean: into a bend, radians
   float pull, turn, quick, slip, scrub; // m/s2 of thrust from a standstill, rad/s it turns at most, how quickly it answers the wheel, how much of its own drift it keeps. scrub: how much a bend slows it down, which is what makes the bend tight
@@ -55519,7 +55543,8 @@ static void boatStep(Shell &b, float dt) {
     k.slam = 0;
     const float h = sat((worst - 2) / 6);
     if (seen_) {
-      for (float z : {-1.f, 1.f}) fx.burst(b.world({s.half.x * .35f, -.1f, z * s.half.z}), c.v * .55f + b.Z * (z * (2 + 3 * h)) + vec3{0, 1.6f + 2.4f * h, 0}, 8 + (int)(16 * h), 1.3f, {.86f, .93f, 1}, .6f, .028f, Fx::DROP, 9.8f, .9f);
+      for (float z : {-1.f, 1.f})
+        for (int i = 0; i < 3 + (int)(5 * h); i++) fx.wash(b.world({s.half.x * r.r(-.2f, .6f), -.1f, z * s.half.z}), c.v, b.Z * z, 1.1f + .8f * h, 1.1f + .8f * h);
       fx.foam({b.O.x, wy, b.O.z}, s.half.x * .5f, .4f);
     }
     noiseAt(SX_SPLASH, b.G, .10f + .35f * h, 1.25f);
@@ -55528,19 +55553,20 @@ static void boatStep(Shell &b, float dt) {
   if (seen_ && wet > .05f && a > 1.2f && wy > -1e8f) {
     k.wake -= a * dt, k.spray -= a * dt;
     if (k.wake < 0) {
-      k.wake = lerp(.55f, 1.15f, sat(a / 20));
-      const float u = sat(a / 14);
-      fx.foam(vec3{0, wy, 0} + flat(b.world({-s.half.x - .3f, 0, r.r(-.3f, .3f) * s.half.z})), s.half.z * lerp(.45f, .75f, u), .18f + .28f * u * (.4f + .6f * sat(c.thr + .3f)));
-      for (float z : {-1.f, 1.f}) fx.foam(vec3{0, wy, 0} + flat(b.world({s.axR + r.r(0, .8f), 0, z * s.half.z * (1.05f + .25f * u)})), s.half.z * .30f, .10f + .22f * u);
+      k.wake = lerp(.5f, .85f, sat(a / 20));  // patches that overlap are one: so near each other that they make a road
+      const float u = sat(a / 14), B = s.half.z;
+      fx.foam(vec3{0, wy, 0} + flat(b.world({-s.half.x - .2f, 0, r.r(-.25f, .25f) * B})), B * lerp(.75f, 1.20f, u), .22f + .34f * u * (.4f + .6f * sat(c.thr + .3f)));
+      for (float z : {-1.f, 1.f}) fx.foam(vec3{0, wy, 0} + flat(b.world({s.axR + r.r(0, .8f), 0, z * B * (1.05f + .3f * u)})), B * lerp(.35f, .62f, u), .12f + .24f * u);
     }
     if (k.spray < 0 && a > t.hump * .7f) {
-      k.spray = .8f;
+      k.spray = .5f;
       const float u = sat(a / s.vmax), x = lerp(s.half.x * .55f, -s.half.x * .1f, plane);
-      for (float z : {-1.f, 1.f})
-        fx.burst(b.world({x, -.08f, z * s.half.z * .92f}), c.v * .45f + b.Z * (z * (1.6f + 3.2f * u)) + vec3{0, .8f + 1.6f * u, 0}, 2 + (int)(4 * u * t.spray), .8f, {.86f, .93f, 1}, .42f, .020f * t.spray + .006f, Fx::DROP, 9.8f, .55f);
+      for (float z : {-1.f, 1.f}) fx.wash(b.world({x + r.r(-.3f, .3f), -.08f, z * s.half.z * .92f}), c.v, b.Z * z, .25f + .75f * u + .8f * sat(side * z / 6), t.spray);  // most on the side it slides to
     }
   }
   meetShips(b, k);
+  vec3 out;
+  if (const float most = leave(c, out, 2.5f), v = dot(c.v, out); v > most) c.v -= out * ((v - most) * std::min(1.f, 5 * dt));  // the current
   // nobody at the wheel and no way on her: she lies where she is
   k.still = c.driver == DR_NONE && a < .25f && fabsf(side) < .25f && wet > .5f && b.Y.y > .9f && !dead ? k.still + dt : 0;
   if (k.still > 2) {
@@ -55605,7 +55631,11 @@ static void heliStep(Shell &b, float dt) {
   // What he asks for is a speed over the ground, and the machine leans as far as it takes to get it. Hands off, it slows down and hangs in the air.
   const vec3 F = norm(flat(b.X) + vec3{1e-4f, 0, 0}), S{-F.z, 0, F.x}, v = flat(c.v);
   const float fw = k.asked[0], sp = len(v), slide = c.in.lean;
-  const vec3 want = F * (fw * (fw > 0 ? s.vmax : 15.f)) + S * (slide * 15);
+  vec3 want = F * (fw * (fw > 0 ? s.vmax : 15.f)) + S * (slide * 15), out;
+  if (const float most = leave(c, out, 6), ask = dot(want, out); ask > most) {  // the wind stands against him, and he shall not slide along it like along a wall
+    const float q = ask / std::max(1.f, len(want));
+    want = out * most + (want - out * ask) * (1 - .9f * q * q);
+  }
   vec3 ac = (want - v) * (fabsf(fw) + fabsf(slide) > .1f ? .85f : .50f);
   if (const float l = len(ac), most = 8.5f; l > most) ac = ac * (most / l);
   if (sits && k.asked[1] < .05f) ac = {0, 0, 0};
@@ -55622,7 +55652,7 @@ static void heliStep(Shell &b, float dt) {
   if (vy < 0) vy = std::max(vy, -(1.1f + high * .75f));
   if (dead) vy = -14;
   if (power > .02f) {
-    float ay = clampf((vy - c.v.y) * 2.6f, -9, 9);
+    float ay = clampf((vy - c.v.y - CAR_G * dt) * 2.6f, -9, 9);  // the weight has been taken off already in this tick: without that it would creep upwards for ever
     const float T = sits && k.asked[1] < .05f ? CAR_G * .30f * power : (CAR_G + ay) * power / std::max(.5f, b.Y.y);
     c.v += b.Y * (T * dt);
   }
@@ -55667,7 +55697,7 @@ static void heliStep(Shell &b, float dt) {
     const Ground e = W.ground(p.x, p.z, b.O.y + 1);
     if (const float w = waterY(p.x, p.z); w > e.y) {
       fx.foam({p.x, w, p.z}, r.r(.4f, 1.1f), .16f * near_);
-      if (r.chance(.6f)) fx.burst({p.x, w + .05f, p.z}, d * (5 * near_) + vec3{0, .9f, 0}, 3, 1.2f, {.86f, .93f, 1}, .35f, .018f, Fx::DROP, 9.8f, .6f);
+      if (r.chance(.6f)) fx.wash({p.x, w + .05f, p.z}, d * (4 * near_), d, .7f * near_, 1.1f);
       fx.ripple(p.x, p.z);
     } else if (b.O.y - e.y < 16) {
       const bool soft = e.surf == SF_GRASS || e.surf == SF_DIRT;
@@ -55680,7 +55710,67 @@ static void heliStep(Shell &b, float dt) {
   if (k.still > 1) c.mode = VM_PARKED, c.v = c.w = {0, 0, 0}, k.still = 0;
   c.lights = (c.lights & ~(VL_BRAKE | VL_HEAD | VL_REVERSE | VL_HORN | VL_FIRE)) | (run ? VL_HEAD : 0);
 }
-static void craftStep(Shell &b, float dt) { b.c->s().boat() ? boatStep(b, dt) : heliStep(b, dt); }
+// Somebody on the radio tells the player why it goes no farther.
+static void calledBack(const Vehicle &c, float dt) {
+  static const char *sea[] = {"Small craft, there is nothing out there but Europe. Turn around.", "Small craft, let the current bring you home. It always does."},
+                    *air[] = {"Kestrel, that is airliner country. Turn back.", "Kestrel, you have ninety knots on the nose. Take the hint."};
+  static float rest = 0;
+  static int n = 0;
+  vec3 out;
+  if ((rest -= dt) > 0 || outside(c, out) <= 0) return;
+  rest = 14;
+  c.s().boat() ? gDash.talk("HARBOR CONTROL", sea[n++ & 1]) : gDash.talk("AIR CONTROL", air[n++ & 1]);
+}
+static void craftStep(Shell &b, float dt) {
+  b.c->s().boat() ? boatStep(b, dt) : heliStep(b, dt);
+  if (b.c->driver == DR_PLAYER) calledBack(*b.c, dt);
+}
+// ---- somebody at the helm who is not the player ----
+// Which way? Straight there if nothing lies in between, else along the free heading nearest to that: a hull has piers, the shore and ships in its way. L: how far ahead it matters.
+static float fairway(const Vehicle &c, float want, float L) {
+  static const float fan[] = {0, .22f, -.22f, .5f, -.5f, .85f, -.85f, 1.3f, -1.3f, 1.9f, -1.9f};
+  const vec3 o{c.p.x, waterY(c.p.x, c.p.z) + .35f, c.p.z};
+  const float B = c.s().half.z + .7f, now = c.yaw(), sp = std::max(8.f, len(flat(c.v)));
+  const Vehicle *by[6];  // other boats close to him, but not the one he may be after
+  int n = 0;
+  for (auto &q : cars.v)
+    if (n < 6 && q.on && q.id != c.id && q.id != hero.veh && q.s().boat() && len(flat(q.p - c.p)) < 50) by[n++] = &q;
+  float best = want, least = 1e9f;
+  for (float q : fan) {
+    const vec3 d = yawDir(want + q), side = vec3{-d.z, 0, d.x} * B;
+    float f = L;
+    for (float k : {0.f, 1.f, -1.f}) f = std::min(f, W.sight(o + side * k, d, f, true));
+    for (const Ship &s : SHIPS)
+      for (float t = 4; t < f; t += 8)
+        if (const vec3 p = o + d * t; fabsf(p.x - s.x) < s.B * .5f + B + 2 && fabsf(p.z - s.z(gTime + t / sp)) < s.L * .5f + 5) f = t;
+    for (int i = 0; i < n; i++) {  // where would they meet, if both keep on like this?
+      const vec3 e = flat(by[i]->p - c.p), v = d * sp - flat(by[i]->v);
+      const float t = dot(e, v) / std::max(1.f, dot(v, v));
+      if (t > 0 && t < 2.5f && len(e - v * t) < B + by[i]->s().half.z + 1) f = std::min(f, sp * t);
+    }
+    if (const float cost = fabsf(q) + 2.4f * (1 - f / L) + .22f * fabsf(wrapPi(want + q - now)); cost < least) least = cost, best = want + q;
+  }
+  return best;
+}
+struct Helm {
+  float way = 0, look = 0, still = 0;  // the heading he has chosen, seconds until he chooses again, how long he has got nowhere
+  VehCtl to(const Vehicle &c, vec3 goal, float top, float dt, bool runs = false) {  // runs: the goal is somebody who is under way himself
+    const float sp = dot(c.v, c.fwd());
+    const vec3 e = flat(goal - c.p);
+    if ((look -= dt) <= 0) look = .2f, way = fairway(c, atan2f(e.z, e.x), clampf(std::min(fabsf(sp) * 4.5f, len(e) + 12), 20, 110));
+    // Whatever lies inside the circle she can turn is never reached by turning: he takes the way off her until it lies outside.
+    const vec3 l = c.local(c.p + e);
+    const float R = .75f * sp * sp / (CAR_G * c.s().grip) + c.s().half.x * 2, in = runs ? 0 : R - len(vec2{l.x, fabsf(l.z) - R});
+    const float off = wrapPi(way - c.yaw()), want = clampf(top, 0, c.s().vmax) * (in > 1 && sp > 5 ? .25f : fabsf(off) > 1 ? .5f : 1.f);
+    VehCtl k;
+    k.steer = clampf(off * 2.2f, -1, 1);
+    k.thr = clampf((want - sp) * .4f, sp > 2 ? -1.f : -.3f, 1);
+    still = still > 2.5f || (fabsf(sp) < 1 && want > 4) ? still + dt : 0;  // aground, or the bow against a wall: back off
+    if (still > 2.5f) k.thr = -1, k.steer = -k.steer;
+    if (still > 5.5f) still = 0;
+    return k;
+  }
+};
 static void moored(vec3 &p, quat &q) {
   const float e = 1.4f;
   const vec3 f = qrot(q, {e, 0, 0}), r = qrot(q, {0, 0, e});
@@ -61087,7 +61177,8 @@ struct Squad {  // a car with people in it who act together
   uint32_t gen = 0;
   Pilot pilot;
   float t = 0, still = 0, fire = 2, over = 0, toT = 0, wound = 0, daze = 0;  // wound: what whoever sits in front has taken; daze: nobody steers for a moment
-  float way = 0, look = 0, hold = 0, tack = 0;  // a launch: the heading it has chosen, seconds until it chooses again; how long it has lain alongside him; its own clock
+  Helm helm;
+  float hold = 0, tack = 0;  // a launch: how long it has lain alongside him; its own clock
   vec3 to, was;  // crew: how many are inside; boots: a Boot Boy's crew; rank: 0 the closest pursuer; foe: vehicle it is after, -1 the player; CROOK: runs from
                  // the police; ANSWER: somebody has called them to that place. was: velocity a tick ago
 };
@@ -61205,7 +61296,6 @@ struct Police {
   int unit(int kind, vec3 p, float yaw, int crew, int task);
   void drive(int i, float dt);
   void sail(int i, float dt);
-  float fairway(const Vehicle &c, float want, float L);
   void launches(float dt);
   void getOut(int i);
   void dispatch(float dt);
@@ -68122,6 +68212,13 @@ void Police::getOut(int i) {
     noiseAt(SX_DOOR, c.p, .6f);
   }
 }
+// Seconds until a boat that makes `top` m/s from there can be where he is by then, if he keeps on as he goes. 99: never.
+static float meets(vec3 from, float top) {
+  const vec3 e = flat(from - hero.p), v = flat(hero.v);
+  const float b = dot(e, v), k = b * b + (top * top - dot(v, v)) * dot(e, e), q = k < 0 ? 0 : b + sqrtf(k);
+  return q > 1e-3f ? std::min(99.f, dot(e, e) / q) : 99;
+}
+static const float LAUNCH_TOP = 23;  // m/s, hardly more than what he makes himself: whoever starts behind him never gets there
 void Police::drive(int i, float dt) {
   Squad &m = u[i];
   Vehicle &c = cars.v[m.car];
@@ -68140,9 +68237,7 @@ void Police::drive(int i, float dt) {
   for (int w = VP_WHEEL_FL; w <= VP_WHEEL_RR; w++) wheels += c.broken >> w & 1;
   const bool dead = c.wrecked || c.health < .10f || m.over > 2 || wheels > 1 || (wheels && c.s().cls != VC_CAR);
   if ((i + tick) % 30 == 0 &&
-      (d > (m.task == Squad::BLOCK || c.s().boat() ? 560
-            : hv > 10 && m.law     ? 145
-                                   : 215) ||
+      (d > (m.task == Squad::BLOCK ? 560 : c.s().boat() ? meets(c.p, LAUNCH_TOP) > 30 ? 130 : 560 : hv > 10 && m.law ? 145 : 215) ||  // whoever cannot catch him any more makes room for one who can
        !tileReady(c.p) ||
        ((m.task == Squad::BLOCK ? m.t > 60 : m.crew == 0 || dead || m.task == Squad::LEAVE || (m.law && m.foe < 0 && !hero.stars())) && d > 70)) &&
       ::unseen(c.p, 60)) {
@@ -68394,23 +68489,6 @@ static bool seaRoom(vec3 p, float r) {
     if (fabsf(s.x - p.x) < s.B + r && fabsf(s.z(gTime) - p.z) < s.L + r) return false;
   return true;
 }
-// Which way? Straight there if nothing lies in between, else along the free heading nearest to that. L: how far ahead it matters.
-float Police::fairway(const Vehicle &c, float want, float L) {
-  static const float fan[] = {0, .22f, -.22f, .5f, -.5f, .85f, -.85f, 1.3f, -1.3f, 1.9f, -1.9f};
-  const vec3 o{c.p.x, WATER_Y + .35f, c.p.z};
-  const float B = c.s().half.z + .7f, now = c.yaw();
-  float best = want, least = 1e9f;
-  for (float q : fan) {
-    const vec3 d = yawDir(want + q), side = vec3{-d.z, 0, d.x} * B;
-    float f = L;
-    for (float k : {0.f, 1.f, -1.f}) f = std::min(f, W.sight(o + side * k, d, f, true));
-    for (const Ship &s : SHIPS)
-      for (float t = 4; t < f; t += 8)
-        if (const vec3 p = o + d * t; fabsf(p.x - s.x) < s.B * .5f + B + 2 && fabsf(p.z - s.z(gTime + t / 15)) < s.L * .5f + 5) f = t;
-    if (const float cost = fabsf(q) + 2.4f * (1 - f / L) + .22f * fabsf(wrapPi(want + q - now)); cost < least) least = cost, best = want + q;
-  }
-  return best;
-}
 // A launch has no road to follow and nobody can get out of it. It runs him down, lies alongside until he has no way on and takes him over the rail.
 void Police::sail(int i, float dt) {
   Squad &m = u[i];
@@ -68433,22 +68511,10 @@ void Police::sail(int i, float dt) {
   } else {  // the nearest runs up his wake, the others come up on both sides
     const vec3 f = hv > 2 ? flat(hero.v) / hv : norm(flat(hero.p - c.p) + vec3{.01f, 0, 0}), rt{-f.z, 0, f.x};
     const bool gives = hv < 3 || (hero.riding() && hero.veh >= 0 && fabsf(cars.v[hero.veh].in.thr) < .1f), ram = !gives && st >= 3 && m.rank == 0 && fmodf(m.tack += dt, 9) > 4;
-    goal = hero.p + hero.v * clampf(d / 26, 0, 3) + (m.rank ? rt * ((m.rank & 1 ? 1.f : -1.f) * (gives ? 5.f : 9.f)) : vec3{0, 0, 0});
+    goal = hero.p + hero.v * (d < 80 ? d / 26 : clampf(meets(c.p, LAUNCH_TOP), 3, 8)) + (m.rank ? rt * ((m.rank & 1 ? 1.f : -1.f) * (gives ? 5.f : 9.f)) : vec3{0, 0, 0});
     top = ram ? 40 : gives ? (d - 6.5f) * .5f : hv + (d - 9) * .42f;  // once he lets himself drift she comes up slowly, or she would push him on for ever
   }
-  if ((m.look -= dt) <= 0) {
-    m.look = .2f;
-    const vec3 e = goal - c.p;
-    m.way = fairway(c, atan2f(e.z, e.x), clampf(fabsf(sp) * 2.6f, 20, 60));
-  }
-  const float off = wrapPi(m.way - c.yaw()), want = std::max(0.f, top) * (fabsf(off) > 1 ? .5f : 1.f);
-  VehCtl k;
-  k.steer = clampf(off * 2.2f, -1, 1);
-  k.thr = clampf((want - sp) * .4f, sp > 2 ? -1.f : -.3f, 1);
-  m.still = m.still > 2.5f || (fabsf(sp) < 1 && want > 4) ? m.still + dt : 0;  // aground, or her bow against a wall: she backs off
-  if (m.still > 2.5f) k.thr = -1, k.steer = -k.steer;
-  if (m.still > 5.5f) m.still = 0;
-  c.in = k;
+  c.in = m.helm.to(c, goal, top, dt, !home && unseen <= 1.2f);
   if (!home && d < 9.5f && hv < 2.5f && fabsf(sp) < 5 && !hero.dead && !hero.busted && atSea()) {
     if (static int told = 0; m.hold < .4f && m.hold + dt >= .4f && told < 4) told++, gDash.hint("Keep moving or they pull you out", 1.6f);
     if ((m.hold += dt) > (st < 3 ? 3.4f : 2.4f) * grip) bust();
@@ -68479,7 +68545,7 @@ void Police::deck(int k, float dt) {
   else
     n.pitch = damp(n.pitch, atan2f(hero.p.y - n.p.y, std::max(1.f, d)), 9, dt), n.at = mark();
 }
-// Out of the dark of the river, where he does not look.
+// Out of the dark of the river, where he does not look, and from where she can cut him off: of many places the one that brings her to him soonest, but not at once.
 void Police::launches(float dt) {
   const int st = hero.stars();
   if ((seaT -= dt) > 0 || st < 2 || !atSea()) return;
@@ -68487,17 +68553,20 @@ void Police::launches(float dt) {
   int n = 0;
   for (auto &q : u) n += q.on && q.law && q.crew > 0 && cars.v[q.car].s().boat();
   if (n >= (st < 3 ? 1 : st < 5 ? 2 : 3) || room() < 2) return;
-  const float hv = len(flat(hero.v));
-  for (int k = 0; k < 40; k++) {
-    const bool meet = hv > 8 && r.chance(.65f);  // whoever runs is met from ahead, from so far off that nobody sees her begin
-    const vec3 d = meet ? turned(flat(hero.v) / hv, r.r(-.8f, .8f)) : turned({1, 0, 0}, r.r(-PI, PI)), e = d * (meet ? r.r(390, 520) : r.r(130, 300)), p{hero.p.x + e.x, WATER_Y, hero.p.z + e.z};
-    if (!meet && (dot(d, norm(flat(hero.look) + vec3{1e-3f, 0, 0})) > .2f || !::unseen(p, 110))) continue;
-    if (!seaRoom(p, 8) || !tileReady(p) || cars.nearest(p, 12) >= 0) continue;
-    if (unit(VK_HARBOR, p, atan2f(-e.z, -e.x), 1, Squad::CHASE) < 0) return;
-    if (!n && talkT <= 0) gDash.talk("DISPATCH", "He has taken to the water. Harbor Unit, cut him off."), talkT = 4;
-    seaT = 8;
-    return;
+  const vec3 ahead = norm(flat(hero.look) + vec3{1e-3f, 0, 0});
+  vec3 from;
+  float soon = 24;
+  for (int k = 0; k < 60; k++) {
+    const vec3 d = turned({1, 0, 0}, r.r(-PI, PI)), e = d * r.r(130, 520), p{hero.p.x + e.x, WATER_Y, hero.p.z + e.z};
+    const float t = std::max(7.f, meets(p, LAUNCH_TOP));
+    if (t >= soon || (len(e) < 390 && (dot(d, ahead) > .2f || !::unseen(p, 110)))) continue;  // before his eyes only from so far off that nobody sees her begin
+    if (seaRoom(p, 8) && tileReady(p) && cars.nearest(p, 12) < 0) from = p, soon = t;
   }
+  if (soon >= 24) return;
+  const vec3 e = hero.p + hero.v * std::min(soon, 8.f) - from;
+  if (unit(VK_HARBOR, from, atan2f(e.z, e.x), 1, Squad::CHASE) < 0) return;
+  if (!n && talkT <= 0) gDash.talk("DISPATCH", "He has taken to the water. Harbor Unit, cut him off."), talkT = 4;
+  seaT = 8;
 }
 
 // Cruisers across the road where he is heading, barriers in the gaps, a spike strip on the open lane.
@@ -75609,9 +75678,9 @@ static mat4 mScale(float k) {
 }
 static bool near2(vec3 a, vec3 b, float r, float h = 3) { return len2(flat(a - b)) < r * r && fabsf(a.y - b.y) < h; }
 static vec3 onLand(vec3 p) {
-  p.y = W.ground(p.x, p.z, p.y + .02f).y;
+  p.y = std::max(W.ground(p.x, p.z, p.y + .02f).y, waterY(p.x, p.z));
   return p;
-}  // p.y comes in as the highest ground to stand on
+}  // p.y comes in as the highest ground to stand on. Where there is none, the top of the water
 
 // ---- a column of light over a ring on the ground, and an arrow that can be seen from far away ----
 struct Beacon {
@@ -75620,9 +75689,15 @@ struct Beacon {
   vec3 col;
   bool arrow;
 };
+struct Hoop {  // a ring in the air to fly through
+  vec3 p, d;
+  float r;
+  vec3 col;
+};
 struct Beacons {
   static constexpr float TAG = 777;
   std::vector<Beacon> list;
+  std::vector<Hoop> hoop;
   void add(vec3 p, float r, unsigned col, bool arrow = true) { list.push_back({p, r, rgb(col), arrow}); }  // emptied before every tick. r 0: nothing but the arrow
   // The light itself is additive, so it goes through the particles: put in for one frame, taken out at the start of the next.
   void clear() const {
@@ -75630,9 +75705,23 @@ struct Beacons {
     ps.erase(std::remove_if(ps.begin(), ps.end(), [](const Particle &p) { return p.rot == TAG; }), ps.end());
   }
   void draw(MB &b, const View &v, float t) const {
+    for (auto &q : hoop) {
+      const float L = len(q.p - v.eye), w = std::max(.42f, L * .0022f);  // as thick as it takes to be seen from the other end of the city
+      const vec3 rt = norm(cross(q.d, vec3{0, 1, 0})), up = cross(rt, q.d);
+      b.X = mat4();
+      b.st = S(q.col, M_GLOW, .5f, .9f + .35f * sinf(t * 3.4f));
+      const int N = L < 200 ? 56 : 28;
+      auto at = [&](int i, float R, float x) { const float a = TAU * i / N; return q.p + rt * (cosf(a) * R) + up * (sinf(a) * R) + q.d * x; };
+      for (int i = 0; i < N; i++) {
+        const bool gap = (i + (int)(t * 9)) % 7 == 0;  // it seems to turn
+        const float k = gap ? w * .35f : w;
+        for (float x : {-k, k}) b.quad(at(i, q.r - k, x), at(i + 1, q.r - k, x), at(i + 1, q.r + k, x), at(i, q.r + k, x)), b.quad(at(i, q.r + k, x), at(i + 1, q.r + k, x), at(i + 1, q.r - k, x), at(i, q.r - k, x));
+        for (float r : {-k, k}) b.quad(at(i, q.r + r, -k), at(i + 1, q.r + r, -k), at(i + 1, q.r + r, k), at(i, q.r + r, k)), b.quad(at(i, q.r + r, k), at(i + 1, q.r + r, k), at(i + 1, q.r + r, -k), at(i, q.r + r, -k));
+      }
+    }
     for (auto &q : list) {
       float d = len(q.p - v.eye);
-      if (d > 420) continue;
+      if (d > (q.r > 0 ? 420.f : 3000.f)) continue;
       float beat = .5f + .5f * sinf(t * 3.4f),
             k = sat((d - 1.5f) * .4f) * sat((len(flat(q.p - v.eye)) - q.r * 1.2f - 1) * .4f) *
                 lerp(.14f, 1.f, smooth(q.r * .6f, q.r + 3.5f, len(q.p - hero.p)));  // never in the lens, and only a hint of it around whoever stands in it
@@ -77215,12 +77304,14 @@ struct Race {
     int slot, at = 1, place = 0;
     float top;
     Driver d;
+    Helm h;
     bool in = false;
   };
   std::vector<vec3> gate;
   std::vector<Foe> foe;
-  int at = 1, laps = 1, home = 0, place = 1;
+  int at = 1, laps = 1, home = 0, place = 1, kind = -1;  // kind, col: what he rides himself (slot 0), for when it has to be replaced on the way
   float t = 0, count = 3.6f, R = 10, liftT = 8;
+  vec3 col;
   bool over = false;
   struct Mark {
     vec3 p, d;
@@ -77413,7 +77504,7 @@ static const std::vector<vec3> RUN_CARS = {{1804, 1, -763}, {1584, 1, -765}, {12
                                            {792, 1, 330},   {704, 1, 375},   {352, 1, 375},   {0, 1, 375},    {-350, 1, 375}, {-434, 1, 260}, {-434, 1, 86}};
 
 struct Missions {
-  enum { TAXI = 20, VIGIL, STREET, CROSS, TRICKS, RANGE };
+  enum { TAXI = 20, VIGIL, STREET, CROSS, TRICKS, RANGE, FLIGHTS };
   int cur = -1, st = 0;
   float t = 0, total = 0;
   bool fresh = false, enter = false;
@@ -77492,7 +77583,7 @@ struct Missions {
   // Puts a mission car in its place as soon as the streets there are loaded. Null until then.
   Vehicle *need(int k, int kind, vec3 p, float yaw, vec3 col = {-1, 0, 0}) {
     if (Vehicle *c = veh(k)) return c;
-    if (car[k].i >= 0 || len2(flat(p - hero.p)) > 140 * 140 || !Driver::loaded(p)) return nullptr;
+    if (car[k].i >= 0 || len2(flat(p - hero.p)) > 140 * 140 || !(VEH[kind].boat() ? tileReady(p) : Driver::loaded(p))) return nullptr;
     p = onLand(p);
     for (auto &c : cars.v)
       if (c.on && c.id != hero.veh && !c.mission && len(c.p - p) < VEH[kind].half.x + c.s().half.x + .6f) cars.remove(c.id);
@@ -77835,6 +77926,7 @@ struct Missions {
     race.gate = std::move(gates);
     race.laps = laps;
     race.R = R;
+    if (const Vehicle *o = veh(0)) race.kind = o->kind, race.col = o->col;
     auto &g = race.gate;
     if (lanes)
       for (size_t i = 0; i < g.size(); i++) {
@@ -77849,20 +77941,20 @@ struct Missions {
     f.top = top;
     race.foe.push_back(f);
   }
-  // Off his wheels for too long, or they lie in the river: back to the last gate with another set of the same.
+  // Off his wheels for too long, or they are wrecked or lie in the river: back to the last gate with another set of the same.
   void regate() {
     const Vehicle *o = veh(0);
     num[1] = 0;
-    if (!o || places.busy()) return;
-    places.dip([this, kind = o->kind, col = o->col, hp = std::max(.5f, o->health)] {
-      if (!race.at || race.over || hero.veh >= 0) return;
+    if (race.kind < 0 || places.busy()) return;
+    places.dip([this, kind = race.kind, col = race.col, hp = o && !dead(0) ? std::max(.5f, o->health) : .8f] {
+      if (!race.at || race.over || (hero.veh >= 0 && !dead(0))) return;
       race.trail.clear();
       const vec3 p = race.g(race.at - 1), d = flat(race.g(race.at) - p);
       const float yaw = atan2f(d.z, d.x);
       W.stream(p, {0, 0, 0}, true);
+      player.toFoot(onLand(p), yaw);
       if (veh(0)) cars.remove(car[0].i);
       car[0] = Slot();
-      player.toFoot(onLand(p), yaw);
       for (auto &c : cars.v)
         if (c.on && !c.mission && len2(c.p - p) < 100) cars.remove(c.id);
       if (Vehicle *c = need(0, kind, p, yaw, col)) {
@@ -77939,14 +78031,17 @@ struct Missions {
           c->v = w.d * 18;
           c->w = {0, 0, 0};
           f.at = w.at;
-          f.d = Driver();
+          f.d = Driver(), f.h = Helm();
           g = q.g(f.at);
           nx = q.g(std::min(f.at + 1, q.last()));
           q.liftT = 9;
         }
       }
       float lead = (f.at - q.at) * 250.f + len(flat(G - hero.p)) - len(flat(g - c->p)), top = f.top * clampf(1 - lead / 400, .5f, 1.1f);
-      f.d.drive(*c, g, norm(flat(nx - g)) * 6, top, true, dt);
+      if (c->s().boat())
+        c->in = f.h.to(*c, g + norm(flat(nx - g) + vec3{.01f, 0, 0}) * 7.f, top, dt);
+      else
+        f.d.drive(*c, g, norm(flat(nx - g)) * 6, top, true, dt);
       if (near2(g, c->p, std::max(9.f, q.R), 7)) {
         if (++f.at > q.last()) {
           f.in = true;
@@ -77985,6 +78080,8 @@ struct Missions {
   std::string where;
   void script(float dt);
   void side(float dt);
+  void flights(float dt);
+  std::vector<int> plan;  // which sights this flight is about
   void offers(float dt);
   void idle(float dt);
   void sideBegin(int kind, int n = 0);
@@ -79654,6 +79751,22 @@ static const RaceDef RACES[] = {
      900,
      PI / 2,
      {{792, 1, -490}, {792, 1, -266}, {792, 1, 38}, {704, 1, 152}, {616, 1, 114}, {616, 1, -190}, {704, 1, -228}, {792, 1, -190}, {792, 1, 38}}},
+    // up the Manhattan side, through the gap between the liners' pier and what lies moored before it, across the wakes of the ferries and back down along New Jersey
+    {"HARBOR REGATTA",
+     VK_RUNABOUT,
+     19.8f,
+     1,
+     2000,
+     -PI / 2,
+     {{-740, -2, 372}, {-735, -2, 240}, {-703, -2, 130}, {-711, -2, 44}, {-722, -2, -10}, {-770, -2, -180}, {-880, -2, -400}, {-1040, -2, -300}, {-1070, -2, 0}, {-1050, -2, 300}, {-930, -2, 500}, {-770, -2, 470}, {-740, -2, 372}}},
+    // in and out between the piers (`lab shoals` draws where the water is open)
+    {"SKEETER SWARM",
+     VK_JETSKI,
+     21.5f,
+     1,
+     1800,
+     -PI / 2,
+     {{-640, -2, 372}, {-630, -2, 310}, {-556, -2, 297}, {-625, -2, 290}, {-645, -2, 250}, {-560, -2, 239}, {-655, -2, 239}, {-690, -2, 195}, {-672, -2, 152}, {-530, -2, 150}, {-640, -2, 146}, {-700, -2, 100}, {-711, -2, 44}, {-722, -2, 0}, {-770, -2, -25}, {-830, -2, 0}, {-836, -2, 50}, {-780, -2, 110}, {-700, -2, 230}, {-660, -2, 310}, {-640, -2, 372}}},
 };
 static const int RACE_N = sizeof RACES / sizeof *RACES;
 struct TrickDef {
@@ -79680,6 +79793,29 @@ static const struct {
             {VK_TRUCK, "a truck. with a hat"}};
 static const int LIST_N = 8;
 static const vec3 LAP_AT{-1771, 27, 694};
+static const vec3 HELIPAD{-525, CURB, 948};
+// What people pay to see from the air: a ring hangs in front of each. far: only for those who have flown a few good tours.
+struct Sight {
+  const char *name;
+  vec3 p;
+  const char *says;
+  bool far;
+};
+static const std::vector<Sight> &sights() {
+  static const std::vector<Sight> s = {{"the Empire Tower", {616, 200, 1026}, "That's the one! I have it at home. As a lamp.", false},
+                                       {"Times Square", {bwayX(150), 100, 150}, "So many lights! Who pays for all that? Oh. We do.", false},
+                                       {"the Crown Tower", {1320, 165, 342}, "Is that real silver up there? Can we get closer? NOT THAT CLOSE.", false},
+                                       {"the Slant Tower", {1320, 140, -494}, "Somebody should straighten that roof.", false},
+                                       {"Meridian Center", {616, 140, -190}, "My husband got lost in there in 1988. He sends postcards.", false},
+                                       {"Central Park", {655, 45, -1010}, "It's a RECTANGLE! From the ground you would never know.", false},
+                                       {"the Hudson Bridge", {-640, 78, -690}, "My uncle painted that. The whole bridge. Then he started again.", false},
+                                       {"the USS Vigilance", {-640, 42, 112}, "An aircraft carrier! With a gift shop!", false},
+                                       {"the Convention Center", {-352, 62, 798}, "All that glass, and inside they sell carpets.", false},
+                                       {"the Palisades", {-1330, 82, 110}, "That's New Jersey? It's PRETTY. Don't tell anyone I said that.", false},
+                                       {"Knuckle Mountain", {-2870, 385, -316}, "There's a MOUNTAIN? Since when is there a mountain?", true},
+                                       {"Lake Wannago", {-2430, 92, 235}, "Could you put us down there and come back on Sunday?", true}};
+  return s;
+}
 
 // A free place to stand on a pavement between r0 and r1 metres away.
 vec3 Missions::kerb(vec3 c, float r0, float r1) {
@@ -79971,7 +80107,7 @@ void Missions::street(float dt) {
       if (cur != STREET) return;
       for (int i = 1; i < 4; i++) {
         static const unsigned c[] = {0xf5c518, 0x1a9a4a, 0xd8201a};
-        vec3 p = d.gate[0] + s * ((i & 1) ? 3.f : 0.f) - f * (VEH[d.kind].half.x * 2 + 1.2f) * (float)(i / 2);
+        vec3 p = d.gate[0] + s * ((i & 1) ? VEH[d.kind].boat() ? 5.f : 3.f : 0.f) - f * (VEH[d.kind].half.x * 2 + (VEH[d.kind].boat() ? 3.f : 1.2f)) * (float)(i / 2);
         need(i, d.kind, p, d.yaw, rgb(c[i - 1]));
       }
       if (Vehicle *c = mine()) {
@@ -79979,26 +80115,26 @@ void Missions::street(float dt) {
         c->p = p;
         c->q = qaxis({0, 1, 0}, -d.yaw);
         c->v = c->w = {0, 0, 0};
+        c->mission = true;
+        car[0].i = c->id, car[0].gen = c->gen;
         mcam.yaw = d.yaw;
       }
       traffic.last.x += 1e6f;
-      raceStart(d.gate, d.laps, 12);
+      raceStart(d.gate, d.laps, VEH[d.kind].boat() ? 17 : 12, !VEH[d.kind].boat());
       for (int i = 1; i < 4; i++) raceFoe(i, d.top + i * .5f);
       next();
     });
     return;
   }
-  if (!mine() && race.count <= 0) {
-    if ((num[0] += dt) > 25) {
-      fail("You need something to drive to win a race. It's in the rules.");
-      return;
-    }
-    noGoal("Get back in the race!");
-    return;
-  }
-  num[0] = 0;
+  const bool off = (!mine() || dead(0)) && race.count <= 0;
+  if (!off)
+    num[1] = 0;
+  else if ((num[1] += dt) > (dead(0) ? 3 : 10))
+    regate();  // the others do not wait
   nurse(.4f);
-  if (raceStep(dt, d.name)) {
+  const int e = raceStep(dt, d.name);
+  if (off) noGoal(dead(0) ? "They send you another one" : "Get back in the race!");
+  if (e) {
     bool first = !(raced >> cnt & 1);
     if (race.place == 1) {
       raced |= 1u << cnt;
@@ -80057,6 +80193,111 @@ void Missions::range(float dt) {
   gDash.say(fmt("%s  %d", m, cnt), rec ? "Your best minute so far. $" + commas(p) : fmt("Your best is %d", aim), 0xffc020, 4.5f);
   snd.play(SX_CHEER, .6f);
   quit("");
+}
+// Two guests at a time: they walk up when he has landed, want to see a few places from close by, and pay by the time that is left and by how they feel.
+void Missions::flights(float dt) {
+  Vehicle *c = mine();
+  if (!c || c->kind != VK_HELI || c->wrecked) {
+    if ((num[7] += dt) > 14) return quit("GROUNDED");
+    noGoal("Back to the helicopter, or the day is over");
+    return;
+  }
+  num[7] = 0;
+  nurse(.6f);
+  if (gKeys.act && t > .5f) {
+    gKeys.act = false;
+    return quit("BACK IN THE HANGAR");
+  }
+  const bool down = c->contact[0] + c->contact[1] + c->contact[2] + c->contact[3] > 2, stands = down && len(c->v) < .8f, home = near2(c->p, HELIPAD, 46, 4);
+  if (!down) num[3] = -c->v.y;  // how fast it comes down
+  gDash.countName = "FLIGHTS", gDash.count = streak, gDash.countMax = 0;
+  auto ill = [&](float k, const char *s) {
+    num[2] = std::max(0.f, num[2] - k);
+    if (s && num[5] <= 0) gDash.talk("GUEST", s), num[5] = 6;
+  };
+  num[5] -= dt;
+  if (st == 0) {
+    if (total < dt * 1.5f) gDash.say("SCENIC FLIGHTS", "Two seats, no refunds, no parachutes. Well, one", 0xffc020, 3.4f);
+    if (fresh || (!act[0].on && !act[1].on && t < 1))
+      for (int i = 0; i < 2; i++) act[i].put(C_FARE, HELIPAD + vec3{34.f + 1.3f * i, .5f, -8 + .6f * i}, PI, r.next());
+    if (!home) {
+      goal(HELIPAD, "Fly back to the heliport: two guests are waiting. E: call it a day", 9);
+      return;
+    }
+    noGoal(stands ? "Your guests are coming aboard" : "Put it down on the pier");
+    for (int i = 0; i < 2; i++) {
+      CastMember &a = act[i];
+      if (!a.on) continue;
+      const vec3 door = c->at({.2f, 0, i ? 1.9f : -1.9f});
+      if (stands)
+        a.walk(door, 2.4f);
+      else
+        a.walk(a.home, 2.2f);  // nobody walks under blades that come down
+      if (stands && len(flat(a.p - door)) < .8f) a.on = false, snd.play(SX_DOOR, .8f);
+    }
+    if (t < 1 || act[0].on || act[1].on) return;
+    // a round that goes from each place to one of the nearest that are left
+    plan.clear();
+    vec3 at_ = HELIPAD;
+    num[0] = 24;
+    for (int n = std::min(3 + streak / 2, 6); n-- > 0;) {
+      std::vector<std::pair<float, int>> q;
+      for (int i = 0; i < (int)sights().size(); i++)
+        if (const Sight &k = sights()[i]; (!k.far || streak > 1) && std::find(plan.begin(), plan.end(), i) == plan.end()) q.push_back({len(k.p - at_), i});
+      std::sort(q.begin(), q.end());
+      const int i = q[r.i(std::min<int>(plan.empty() ? 5 : 2, (int)q.size()))].second;
+      num[0] += len(sights()[i].p - at_) / 27 + 3;
+      at_ = sights()[i].p;
+      plan.push_back(i);
+    }
+    num[0] += len(HELIPAD - at_) / 27 + 10;
+    num[2] = 1, num[4] = c->health, num[5] = 0, cnt = 0;
+    static const char *hello[] = {"We saved for three years. Show us everything.", "He gets sick in elevators. He says he'll be fine.", "Is it true that you do this without a license?", "I brought sandwiches."};
+    gDash.talk("GUEST", hello[r.i(4)]);
+    next();
+    return;
+  }
+  if (st == 1 || st == 2) {
+    gDash.timer = std::max(0.f, num[0] -= dt);
+    gDash.meter = num[2], gDash.meterName = "COMFORT";
+    if (c->health < num[4] - .02f) num[4] = c->health, ill(.25f, r.chance(.5f) ? "That was a BUILDING!" : "Is it supposed to make that noise?");
+    if (c->up().y < .60f && !down) ill(.22f * dt, "My sandwich is on the CEILING.");  // full speed ahead is .64: only what is wilder than that
+    num[6] = down ? 0 : damp(num[6], dot(c->w, c->up()), .8f, dt);  // round and round
+    if (fabsf(num[6]) > 1.25f) ill(.10f * dt, "Everything is going round. Is everything going round?");
+    if (c->v.y < -9.2f && Player::above(c->p) < 60) ill(.12f * dt, "Why is the street getting bigger?");
+  }
+  if (st == 1) {
+    const Sight &q = sights()[plan[cnt]];
+    const vec3 was = cnt ? sights()[plan[cnt - 1]].p : HELIPAD, d = norm(flat(q.p - was) + vec3{.01f, 0, 0});
+    goal(q.p, std::string("Show them ") + q.name, 3, false);
+    beacons.hoop.push_back({q.p, d, 15, rgb(0xffc030)});
+    beacons.add(q.p + vec3{0, 15, 0}, 0, 0xffc030);
+    if (cnt + 1 < (int)plan.size()) {
+      const vec3 n = sights()[plan[cnt + 1]].p;
+      beacons.hoop.push_back({n, norm(flat(n - q.p) + vec3{.01f, 0, 0}), 13, rgb(0xffc030) * .22f});
+    }
+    if (len(c->p + vec3{0, 1.5f, 0} - q.p) < 19) {
+      snd.play(SX_CHECKPOINT, .6f);
+      snd.play(SX_CLICK, .5f, 0, 1.3f);
+      gDash.talk("GUEST", q.says);
+      if (++cnt >= (int)plan.size()) next();
+    }
+  } else if (st == 2) {
+    goal(HELIPAD, "Bring them home, and put it down gently", 9);
+    if (!home || !stands || t < 1) return;
+    if (num[3] > 3.4f) ill(sat((num[3] - 3) * .12f), nullptr);
+    streak++;
+    const long d = (long)((90 * plan.size() + 3 * std::max(0.f, num[0])) * (.35f + .65f * num[2]) * (1 + .1f * std::min(streak - 1, 6)));
+    shift += d;
+    places.pay(d, num[2] > .9f ? "They want to do it again" : num[2] > .5f ? "They will talk about it for years" : "They are kissing the pier");
+    for (int i = 0; i < 2; i++) {
+      act[i].put(C_FARE, c->at({.2f, 1, i ? 2.f : -2.f}), c->yaw(), r.next());
+      act[i].walk(HELIPAD + vec3{38, 0, -9.f + i}, 1.8f, true);
+    }
+    snd.play(SX_DOOR, .8f);
+    next();
+  } else if (t > 5)
+    next(0);
 }
 void Missions::cross(float dt) {
   if (fresh) {
@@ -80187,6 +80428,9 @@ void Missions::side(float dt) {
     case RANGE:
       range(dt);
       break;
+    case FLIGHTS:
+      flights(dt);
+      break;
     default:
       break;
   }
@@ -80275,7 +80519,7 @@ void Missions::idle(float dt) {
       bool ok = c && (c->kind == d.kind || (d.kind == VK_SPORT && c->kind == VK_MUSCLE) || (d.kind == VK_MUSCLE && c->kind == VK_SPORT) ||
                       (d.kind == VK_SPORTBIKE && c->kind == VK_CHOPPER));
       if (spot(d.gate[0], 0xff6a3a, BI_JOB, d.name, std::string(d.name) + ", purse $" + commas(d.purse), ok,
-               (std::string("bring a ") + VEH[d.kind].name).c_str(), 6)) {
+               (std::string("bring a ") + VEH[d.kind].name).c_str(), VEH[d.kind].boat() ? 11 : 6)) {
         sideBegin(STREET, i);
         return;
       }
@@ -80312,12 +80556,13 @@ void Missions::idle(float dt) {
       sideBegin(TRICKS, i);
       return;
     }
-  if (c && (c->kind == VK_CAB || c->kind == VK_POLICE) && !c->wrecked && restT <= 0) {
+  const bool tours = c && c->kind == VK_HELI && near2(c->p, HELIPAD, 46, 5);
+  if (c && (c->kind == VK_CAB || c->kind == VK_POLICE || tours) && !c->wrecked && restT <= 0) {
     giftT = giftT < 0 ? 0 : giftT + dt;
-    if (giftT < 7) gDash.hint(c->kind == VK_CAB ? "E: start a taxi shift" : "E: answer police calls", .2f);
+    if (giftT < 7) gDash.hint(c->kind == VK_CAB ? "E: start a taxi shift" : tours ? "E: sell scenic flights" : "E: answer police calls", .2f);
     if (gKeys.act) {
       gKeys.act = false;
-      sideBegin(c->kind == VK_CAB ? TAXI : VIGIL);
+      sideBegin(c->kind == VK_CAB ? TAXI : tours ? FLIGHTS : VIGIL);
       if (cur == VIGIL) level = 0;
       return;
     }
@@ -80327,6 +80572,7 @@ void Missions::idle(float dt) {
 
 void Missions::step(float dt) {
   beacons.list.clear();
+  beacons.hoop.clear();
   gallery.step(dt);
   if (awake >= 0) awake += dt;
   restT = std::max(0.f, restT - dt);
@@ -83665,6 +83911,7 @@ struct Chart {
   size_t wayAt = 0;
   void routing(float dt, vec3 from, vec3 head) {
     bool on = gDash.goalOn || gDash.pinOn;
+    const bool direct = hero.riding() && hero.veh >= 0 && cars.v[hero.veh].s().craft();  // no roads where he is
     vec3 to = gDash.goalOn ? gDash.goal : gDash.pin;
     wayT += dt;
     if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -83694,7 +83941,7 @@ struct Chart {
       wayAt = at;
       off = best;
     }
-    if (!job.valid() && (len(to - wayTo) > 4 || wayT > 1.6f || (off > 30 && wayT > .5f))) {
+    if (!direct && !job.valid() && (len(to - wayTo) > 4 || wayT > 1.6f || (off > 30 && wayT > .5f))) {
       wayT = 0;
       wayAsk = to;
       job = std::async(std::launch::async, [from, to, head] {
@@ -83723,6 +83970,7 @@ struct Chart {
       for (size_t i = 0; i + 1 < p.size(); i++) L += len(p[i + 1] - p[i]);
       if (!hero.riding() && straight < 130 && L > 2 * straight) p = {me, {to.x, to.z}};
     }  // on foot nobody walks round the block for the traffic's sake
+    if (direct) p = {{from.x, from.z}, {to.x, to.z}};
     vb.clear();
     if (p.size() > 1) {
       band(p, 3.4f, 3.1f, Ink::C(0x1b1403));

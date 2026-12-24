@@ -13,7 +13,7 @@ Everything is on **one branch, `ccr-6219c4dc-81r04n`**: the four graphics branch
 |---|---|---|
 | Graphics | light, streets, fronts, trees, water with waves, evenings, car paint, people, fire and smoke, animals. Quality LOW, MEDIUM, HIGH, chosen by a measurement at the first start | `reports/gfx_*.md` |
 | Cars | every kind drives in its own way (table `FEEL`), damage shows but hardly slows, thrown out only when more than 100 km/h are gone at once; parked cars everywhere are real ones, also on roofs and in yards | `reports/feel.md` |
-| Boats, helicopter | a runabout, a jet ski, the launch of the harbour police and a light helicopter to take and drive, with a parachute to jump out of it; wakes to jump over; launches that chase him on the river | `reports/craft.md` |
+| Boats, helicopter | a runabout, a jet ski, the launch of the harbour police and a light helicopter to take and drive, with a parachute to jump out of it; wakes to jump over; launches that chase him on the river; two races on the water, scenic flights for guests; the world has an edge | `reports/craft.md` |
 | Weapons | 14, each with its own mechanics, from one table (`ARMS`); models built like the real thing (`Armory`); shooting from vehicles | `reports/combat.md` |
 | Police | five stars, search circle, pursuit, roadblocks, helicopter, arrests; held to numbers | `reports/combat.md` |
 | Story | 17 jobs (five of them Sal's, one for each kind of gun), side jobs, a shooting range. A new game begins on foot | `reports/world.md` |
@@ -29,11 +29,12 @@ Everything is on **one branch, `ccr-6219c4dc-81r04n`**: the four graphics branch
 
 ## Next
 1. The land outside the city is in: a mountain with a road, a lake, woods. In work: places there, animals, tree crowns seen from above (`reports/wild.md`), then the sound of the woods.
-2. A critical look at every district by day and night (`lab tour`), and at what is ugliest there.
-3. Graphics: light of an explosion on fronts at night.
-4. Weapons: a heavy blow and a parry, a second gun shop, icons from the models.
-5. Speed: the traffic after a jump across the map in slices, meshes built when first needed.
-6. After a test on the graphics card: tune, then `main`.
+2. The city beyond the map: from the helicopter the south of Manhattan and Queens are a plain with a few boxes. In work: real blocks, streets and a skyline there, and traffic seen from above.
+3. A critical look at every district by day and night (`lab tour`), and at what is ugliest there.
+4. Graphics: light of an explosion on fronts at night.
+5. Weapons: a heavy blow and a parry, a second gun shop, icons from the models.
+6. Speed: the traffic after a jump across the map in slices, meshes built when first needed.
+7. After a test on the graphics card: tune, then `main`.
 
 ## Old warnings that still hold
 - **Shadows.** Commit cb9b5c7 switched off all shadows and made everything look faster; 499f336 repaired it. Compare pictures by eye before believing a time.
