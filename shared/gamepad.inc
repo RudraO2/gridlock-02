@@ -62,7 +62,7 @@ struct Gamepad {
         in.sy = g.ly;
         const bool aims = g.lt > .35f && hero.mode == PM_FOOT;
         want[K_AIM] = aims, want[K_FIRE] = g.rt > .35f;
-        want[K_OLLIE] = b(X) || (aims && b(A)), want[K_MANUAL] = b(A) && !aims;
+        want[K_OLLIE] = b(X) || ((aims || hero.mode == PM_CHUTE) && b(A)), want[K_MANUAL] = b(A) && !aims;
         want[isGun(hero.weapon) ? K_RESET : K_HEEL] = b(B);
         want[K_ENTER] = b(Y), want[K_Q] = b(RB), want[K_T] = b(LB), want[K_BOARD] = b(LEFT), want[K_ACT] = b(RIGHT);
         if (b(L3) && !l3) duck = !duck;

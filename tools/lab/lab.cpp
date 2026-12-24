@@ -69,6 +69,13 @@ static const struct Test {
     {"boats", "", false, [](const Args &) { return boats(), 0; }},
     {"riverlaw", "[hour]", true, [](const Args &q) { return riverLaw(q.num(2, 21)), 0; }},
     {"voyage", "", false, [](const Args &) { return voyageShow(), 0; }},
+    {"crafthands", "", true, [](const Args &) { return craftHands(), 0; }},
+    {"jump", "[hour]", true, [](const Args &q) { return jumpShow(q.num(2, 15)), 0; }},
+    {"work", "", false, [](const Args &) { return workShow(), 0; }},
+    {"workshow", "[hour]", true, [](const Args &q) { return workLooks(q.num(2, 16)), 0; }},
+    {"shoals", "x0 x1 z0 z1 step", false, [](const Args &q) { return shoals(q.num(2, -820), q.num(3, -480), q.num(4, -200), q.num(5, 520), q.num(6, 10)), 0; }},
+    {"bounds", "", false, [](const Args &) { bool told; return printf("%.0f m past the line at the worst\n", bounds(true, told)), 0; }},
+    {"chases", "", false, [](const Args &) { return chaseShow(), 0; }},
     {"flight", "", false, [](const Args &) { return flight(), 0; }},
     {"tour", "[hour] [rain] [names]", true, [](const Args &q) { return tour(q.num(2, 15), q.num(3, 0), std::max(0, q.n - 4), q.a + 4), 0; }},
     {"see", "[places]", true, [](const Args &q) { return see(q.n - 2, q.a + 2), 0; }},
@@ -107,6 +114,7 @@ static const struct Test {
     {"portraits", "", true, [](const Args &) { return portraits(), 0; }},
     {"plants", "[hour]", true, [](const Args &q) { return plants(q.num(2, 15)), 0; }},
     {"cost", "[place]", false, [](const Args &q) { return cost(q.word(2)), 0; }},
+    {"sizes", "", false, [](const Args &) { return sizes(), 0; }},
     {"passes", "[place]", true, [](const Args &q) { return cost(q.word(2)), 0; }},
 };
 }  // namespace lab

@@ -266,10 +266,179 @@ static bool leapOut() {
   run(.5f);
   return hero.veh != i && hero.p.y > 40 && !hero.riding();
 }
+// Out of the helicopter 330 metres above the park, down with the parachute, and once without.
+struct Fallen {
+  bool flies = false, opens = false, stands = false, dead = false;
+  float fall = 0, jerk = 0, sink = 0, speed = 0, dive = 0, brake = 0, turn = 0, land = 0;  // m/s after five seconds; seconds until it carries him; m/s down and ahead, hands off; down with W, ahead with S; degrees a second; m/s down when he touches
+};
+static bool outOf(vec3 at) {
+  quiet();
+  alone = true;
+  W.stream(at, {0, 0, 0}, true);
+  aboard(VK_HELI, at, PI / 2);
+  run(.5f);
+  key(K_ENTER, true), run(.1f), key(K_ENTER, false);
+  run(.2f);
+  return hero.mode == PM_CHUTE;
+}
+static Fallen parachute() {
+  Fallen o;
+  const vec3 at{500, 330, -1000};
+  if (!(o.flies = outOf(at))) return o;
+  run(5);
+  o.fall = -hero.v.y;
+  key(K_OLLIE, true), run(.1f), key(K_OLLIE, false);
+  o.jerk = run(4, [] { return -hero.v.y < 7; });
+  o.opens = player.wing.open > .9f;
+  auto over = [](float sec, float *down, float *ahead) {
+    float d = 0, a = 0;
+    int n = 0;
+    run(2);
+    run(sec, [&] { return d -= hero.v.y, a += len(flat(hero.v)), n++, false; });
+    if (down) *down = d / n;
+    if (ahead) *ahead = a / n;
+  };
+  over(2, &o.sink, &o.speed);
+  key(K_UP, true), over(2, &o.dive, nullptr), key(K_UP, false);
+  key(K_DOWN, true), over(1, nullptr, &o.brake), key(K_DOWN, false);
+  key(K_RIGHT, true);
+  run(1);
+  float yaw = hero.yaw, sum = 0;
+  run(2, [&] { return sum += wrapPi(hero.yaw - yaw), yaw = hero.yaw, false; });
+  key(K_RIGHT, false);
+  o.turn = sum / 2 / RAD;
+  float vy = 0;
+  run(90, [&] {
+    key(K_DOWN, Player::above(hero.p) < 5);  // brakes just before the ground
+    if (hero.mode == PM_CHUTE) vy = -hero.v.y;
+    return hero.mode != PM_CHUTE;
+  });
+  key(K_DOWN, false);
+  o.land = vy;
+  run(3);
+  o.stands = hero.mode == PM_FOOT && hero.hp > .99f && player.wing.open == 0;
+  if (getenv("LAB_SAY")) printf("mode %d, health %.2f at %.1f %.1f %.1f, wing %.2f fold %.2f\n", (int)hero.mode, hero.hp, hero.p.x, hero.p.y, hero.p.z, player.wing.open, player.wing.fold);
+  outOf({500, 120, -1000});
+  run(14, [] { return hero.dead; });
+  o.dead = hero.dead;
+  return o;
+}
+// lab crafthands: the boat, the helicopter and the parachute played with fingers and with a gamepad.
+static void craftHands() {
+  const float W = ink.W, H = 720;
+  auto tap = [&](float x, float y) { touch.down(9, x, y, 1), play(.1f), touch.up(9, 1); };
+  quiet();
+  alone = true;
+  gTouch = touch.on = true;
+  ::W.stream(OPEN_WATER, {0, 0, 0}, true);
+  int i = aboard(VK_RUNABOUT, OPEN_WATER, PI / 2);
+  play(.5f);
+  touch.used = 0;
+  touch.down(1, W - 108, H - 132, 1), touch.down(2, 220, 540, 1), touch.move(2, 262, 540, 1);
+  play(4);
+  shot("touch_boat", 2);
+  printf("fingers: the boat makes %.0f km/h and turns %.0f degrees a second\n", len(cars.v[i].v) * KMH, -cars.v[i].w.y / RAD);
+  touch.up(1, 1), touch.up(2, 1);
+  const vec3 up{505, 90, -1000};
+  ::W.stream(up, {0, 0, 0}, true);
+  i = aboard(VK_HELI, up, 0);
+  play(.5f);
+  float y0 = cars.v[i].p.y;
+  touch.used = 0;
+  touch.down(1, W - 108, H - 176, 1), touch.down(2, 220, 540, 1), touch.move(2, 220, 460, 1);
+  play(4);
+  shot("touch_heli", 2);
+  printf("the helicopter climbs %.0f m in 4 s and flies %.0f km/h\n", cars.v[i].p.y - y0, len(flat(cars.v[i].v)) * KMH);
+  touch.up(1, 1), touch.up(2, 1);
+  play(1);
+  tap(W - 372, H - 84);
+  play(.9f);
+  shot("touch_fall", 2);
+  printf("OUT: mode %d (%d is falling)\n", (int)hero.mode, (int)PM_CHUTE);
+  tap(W - 118, H - 140);
+  play(2);
+  touch.down(2, 220, 540, 1), touch.move(2, 300, 540, 1);
+  float yaw = hero.yaw;
+  play(1);
+  shot("touch_glide", 2);
+  printf("OPEN: the wing is at %.2f, the stick turns it by %.0f degrees in a second\n", player.wing.open, wrapPi(hero.yaw - yaw) / RAD);
+  touch.up(2, 1);
+  touch.none(), touch.on = gTouch = false;
+  // the same with a gamepad
+  gwPad = GwPad(), gwPad.on = true, gPad = true;
+  auto wait = [&](float t) {
+    for (int k = (int)lroundf(t * 60); k-- > 0;) gamepad.frame(game.in, 1 / 60.f, game.mode), play(1 / 60.f);
+  };
+  auto press = [&](int b) { gwPad.buttons |= 1u << b, gwPad.hits |= 1u << b, wait(.1f), gwPad.buttons &= ~(1u << b); };
+  i = aboard(VK_HELI, up, 0);
+  wait(.5f);
+  y0 = cars.v[i].p.y;
+  gwPad.rt = 1, gwPad.ly = .9f;
+  wait(4);
+  shot("pad_heli", 2);
+  printf("gamepad: climbs %.0f m in 4 s and flies %.0f km/h", cars.v[i].p.y - y0, len(flat(cars.v[i].v)) * KMH);
+  gwPad.rt = 0, gwPad.ly = 0, gwPad.lt = 1;
+  y0 = cars.v[i].p.y;
+  wait(2);
+  printf(", sinks %.0f m in 2 s with the other trigger", y0 - cars.v[i].p.y);
+  gwPad.lt = 0;
+  press(Gamepad::Y);
+  wait(1.2f);
+  const bool falls = hero.mode == PM_CHUTE;
+  press(Gamepad::A);
+  wait(2);
+  shot("pad_glide", 2);
+  printf("; Y: %s, A: the wing is at %.2f\n", falls ? "he jumps" : "NOTHING", player.wing.open);
+  gwPad = GwPad(), gPad = false;
+}
+// lab jump [hour]: the same over the middle of the city, in pictures.
+static void jumpShow(float hour) {
+  quiet();
+  alone = false;
+  gEnv.hour = hour;
+  const vec3 at{430, 330, 520};
+  W.stream(at, {0, 0, 0}, true);
+  const int i = aboard(VK_HELI, at, -PI / 2);
+  own(i);
+  play(1.5f);
+  gEnv.hour = hour;
+  shot("jump_0_helicopter", 4);
+  key(K_ENTER, true), play(.1f), key(K_ENTER, false);
+  play(2.2f);
+  shot("jump_1_falling", 4);
+  const vec3 f = yawDir(hero.yaw), rt{-f.z, 0, f.x};
+  seen = from(hero.p + f * 2.4f + rt * 1.4f + vec3{0, .2f, 0}, hero.p + vec3{0, 1.0f, 0}, .9f);
+  shot("jump_2_face", 3);
+  play(1.2f);
+  key(K_OLLIE, true), play(.1f), key(K_OLLIE, false);
+  play(.42f);
+  shot("jump_3_opens", 4);
+  play(2.5f);
+  shot("jump_4_glides", 4);
+  key(K_RIGHT, true), play(1.6f);
+  shot("jump_5_turns", 4);
+  key(K_RIGHT, false);
+  for (int k = 0; k < 2; k++) {
+    const vec3 g = yawDir(hero.yaw), r{-g.z, 0, g.x}, m = hero.p + vec3{0, 4, 0};
+    seen = k ? from(hero.p + g * 3.4f + r * 1.2f + vec3{0, 1.6f, 0}, hero.p + vec3{0, 1.5f, 0}, .9f) : from(m + g * 7 + r * 9.f + vec3{0, -1, 0}, m, 1);
+    shot(k ? "jump_7_close" : "jump_6_wing", 3);
+  }
+  for (int n = 0; n < 60 * 90 && hero.mode == PM_CHUTE; n++) {
+    key(K_DOWN, Player::above(hero.p) < 5);
+    play(1 / 60.f);
+    if (Player::above(hero.p) < 7 && Player::above(hero.p) > 6.8f) shot("jump_8_ground", 3);
+  }
+  key(K_DOWN, false);
+  play(.5f);
+  shot("jump_9_down", 3);
+}
 static void flight() {
   const Flown o = fly();
   printf("off the ground after %.1f s, climbs %.1f m/s, %.0f km/h, stops within %.0f m, turns %.0f degrees a second; hands off for ten seconds: %.1f m away, %.1f degrees askew at most\n", o.start, o.climb, o.top * KMH, o.stop, o.turn, o.drift, o.sway);
   printf("from 25 m down in %.1f s, touches at %.1f m/s, health %.2f; he gets out: %s; out of it at 60 m: %s\n", o.land, o.bump, o.whole, o.out ? "yes" : "NO", leapOut() ? "yes" : "NO");
+  const Fallen f = parachute();
+  printf("he falls: %s, %.0f m/s after 5 s; it opens: %s, carries him after %.1f s, sinks %.1f and flies %.1f m/s, W: down %.1f, S: ahead %.1f, turns %.0f degrees a second; touches at %.1f m/s, stands: %s; without it: %s\n", f.flies ? "yes" : "NO", f.fall,
+         f.opens ? "yes" : "NO", f.jerk, f.sink, f.speed, f.dive, f.brake, f.turn, f.land, f.stands ? "yes" : "NO", f.dead ? "dead" : "ALIVE");
 }
 // From the dock into a boat and away, overboard, back in out of the water, and with the police behind him: all of it by the keys a player has.
 struct Voyage {
@@ -351,6 +520,268 @@ static Voyage voyage() {
   }
   return o;
 }
+// ---- the work there is for them: races on the water, flights for people with money ----
+static void sailTo(Helm &h, vec3 goal) {
+  const VehCtl k = h.to(cars.v[hero.veh], goal, 99, DT);
+  game.in.sx = k.steer + 1e-4f;
+  key(K_UP, k.thr > .05f), key(K_DOWN, k.thr < -.05f);
+}
+static void flyTo(vec3 goal, float near_) {  // over the roofs, and down when he is there
+  const Vehicle &c = cars.v[hero.veh];
+  const vec3 e = goal - c.p;
+  const float d = len(flat(e)), off = wrapPi(atan2f(e.z, e.x) - c.yaw()), up = (d > near_ + 130 ? 322 : d > near_ + 25 ? std::max(goal.y, 60.f) : goal.y) - c.p.y;
+  game.in.sx = (d > 5 ? clampf(off * 2, -1, 1) : 0) + 1e-4f;
+  game.in.sy = fabsf(off) < .7f && (up < 60 || c.p.y > 120) ? clampf((d - near_) / 80, 0, 1) - (len(flat(c.v)) > d * .5f + 3 ? .5f : 0) : 0;
+  key(K_OLLIE, up > 2), key(K_MANUAL, up < -2 && c.v.y > (Player::above(c.p) < 70 ? -6.f : -20.f));  // gently, there are guests aboard
+}
+// The legs of the water races that lead through a pier or a quay: whoever follows the gates must find open water.
+static int blockedLegs(std::string &where) {
+  int n = 0;
+  for (const RaceDef &d : RACES)
+    if (VEH[d.kind].boat())
+      for (size_t i = 1; i < d.gate.size(); i++) {
+        const vec3 a{d.gate[i - 1].x, WATER_Y + .4f, d.gate[i - 1].z}, b{d.gate[i].x, WATER_Y + .4f, d.gate[i].z}, e = b - a;
+        for (float s = 0; s < len(e); s += 60) {
+          const vec3 p = a + norm(e) * s;
+          W.stream(p, {0, 0, 0}, true);
+          if (const float L = std::min(60.f, len(e) - s), t = W.sight(p, norm(e), L, true); t < L - .1f) {
+            const vec3 h = p + norm(e) * t;
+            n++, where += fmt(" %s %d at %.0f %.0f;", d.name, (int)i, h.x, h.z);
+          }
+        }
+      }
+  return n;
+}
+struct Work {
+  bool began = false, done = false;
+  float t = 0, cash = 0, comfort = 0, health = 0, home = 0;  // home: seconds until the last rival is in as well
+  int place = 0, gates = 0, foes = 0;
+};
+static Work regatta(int race) {
+  Work o;
+  quiet();
+  alone = false, dummy = -2;
+  const RaceDef &d = RACES[race];
+  const vec3 at = onLand(d.gate[0]);
+  W.stream(at, {0, 0, 0}, true);
+  const int i = aboard(d.kind, at, d.yaw);
+  own(i);
+  missions.cur = -1, missions.restT = 0, police.clear();
+  const long cash = hero.cash;
+  run(.2f);
+  key(K_ACT, true), run(.1f), key(K_ACT, false);
+  Helm h;
+  const bool say = getenv("LAB_SAY");
+  int was[4] = {};
+  bool over = false;
+  o.t = run(400, [&] {
+    o.began |= missions.cur == Missions::STREET;
+    over |= o.began && missions.race.over;
+    if (missions.cur != Missions::STREET) return o.began;
+    const Race &q = missions.race;
+    if (missions.st < 1 || hero.veh < 0 || q.count > 0) return false;
+    const vec3 g = q.g(q.at), on = q.g(std::min(q.at + 1, q.last()));
+    sailTo(h, g + norm(flat(on - g) + vec3{.01f, 0, 0}) * 7.f);
+    o.place = q.place, o.gates = q.at, o.foes = 0;
+    for (int k = 0; k < 4; k++) {
+      const int at = k ? q.foe[k - 1].at : q.at;
+      const Vehicle *c = k ? missions.veh(q.foe[k - 1].slot) : &cars.v[hero.veh];
+      o.foes += k && c;
+      if (say && at != was[k]) printf("  %5.1f s  %s past gate %2d at %.0f %.0f, %.0f km/h, health %.2f\n", q.t, k ? fmt("rival %d", k).c_str() : "he     ", was[k] = at, c ? c->p.x : 0, c ? c->p.z : 0, c ? len(c->v) * KMH : 0, c ? c->health : 0);
+    }
+    return false;
+  });
+  o.health = hero.veh >= 0 ? cars.v[hero.veh].health : 0;
+  hands(0, 0), game.in.sx = 0;
+  run(.5f);
+  o.cash = hero.cash - cash, o.done = over;
+  return o;
+}
+// Overboard in the middle of a race, and he does not swim back.
+static bool fished() {
+  quiet();
+  alone = false, dummy = -2;
+  const RaceDef *d = RACES;
+  while (d->kind != VK_JETSKI) d++;
+  const vec3 at = onLand(d->gate[0]);
+  W.stream(at, {0, 0, 0}, true);
+  own(aboard(d->kind, at, d->yaw));
+  missions.cur = -1, missions.restT = 0, police.clear();
+  run(.2f);
+  key(K_ACT, true), run(.1f), key(K_ACT, false);
+  Helm h;
+  run(20, [&] { return missions.st > 0 && missions.race.count <= 0 && hero.veh >= 0 ? sailTo(h, missions.race.g(missions.race.at)), missions.race.at > 1 : false; });
+  hands(0, 0), game.in.sx = 0;
+  key(K_ENTER, true), run(.1f), key(K_ENTER, false);
+  run(3);
+  if (hero.veh >= 0) return false;
+  run(16, [] { return hero.veh >= 0; });
+  return hero.veh >= 0 && cars.v[hero.veh].kind == VK_JETSKI && missions.cur == Missions::STREET && len(flat(hero.p - missions.race.g(missions.race.at - 1))) < 40;
+}
+static Work guests() {
+  Work o;
+  quiet();
+  alone = false, dummy = -2;
+  const vec3 at{-502, CURB + .02f, 948};
+  W.stream(at, {0, 0, 0}, true);
+  const int i = aboard(VK_HELI, at, -PI / 2);
+  own(i);
+  missions.cur = -1, missions.restT = 0, missions.streak = 0, police.clear();
+  const long cash = hero.cash;
+  run(.2f);
+  key(K_ACT, true), run(.1f), key(K_ACT, false);
+  float said = 0;
+  o.t = run(500, [&] {
+    o.began |= missions.cur == Missions::FLIGHTS;
+    if (getenv("LAB_SAY") && (said -= DT) <= 0) {
+      const Vehicle &c = cars.v[i];
+      said = 15;
+      printf("  st %d, sight %d of %d, at %.0f %.0f %.0f, %.0f km/h, comfort %.2f, time left %.0f, guests %d %d", missions.st, missions.cnt, (int)missions.plan.size(), c.p.x, c.p.y, c.p.z, len(c.v) * KMH, missions.num[2], missions.num[0], missions.act[0].on, missions.act[1].on);
+      if (missions.act[0].on) printf(", one at %.1f %.1f %.1f wants to %.1f %.1f", missions.act[0].p.x, missions.act[0].p.y, missions.act[0].p.z, missions.act[0].to.x, missions.act[0].to.z);
+      printf("\n");
+    }
+    if (missions.cur != Missions::FLIGHTS || hero.veh < 0) return o.began;
+    if (missions.st == 1) {
+      flyTo(sights()[missions.plan[missions.cnt]].p - vec3{0, 1.5f, 0}, 4), o.gates = missions.cnt + 1;
+    } else if (missions.st == 2)
+      flyTo(at, 2);
+    else
+      hands(0, 0), key(K_MANUAL, true), game.in.sx = game.in.sy = 0;  // down on the skids, for whoever wants to get in
+    if (missions.st == 2) o.comfort = missions.num[2];
+    return missions.st == 3;
+  });
+  o.health = hero.veh >= 0 ? cars.v[hero.veh].health : 0;
+  hands(0, 0), key(K_MANUAL, false), game.in.sx = game.in.sy = 0;
+  o.cash = hero.cash - cash, o.done = o.cash > 0;
+  return o;
+}
+// lab workshow [hour]: what he sees of it: the grid on the water, the rivals beside him, the guests on their way to the helicopter, the first ring.
+static void workLooks(float hour) {
+  auto view = [](const char *name, vec3 back, vec3 to, float fov = 1.0f) {
+    const Vehicle &c = cars.v[hero.veh];
+    seen = from(c.p + yawDir(c.yaw()) * back.x + vec3{0, back.y, 0} + yawDir(c.yaw() + PI / 2) * back.z, c.p + to, fov);
+    shot(name, 3);
+  };
+  for (int k = 0; k < RACE_N; k++) {
+    if (!VEH[RACES[k].kind].boat()) continue;
+    quiet();
+    alone = false, dummy = -2, gEnv.hour = hour;
+    const RaceDef &d = RACES[k];
+    W.stream(onLand(d.gate[0]), {0, 0, 0}, true);
+    own(aboard(d.kind, onLand(d.gate[0]), d.yaw));
+    missions.cur = -1, missions.restT = 0, police.clear();
+    play(.4f), shot(fmt("race%d_offer", k), 3);
+    key(K_ACT, true), play(.1f), key(K_ACT, false);
+    play(2.2f), shot(fmt("race%d_grid", k), 3), view(fmt("race%d_front", k).c_str(), {13, 3, 6}, {0, .8f, 0});
+    Helm h;
+    for (int f = 0, n = 0; f < 60 * 24 && hero.veh >= 0 && missions.cur == Missions::STREET; f++) {
+      const Race &q = missions.race;
+      if (q.count <= 0) sailTo(h, q.g(q.at));
+      play(1 / 60.f), gEnv.hour = hour;
+      if (f == 60 * 6 || f == 60 * 14 || f == 60 * 22) shot(fmt("race%d_%d", k, n), 3), view(fmt("race%d_%d_side", k, n).c_str(), {9, 2.6f, 9}, {0, .8f, 0}), n++;
+    }
+    hands(0, 0), game.in.sx = 0;
+    missions.quit("");
+  }
+  quiet();
+  alone = false, dummy = -2, gEnv.hour = hour;
+  const vec3 at{-502, CURB + .02f, 948};
+  W.stream(at, {0, 0, 0}, true);
+  own(aboard(VK_HELI, at, -PI / 2));
+  missions.cur = -1, missions.restT = 0, missions.streak = 0, police.clear();
+  key(K_MANUAL, true), play(.5f), shot("fly_offer", 3);
+  key(K_ACT, true), play(.1f), key(K_ACT, false), key(K_MANUAL, true), play(1.6f), shot("fly_guests", 3);
+  for (int f = 0; f < 60 * 30 && missions.st == 0; f++) play(1 / 60.f);
+  key(K_MANUAL, false);
+  missions.plan[0] = 0;  // the Empire Tower, so that the pictures can be compared
+  for (int f = 0, n = 0; f < 60 * 90 && missions.st == 1 && missions.cnt == 0; f++) {
+    flyTo(sights()[0].p - vec3{0, 1.5f, 0}, 4);
+    play(1 / 60.f), gEnv.hour = hour;
+    const float d = len(cars.v[hero.veh].p - sights()[0].p);
+    if ((n == 0 && f == 60 * 8) || (n == 1 && d < 420) || (n == 2 && d < 130) || (n == 3 && d < 45)) shot(fmt("fly_%d", n++), 3);
+  }
+  hands(0, 0), key(K_MANUAL, false), key(K_OLLIE, false), game.in.sx = game.in.sy = 0;
+}
+// lab shoals x0 x1 z0 z1 step: where a boat finds open water, seen from above. '.' free, '#' a pier, a quay or land
+static void shoals(float x0, float x1, float z0, float z1, float g) {
+  for (float z = z0; z <= z1; z += g) {
+    printf("%6.0f ", z);
+    for (float x = x0; x <= x1; x += g) {
+      const vec3 p{x, WATER_Y + .4f, z};
+      if (x == x0 || fmodf(x - x0, 100) < g) W.stream(p, {0, 0, 0}, true);
+      bool free_ = W.ground(x, z, WATER_Y + 4).y < WATER_Y - 1.2f;
+      for (const vec3 &d : {vec3{1, 0, 0}, {0, 0, 1}, {-1, 0, 0}, {0, 0, -1}}) free_ = free_ && W.sight(p, d, g * .5f + 2, true) > g * .5f + 1.9f;
+      putchar(free_ ? '.' : '#');
+    }
+    putchar('\n');
+  }
+}
+// lab bounds: a boat and a helicopter kept on course for three minutes: where are they in the end, and does anybody tell the player? Returns how far the worst of them got past the line.
+static float bounds(bool say, bool &told) {
+  float worst = 0;
+  told = true;
+  struct Go { int kind; vec3 at; float yaw; } go[] = {{VK_RUNABOUT, {-960, WATER_Y, 800}, PI / 2}, {VK_RUNABOUT, {-960, WATER_Y, -1000}, -PI / 2}, {VK_RUNABOUT, {2060, WATER_Y, 800}, PI / 2}, {VK_RUNABOUT, {2060, WATER_Y, -900}, -PI / 2},
+                                                      {VK_HELI, {616, 250, 900}, PI / 2}, {VK_HELI, {1700, 250, 300}, 0}, {VK_HELI, {616, 250, -1100}, -PI / 2}, {VK_HELI, {-2900, 420, -300}, PI}};
+  for (const Go &g : go) {
+    quiet();
+    alone = false, dummy = -2;
+    W.stream(g.at, {0, 0, 0}, true);
+    const int i = aboard(g.kind, g.at, g.yaw, 20);
+    gDash.line.clear();
+    std::string said;
+    for (int s = 0; s < 180 && hero.veh == i; s++) {
+      hands(0, 1), run(1);
+      for (auto &l : gDash.line)
+        if (said.find(l.text) == std::string::npos) said += " / " + l.who + ": " + l.text;
+      vec3 out;
+      worst = std::max(worst, outside(cars.v[i], out));
+      if (say && s % 20 == 19) printf("%.0f,%.0f,%.0f  ", cars.v[i].p.x, cars.v[i].p.y, cars.v[i].p.z);
+    }
+    told = told && !said.empty() && hero.veh == i && cars.v[i].health > .9f;
+    if (say) printf("\n  %s from %.0f %.0f heading %.0f: he is %s, health %.2f, said:%s\n", VEH[g.kind].name, g.at.x, g.at.z, g.yaw / RAD, hero.veh == i ? "in it" : "OUT", cars.v[i].health, said.c_str());
+  }
+  hands(0, 0);
+  return worst;
+}
+static void workShow() {
+  std::string where;
+  if (const int n = blockedLegs(where)) printf("%d legs are blocked:%s\n", n, where.c_str());
+  for (int k = 0; k < RACE_N; k++)
+    if (VEH[RACES[k].kind].boat()) {
+      const Work o = regatta(k);
+      printf("%-16s began: %s, %d rivals, over: %s after %.0f s, %d of %d gates, place %d, $%.0f, the boat is at %.2f\n", RACES[k].name, o.began ? "yes" : "NO", o.foes, o.done ? "yes" : "NO", o.t, o.gates, (int)RACES[k].gate.size() - 1, o.place, o.cash, o.health);
+    }
+  const Work o = guests();
+  printf("scenic flight    began: %s, %.0f s, %d sights, comfort %.2f, $%.0f, the helicopter is at %.2f\n", o.began ? "yes" : "NO", o.t, o.gates, o.comfort, o.cash, o.health);
+}
+// He runs from the law, full speed ahead: seconds until a launch is beside him, from all over both rivers.
+static std::vector<float> chases() {
+  std::vector<float> o;
+  for (const vec3 &at : {vec3{-960, 0, 700}, {-700, 0, 500}, {-1100, 0, -200}, {-800, 0, -900}, {-960, 0, 0}, {2060, 0, 400}, {2100, 0, -500}, {2060, 0, 0}}) {
+    quiet();
+    alone = false, dummy = -2;
+    const vec3 p{at.x, WATER_Y, at.z};
+    if (!seaRoom(p, 8)) continue;
+    const float way = p.z > 0 ? -PI / 2 : PI / 2;
+    W.stream(p, {0, 0, 0}, true);
+    const int i = aboard(VK_RUNABOUT, p, way, 15);
+    police.clear(), hero.heat = 2.6f, police.last = hero.p, police.unseen = 0;
+    Helm h;
+    o.push_back(run(60, [&] {
+      hero.hp = 1, hero.heat = std::max(hero.heat, 2.6f), police.unseen = 0;
+      if (hero.veh != i) return false;
+      cars.v[i].health = 1;
+      sailTo(h, {at.x, 0, cars.v[i].p.z + (way < 0 ? -200.f : 200.f)});
+      for (auto &u : police.u)
+        if (u.on && u.law && cars.v[u.car].on && cars.v[u.car].s().boat() && len(cars.v[u.car].p - hero.p) < 40) return true;
+      return false;
+    }));
+    if (getenv("LAB_SAY")) printf("  from %.0f %.0f: %.1f s\n", at.x, at.z, o.back());
+  }
+  hands(0, 0), game.in.sx = 0;
+  std::sort(o.begin(), o.end());
+  return o;
+}
 // lab riverlaw [hour]: three stars on the river, as the player sees it, and the launch from close by.
 static void riverLaw(float hour) {
   quiet();
@@ -383,6 +814,10 @@ static void riverLaw(float hour) {
     n++, after = 3;
   }
   hands(0, 0), game.in.sx = 0;
+}
+static void chaseShow() {
+  const std::vector<float> t = chases();
+  printf("%d chases: a launch is beside him after %.1f s at the best, %.1f in the middle, %.1f at the worst\n", (int)t.size(), t.front(), t[t.size() / 2], t.back());
 }
 static void voyageShow() {
   const Voyage o = voyage();

@@ -1464,6 +1464,17 @@ void main(){
     if(id==19){ vec4 nw=texture(uNoise,p*.31+.3); float wn=.30+.22*trk+.16*(ns(p*.17)-.5),k=smoothstep(wn-.05,wn+.07,(1.-g)*.45+nw.b*.35+nw.r*.42)*(1.-.85*ck);      // worn off the tops of the stones, most where the wheels run
        a=mix(a,desat(alb,.82)*(.55+.30*q+.16*g)*(.90+.20*n1.b),mix(k*.90,.72*(1.-.35*trk),smoothstep(.05,.3,fg))); rough=.75; }
     if(way&&par>.96){ vec4 nw=texture(uNoise,p*.31+.3); float y=max(bar(t,-.15,.055,fd.x),bar(t,.15,.055,fd.x)),wh=bar(abs(t),4.18,.055,fd.x),k=smoothstep(.22,.40,(1.-g)*.45+nw.b*.35+nw.r*.42)*(1.-.8*ck); a=mix(a,(y>wh?vec3(.46,.27,.035):vec3(.47,.46,.42))*(.62+.30*q+.16*g),max(y,wh)*mix(k*.9,.62,smoothstep(.05,.3,fg))); }      // the mountain road brings its own: s and t are known here, so its lines cost no triangles
+    if(road&&!way&&id==2&&uCam.y>18.){      // Traffic as one sees it from the air. Real cars are only near by; beyond them the roads carry painted ones: rows of parked ones, and others that keep to their lanes and go the right way
+      vec2 to=uCam.xz-p; float dh=length(to),f=smoothstep(230.,300.,dh)*smoothstep(.07,.16,(uCam.y-vP.y)/dh); if(f>0.){
+        float ow=abs(t)-hw+1.05,key=av?ai:bw?77.:40.+zi,dir=av?(ai==0.||ai==9.?-sign(t):ai==2.||ai==4.||ai==6.||ai==8.||ai==11.||ai==13.?-1.:1.):bw?1.:hs>7.?sign(t):mod(zi,2.)>.5?1.:-1.; bool park=ow>-1.05; if(park) dir=sign(t);
+        float C=park?6.4:15.,k=(s-(park?0.:dir*(7.5+3.*h11(key*1.7+li))*uTime))/C,i=floor(k),h=h21(vec2(i+key*17.,li*5.3+key+(park?dir*9.:0.))),on=f*step(h,park?.78:(.62-.26*uNight)*(.25+1.5*h11(floor(i/8.)+key*3.1+li)));
+        vec2 c=vec2(((k-i-.5)*C+(park?0.:(fract(h*91.7)-.5)*6.))*dir,park?ow:ln); float body=inside(c,-vec2(2.2,.84),vec2(2.2,.84),fd)*on,pane=(inside(c,vec2(.35,-.66),vec2(1.,.66),fd)+inside(c,vec2(-1.75,-.66),vec2(-1.3,.66),fd))*on;
+        float j=fract(h*37.3)+(park?.24:0.); vec3 hue=j<.30?vec3(.60,.34,.02):j<.48?vec3(.48,.48,.46):j<.66?vec3(.022,.023,.026):j<.82?vec3(.19,.20,.21):j<.92?vec3(.03,.05,.13):j<1.02?vec3(.21,.02,.018):vec3(.05,.08,.05);
+        a=mix(a*(1.-.55*inside(c,-vec2(2.7,1.35),vec2(2.7,1.35),fd+.4)*on),mix(hue,vec3(.015,.02,.025),min(pane,1.)*.85),body); rough=mix(rough,.5,body);
+        if(uNight>.01){
+          float ls=(fract(s/26.+.5)-.5)*26.; emi+=uPal[17].rgb*(5.*f*uNight*inside(vec2(ls,abs(t)-hw+1.5),vec2(-.3,-.22),vec2(.3,.22),fd));      // the street lamps themselves, over the kerb
+          if(!park){ float face=dot(av||bw?vec2(0.,dir):vec2(dir,0.),to/dh),wh=smoothstep(-.15,.15,face); vec2 e=vec2(c.x-mix(-2.2,2.2,wh),abs(c.y)-.55),b=vec2((c.x-8.)/4.2,c.y/1.3);
+            emi+=(mix(vec3(1.,.07,.02),vec3(1.,.90,.70),wh)*(26.*inside(e,-vec2(.17),vec2(.17),fd))+vec3(1.,.88,.66)*(.16*exp(-dot(b,b))))*(on*uNight*uGain); } } } }
     alb=a; if(vP.y<3.&&p.y>-7.) wet=puddle(p); film=pools(p); if(film.x>0.){ float r=smoothstep(-.75,-.25,e+(q-.5)*.7)*smoothstep(.35,.85,uWet)*step(-8.,e); film.y=max(film.y,r); film.z=max(film.z,r*.4); }      // rain runs off along the kerb
     if(hi&&fg<.05) { bh=(g*.55*(1.-smoothstep(.002,.007,fg))+n1.b*.55*(1.-smoothstep(.003,.0085,min(fp.x,fp.y))))*(1.-seal)+l*.3-ck*.6+seal*.3-cut*.35; bk=.0042*(1.-smoothstep(.01,.05,fg)); };
   } else if(id==3){                                // sidewalk flags: a brushed middle in a border smoothed with the trowel, joints, gum, stains, a hairline crack here and a new flag there
@@ -7014,7 +7025,7 @@ struct LawSigns {
   }
 };
 // ============================================================================
-//  29. THE WOODS
+//  28. THE WOODS
 //      What grows and lies about in the hills. Near the eye a tree is a model of its own, farther off a simpler one with the same limbs, and
 //      beyond that its portrait: a card of its tile that turns to whoever looks (VS_SCENE, M_TREE). The portraits are taken of the models at
 //      the start. Whatever is to take the place of something stands there in full before that goes, so nothing ever springs up.
@@ -16132,6 +16143,30 @@ struct Kit {
       prop(PR_BENCH, {q + s * 1.7f, CURB, z + 8}, west ? -PI / 2 : PI / 2);
     }
   }
+  // Here the road goes on, but not for him: barriers across it with striped boards and lamps, from xa to xb. told: with a sign that says so
+  void closed(float xa, float xb, float z, bool told) {
+    MB m = mb();
+    const int n = std::max(1, (int)roundf((xb - xa) / 2.7f));
+    for (int i = 0; i < n; i++) {
+      const float a = lerp(xa, xb, i / (float)n) + .05f, b = lerp(xa, xb, (i + 1) / (float)n) - .05f, mid = (a + b) * .5f;
+      m.st = S(rgb(0xb4aea2) * (i & 1 ? .92f : 1.f), M_STONE, .9f, 0, .5f);
+      m.bbox({a, 0, z - .30f}, {b, .28f, z + .30f}, 4);
+      m.quad({a, .28f, z + .30f}, {b, .28f, z + .30f}, {b, .42f, z + .12f}, {a, .42f, z + .12f}), m.quad({b, .28f, z - .30f}, {a, .28f, z - .30f}, {a, .42f, z - .12f}, {b, .42f, z - .12f});
+      m.bbox({a, .42f, z - .12f}, {b, .84f, z + .12f}, 4);
+      if (i % 2) continue;
+      m.st = S(0x4a4e50, M_METAL, .6f, 0, .3f);
+      for (float x : {a + .25f, b - .25f}) m.bbox({x - .025f, .84f, z - .025f}, {x + .025f, 1.62f, z + .025f}, 4);
+      for (float y : {1.02f, 1.36f})
+        for (int k = 0; k < 7; k++) {
+          m.st = S(k & 1 ? 0xf2efe6 : 0xe4571a, M_PLAIN, .45f);
+          m.bbox({lerp(a, b, k / 7.f), y, z - .045f}, {lerp(a, b, (k + 1) / 7.f), y + .21f, z + .045f});
+        }
+      m.st = S(0xffa224, M_GLOW, .4f, .55f);
+      m.ball({mid, 1.74f, z}, {.10f, .10f, .07f}, 8, 6);
+      if (i || !told) continue;
+      for (float q : {-1.f, 1.f}) sign({mid - q * .95f, 1.9f, z + q * .05f}, {q * 1.9f, 0, 0}, {0, .58f, 0}, East::tClosed, 0, {1, 1, 1}, true);
+    }
+  }
   void edge(bool north, int i, float x0, float x1, float z0, float z1) {
     roads(x0, x1, z0, z1);
     const float road = north ? stZ(ST_HI) : stZ(ST_LO);
@@ -16152,8 +16187,24 @@ struct Kit {
     }
     Rng r(b.id * 3);
     float zb = north ? z0 : z1 - 22;
-    const float sw = (x1 - x0) / roundf((x1 - x0) / 22), bw = sw - 1;
-    for (float x = x0; x < x1 - 1; x += sw) {
+    // A row of houses closes the map between the avenues. Along these, and by the river, one looks on into the city beyond (Outer).
+    const bool west = i < 0, east = i + 1 >= AV_N;
+    const float front = north ? zb + 22 : zb, xa = west ? x1 : x0 + avHW(i) + WALK_AV, xb = east ? x0 : x1 - avHW(i + 1) - WALK_AV, sw = (xb - xa) / std::max(1.f, roundf((xb - xa) / 22)), bw = sw - 1;
+    if (!west) closed(x0, x0 + avHW(i), front, true);
+    if (!east) closed(x1 - avHW(i + 1), x1, front, false);
+    if (west || east) {  // a wire fence across the strip of park by the river
+      const float a = west ? SHORE_W + .2f : x0 + avHW(i), b = west ? x1 - avHW(i + 1) : SHORE_E - .2f;
+      fence({a, CURB, front}, {b, CURB, front}, 2.4f);
+    }
+    if (!west && !east) {
+      const float za = north ? z0 : zb - WALK_ST, zc = north ? front + WALK_ST : z1;
+      padPoly({{xa - WALK_AV, za}, {xb + WALK_AV, za}, {xb + WALK_AV, zc}, {xa - WALK_AV, zc}}, CURB, S(0xa8a49e, M_SIDEWALK, .9f), S(0x8a8c8f, M_STONE, .8f, 0, 1), CURB);
+      if (!farView) {
+        solidBox({xa - WALK_AV, -.5f, za}, {xb + WALK_AV, CURB, zc}, SF_CONCRETE);
+        prop(PR_LAMP, {xa - WALK_AV + .7f, CURB, front + (north ? 2.5f : -2.5f)}, PI), prop(PR_LAMP, {xb + WALK_AV - .7f, CURB, front + (north ? 2.5f : -2.5f)}, 0);
+      }
+    }
+    for (float x = xa; x < xb - 1; x += sw) {
       float h = 14 + r.r(0, 24) + centre(x, road) * 70;
       m.st = S(rgb(0x8a7c6a) * r.r(.7f, 1.2f), M_FACADE, .9f, 0, r.i(5) / 8.f);
       for (float q : {zb, zb + 22}) {
@@ -30082,8 +30133,8 @@ struct Kit {
     // north and west, low in the east.
     static float rimWater(float x, float z) {  // above 0 inside the water, metres from its bank
       const float n = -3000 - z, s = z - 3000;
-      if (n > 0) return 396 - fabsf(x + 874 + 520 * smooth(700, 2500, n)) + 90 * (landNoise(x * .002f, z * .002f) - .5f) - 900 * smooth(2300, 3000, n);
-      if (s > 0) return std::min(2500 + 500 * (landNoise(x * .0011f + 9, 3) - .5f) - s, std::min(x + 1290 + .22f * s, 2900 + 260 * (landNoise(z * .002f, 8) - .5f) - x));
+      if (n >= 0) return 396 - fabsf(x + 874 + 520 * smooth(700, 2500, n)) + 90 * (landNoise(x * .002f, z * .002f) - .5f) - 900 * smooth(2300, 3000, n);
+      if (s >= 0) return std::min(2500 + 500 * (landNoise(x * .0011f + 9, 3) - .5f) - s, std::min(x + 1290 + .22f * s, 2900 + 260 * (landNoise(z * .002f, 8) - .5f) - x));
       return -999;
     }
     static float rimY(float x, float z) {
@@ -30094,6 +30145,7 @@ struct Kit {
         const float D = 2350 + 1150 * k + 560 * (landNoise(a * 5 + k * 7, k + 2.f) - .5f), q = (d - D) / (430 + 90 * k), b = 1 / (1 + q * q * (1 + q * q));
         y += high * (.75f + .42f * k) * b * (.38f + .95f * landNoise(a * 13 + k * 31, 5) + .30f * (landNoise(x * .0035f + k, z * .0035f) - .5f));
       }
+      y = lerp(.05f, y, smooth(0, 320, std::max(n, std::max(s, e))));  // it begins as flat as the town ends
       return lerp(y, -9, smooth(-140, 10, w));
     }
     static float rimWood(float x, float z) { return smooth(-190, -260, rimWater(x, z)) * std::max(smooth(26, 48, rimY(x, z)), smooth(.60f, .72f, landNoise(x * .0051f, z * .0051f))); }
@@ -30109,6 +30161,7 @@ struct Kit {
           if (std::max({rimWater(x, z), rimWater(u, z), rimWater(x, v), rimWater(u, v), rimWater((x + u) / 2, (z + v) / 2)}) > -40) m.quad({x, WATER_Y, v}, {u, WATER_Y, v}, {u, WATER_Y, z}, {x, WATER_Y, z});
         }
       Rng r((uint32_t)(int)(t.x0 * 7 + t.z0));
+      if (t.z0 >= -3000 && t.z1 <= 3000) Outer(k, t, Outer::EAST).thin();
       for (int i = 0; i < 230; i++) {  // the next towns, thinning out
         const bool out_ = t.z0 >= -3000 && t.z1 <= 3000;
         const float f = r.f() * r.f(), x = out_ ? lerp(t.x0, t.x0 + 2600, f) : r.r(t.x0, std::min(t.x1, 5200.f)), z = out_ ? r.r(t.z0, t.z1) : t.z0 > 0 ? lerp(t.z0, t.z0 + 2600, f) : lerp(t.z1, t.z1 - 2600, f), y = rimY(x, z);
@@ -30170,7 +30223,338 @@ struct Kit {
         }
     }
   };
+  // ---- the city beyond the map ----
+  // What one sees from a roof, from a boat and above all from the air: blocks with streets between them, rows of houses back to back with yards in between, something on every roof.
+  // Nobody gets there (see `outside`), so there is only this one version of it, without solids. The asphalt under it draws its own lanes and crossings.
+  struct Outer {
+    enum { SOUTH, NORTH, EAST };
+    Kit &k;
+    Rect t;
+    int part;
+    MB m;
+    Rng r;
+    bool turn, fine;  // turn: the rows run north and south. fine: near enough to tell a stair head from a tank
+    Outer(Kit &k_, const Rect &t_, int p)
+        : k(k_), t(t_), part(p), m(k_.mb()), r((uint32_t)(int)(t_.x0 * 31 + t_.z0 * 7)), turn(p == EAST), fine(p == EAST ? t_.x0 < 2400 : p == SOUTH ? t_.z0 < 1500 : t_.z1 > -1500) {}
+
+    // ---- the ground ----
+    static constexpr float TIP = 2960, MID = 715, QX = 2176, QU = 190, QV = 84;  // where the island ends, its middle; the first street across the river, and how far its streets lie apart
+    static float half(float z) {  // south of the map the island narrows to its tip
+      const float q = sat((z - 2050) / (TIP - 2050));
+      return (SHORE_E - MID) * sqrtf(1 - q * q) * (1 - .25f * q);
+    }
+    bool dry(float x0, float x1, float z0, float z1) const {  // so far from the water that a house can stand there
+      const float h = std::min(half(z0), half(z1)) - 24;
+      return part != SOUTH || (x0 > MID - h && x1 < MID + h);
+    }
+    vec3 at(float u, float v, float y) const { return turn ? vec3{v, y, u} : vec3{u, y, v}; }
+    void pave(float u0, float u1, float v0, float v1, float y, const Finish &f) {
+      if (turn) std::swap(u0, v0), std::swap(u1, v1);
+      m.st = f;
+      m.quad({u0, y, v1}, {u1, y, v1}, {u1, y, v0}, {u0, y, v0});
+    }
+    static Finish lawn_() { return S(0x687a40, M_GRASS, .95f); }
+    static Finish road() { return S(0x3a3a3c, M_ASPHALT, .9f); }
+    void island() {  // streets from shore to shore, along the water a strip of green behind a wall
+      const float g = (t.z1 - t.z0) / ceilf((t.z1 - t.z0) / 40);
+      for (float z = t.z0; z < std::min(t.z1, TIP) - 1; z += g) {
+        const float e = z + g;
+        auto in = [&](float x) { return clampf(x, t.x0, t.x1); };
+        auto strip = [&](float a0, float a1, float b0, float b1, float y, const Finish &f) {  // from a to b, at z and at e
+          m.st = f;
+          if (in(b0) - in(a0) > .5f || in(b1) - in(a1) > .5f) m.quad({in(a1), y, e}, {in(b1), y, e}, {in(b0), y, z}, {in(a0), y, z});
+        };
+        const float h0 = half(z), h1 = half(e);
+        strip(MID - h0, MID - h1, MID + h0, MID + h1, -.05f, road());
+        for (float s : {-1.f, 1.f}) {
+          const float q0 = MID + s * h0, q1 = MID + s * h1, x = (q0 + q1) * .5f;
+          if (x < t.x0 - 1 || x > t.x1 + 1 || (s < 0 ? t.x1 : t.x0) == x) continue;
+          const float a = std::min(20.f, h1);
+          s < 0 ? strip(q0, q1, q0 + a, q1 + a, CURB, lawn_()) : strip(q0 - a, q1 - a, q0, q1, CURB, lawn_());
+          m.st = S(0x7c766a, M_STONE, .95f, 0, .6f);
+          s < 0 ? m.quad({q0, RIVERBED, z}, {q1, RIVERBED, e}, {q1, CURB + .5f, e}, {q0, CURB + .5f, z}) : m.quad({q1, RIVERBED, e}, {q0, RIVERBED, z}, {q0, CURB + .5f, z}, {q1, CURB + .5f, e});
+          for (float q = z + 4; q < e; q += 13) tree(lerp(q0, q1, (q - z) / g) - s * r.r(6, 15), q, .7f);
+        }
+      }
+    }
+    void tree(float u, float v, float s) {  // its portrait, as in the woods
+      const vec3 p = at(u, v, 0);
+      Plant q;
+      q.p = p, q.kind = (uint8_t)(r.chance(.6f) ? GR_OAK : r.chance(.6f) ? GR_MAPLE : GR_BIRCH), q.var = 1, q.yaw = r.r(0, TAU), q.size = s * r.r(.8f, 1.3f), q.rank = (uint8_t)r.i(256);
+      Woods::paint(q, Woods::hue(q.kind, p.x, p.z, r));
+      Flora::card(m, q);
+    }
+
+    // ---- houses ----
+    static float high(int floors) { return 3.4f * floors + .5f; }
+    Finish wall(char of) {
+      auto pick = [&](std::initializer_list<unsigned> l) { return rgb(*(l.begin() + r.i((int)l.size()))) * r.r(.92f, 1.06f); };
+      auto face = [&](vec3 c, int style) { return S(c, M_FACADE, .9f, 0, style / 8.f); };
+      switch (of) {
+        case 'R': return face(pick({0x7a3c2e, 0x8a4a36, 0x6e3a30, 0x9a5a40, 0xa8765a, 0xb89a78, 0xc0ae94, 0x94867a, 0x6a4434, 0xb8a890}), r.chance(.35f) ? 7 : 0);
+        case 'L': return face(pick({0x8a6a50, 0xa08468, 0x7a5040, 0x9c9080, 0xb0a288, 0x8c7460, 0xc0b298}), 6);
+        case 'A': return r.chance(.55f) ? face(pick({0xc0b49c, 0xa88e74, 0x9a9890, 0xd0c8b6, 0x8a5844}), 1) : face(pick({0xd4d0c4, 0xb2b6b2, 0xb8a890, 0xa87a62}), 2);
+        case 'P': return face(pick({0x8e5a46, 0xa07058, 0xb09a80, 0x96604a}), 2);
+        case 'O': return face(pick({0xb4a890, 0x9ea09c, 0xd2cdbf, 0xc9b68e, 0xb0aca2}), r.chance(.5f) ? 3 : r.chance(.6f) ? 1 : 4);
+        case 'G': return S(pick({0x6a7478, 0x4a4038, 0x9aa2a6, 0x2a2c30}), M_CURTAIN, .1f, 0, r.i(6) / 8.f);
+        default: return face(pick({0x8a8478, 0x7c5a48, 0x9a958a, 0x84604c}), 6);
+      }
+    }
+    // One body: four walls that are pictures of windows, and a roof of its own colour. row: its neighbours stand against both ends of it, where it has no windows
+    void body(float u0, float u1, float v0, float v1, float y0, float y1, const Finish &f, bool row = false) {
+      float x0 = u0, x1 = u1, z0 = v0, z1 = v1;
+      if (turn) x0 = v0, x1 = v1, z0 = u0, z1 = u1;
+      if (!dry(x0, x1, z0, z1)) return;
+      const float bay = f.mat == M_CURTAIN ? 1.6f : 3.2f, u = (1 + r.i(88)) * 64.f;
+      auto side = [&](vec2 a, vec2 b, bool party) {
+        const float w = fabsf(b.x - a.x) + fabsf(b.y - a.y), L = std::max(1.f, roundf(w / bay)) * bay;
+        m.st = party ? S(f.col * .84f, M_BRICK, .9f, 0, .5f) : f;
+        m.quadUV({a.x, y0, a.y}, {b.x, y0, b.y}, {b.x, y1, b.y}, {a.x, y1, a.y}, party ? vec4{0, y0, w, y1} : vec4{u, y0, u + L, y1});
+      };
+      side({x0, z1}, {x1, z1}, row && turn), side({x1, z1}, {x1, z0}, row && !turn), side({x1, z0}, {x0, z0}, row && turn), side({x0, z0}, {x0, z1}, row && !turn);
+      static const unsigned tar[] = {0x3c3a38, 0x4a4744, 0x5e5850, 0x8a8a86, 0x55504a, 0xb0aca2};
+      m.st = S(rgb(tar[r.i(6)]) * r.r(.9f, 1.1f), M_ROOF, .9f, 0, 1);
+      m.quad({x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0});
+      if (!fine || x1 - x0 < 8 || z1 - z0 < 8) return;
+      for (int i = (x1 - x0) * (z1 - z0) > 480 ? 2 : 1; i-- > 0;) {  // stair heads and machines
+        const float a = r.r(x0 + 1.2f, x1 - 5.2f), b = r.r(z0 + 1.2f, z1 - 5.2f);
+        m.st = S(rgb(0x7a7468) * r.r(.7f, 1.2f), M_BRICK, .9f, 0, .5f);
+        m.bbox({a, y1, b}, {a + r.r(2.4f, 4), y1 + r.r(2, 3.4f), b + r.r(2.4f, 4)}, 4);
+      }
+      if (y1 < 19 || !r.chance(.4f)) return;
+      const vec3 p{r.r(x0 + 2.5f, x1 - 2.5f), y1, r.r(z0 + 2.5f, z1 - 2.5f)};  // a tank on its legs
+      m.st = S(0x23282a, M_METAL, .7f);
+      m.bbox(p - vec3{1.1f, 0, 1.1f}, p + vec3{1.1f, 3.2f, 1.1f}, 12);
+      m.st = S(rgb(0x6a5236) * r.r(.7f, 1.2f), M_WOOD, .9f, 0, .2f);
+      m.cyl(p + vec3{0, 3.2f, 0}, p + vec3{0, 6.4f, 0}, 1.75f, 1.65f, 8, false);
+      m.st = S(0x3c3834, M_ROOF);
+      m.cyl(p + vec3{0, 6.4f, 0}, p + vec3{0, 7.8f, 0}, 1.85f, .05f, 8, false);
+    }
+    // Houses side by side along a street, lo to hi floors high, a few at a time built together. v: where their fronts stand; deep: how far back they reach, below 0 towards smaller v
+    void row(float u0, float u1, float v, float deep, int lo, int hi, char of) {
+      for (float u = u0; u < u1 - 3;) {
+        float w = 3.2f * (of == 'R' ? 4 + r.i(7) : 5 + r.i(8));
+        if (u1 - u - w < 11) w = u1 - u;
+        const float d = deep * r.r(.84f, 1.12f);
+        body(u, u + w - .05f, std::min(v, v + d), std::max(v, v + d), 0, high(lo + r.i(hi - lo + 1)), wall(of), true);
+        u += w;
+      }
+    }
+    void tower(float u0, float u1, float v0, float v1, float h) {  // it steps back as it rises, and has something to show for it at the top
+      const bool glass = r.chance(.28f);
+      const Finish f = wall(glass ? 'G' : 'O');
+      const int n = glass ? 1 : h > 90 ? 4 : 3;
+      float y = 0;
+      for (int i = 0; i < n; i++) {
+        const float e = i + 1 == n ? h : h * (.34f + .52f * (i + r.r(-.25f, .25f)) / (n - 1)), a = i * .095f * (u1 - u0), b = i * .085f * (v1 - v0);
+        body(u0 + a, u1 - a, v0 + b, v1 - b, y, e, f), y = e;
+      }
+      const float a = (n - 1) * .095f * (u1 - u0), b = (n - 1) * .085f * (v1 - v0), U = (u0 + u1) * .5f, V = (v0 + v1) * .5f;
+      const vec3 c = at(U, V, h);
+      if (!dry(c.x, c.x, c.z, c.z)) return;
+      if (glass || h < 80 || r.chance(.4f)) {
+        m.st = S(0x5a5a58, M_METAL, .6f, 0, .4f);
+        const vec3 p = at((u1 - u0) * .22f, (v1 - v0) * .22f, 0);
+        m.bbox(c - p, c + p + vec3{0, r.r(4, 8), 0}, 4);
+        return;
+      }
+      const vec3 p = at((u1 - u0) * .5f - a - 1, (v1 - v0) * .5f - b - 1, 0), top = c + vec3{0, h * r.r(.10f, .22f), 0};
+      m.st = S(r.chance(.6f) ? 0x5f9080 : 0x6a625a, M_ROOF, .7f, 0, 1);
+      const vec3 q[4] = {c + vec3{-p.x, 0, p.z}, c + vec3{p.x, 0, p.z}, c + vec3{p.x, 0, -p.z}, c + vec3{-p.x, 0, -p.z}};
+      for (int i = 0; i < 4; i++) m.quad(q[i], q[(i + 1) & 3], top, top);
+      m.st = S(0x9a9a94, M_METAL, .5f, 0, .5f);
+      m.cyl(top - vec3{0, 2, 0}, top + vec3{0, h * .10f, 0}, .5f, .12f, 5, false);
+    }
+
+    // ---- blocks ----
+    // R rows of old houses, L lofts, A apartment houses, P towers on a lawn, W works, T towers, S a square
+    void block(float u0, float u1, float v0, float v1, char of) {
+      const vec3 a = at(u0, v0, 0), b = at(u1, v1, 0);
+      if (dry(a.x, b.x, a.z, b.z)) pave(u0, u1, v0, v1, CURB, S(rgb(0xa8a49e) * r.r(.92f, 1.04f), M_SIDEWALK, .9f));
+      u0 += 4.6f, u1 -= 4.6f, v0 += 3.8f, v1 -= 3.8f;
+      const float L = u1 - u0, D = v1 - v0, mid = (v0 + v1) * .5f;
+      if (of == 'S') {
+        if (!dry(a.x, b.x, a.z, b.z)) return;
+        pave(u0, u1, v0, v1, CURB + .02f, lawn_());
+        const Finish way = S(0x9a8f80, M_PAVER, .8f);
+        pave(u0, u1, mid - 2, mid + 2, CURB + .05f, way), pave((u0 + u1) * .5f - 2, (u0 + u1) * .5f + 2, v0, v1, CURB + .05f, way);
+        for (int i = 0; i < 34; i++) tree(r.r(u0 + 3, u1 - 3), r.chance(.5f) ? r.r(v0 + 3, mid - 4) : r.r(mid + 4, v1 - 3), 1);
+        return;
+      }
+      if (of == 'P') {
+        if (dry(a.x, b.x, a.z, b.z)) pave(u0, u1, v0, v1, CURB + .02f, lawn_());
+        const int n = std::max(1, (int)(L / 58));
+        const float h = high(11 + r.i(10)), w = std::min(21.f, D * .5f - 1);
+        const Finish f = wall('P');
+        for (int i = 0; i < n; i++) {
+          const float c = u0 + (i + .5f) * L / n;
+          body(c - 21, c + 21, mid - 6.5f, mid + 6.5f, 0, h, f), body(c - 6.5f, c + 6.5f, mid - w, mid + w, 0, h + .7f, f);
+          for (int j = 0; j < 7; j++) tree(c + r.r(9, 27) * (j & 1 ? 1 : -1), mid + r.r(10, D * .5f) * (j & 2 ? 1 : -1), .85f);
+        }
+        return;
+      }
+      if (of == 'W') {
+        pave(u0, u1, v0, v1, CURB + .01f, S(0x6a6862, M_ASPHALT, .95f));
+        for (float u = u0, w; u < u1 - 9; u += w) {
+          w = r.r(22, 58);
+          if (u1 - u - w < 16) w = u1 - u;
+          if (r.chance(.16f)) continue;
+          const float h = r.r(6, 14), d = r.chance(.6f) ? D : D * r.r(.5f, .8f);
+          body(u, u + w - 1.5f, v0, v0 + d, 0, h, wall('W'));
+          if (!r.chance(.12f)) continue;
+          m.st = S(0x8a5444, M_BRICK, .9f, 0, .5f);
+          const vec3 c = at(u + w * .5f, v0 + d * .5f, h);
+          m.cyl(c, c + vec3{0, r.r(14, 30), 0}, 1.8f, 1.2f, 8, false);
+        }
+        return;
+      }
+      if (of == 'T') {
+        const vec3 c = (a + b) * .5f;
+        const float d = expf(-sq_((c.x - 700) / 330) - sq_((c.z - 2640) / 210));
+        for (float u = u0, w; u < u1 - 12; u += w) {
+          w = r.r(34, 60);
+          if (u1 - u - w < 27) w = u1 - u;
+          const int n = r.chance(.45f) ? 2 : 1;
+          for (int i = 0; i < n; i++) tower(u, u + w - 2, v0 + i * D / n, v0 + (i + 1) * D / n - (n > 1 ? 1.5f : 0), 34 + 44 * r.f() + d * (40 + 165 * r.f() * r.f()));
+        }
+        return;
+      }
+      const bool old = of == 'R';
+      const float end = L > 90 && !turn ? 27 : 0, deep = std::min(D * .5f - 1, old ? turn ? 13.f : 16.f : 25.f);
+      const int lo = turn ? 2 : old ? 4 : of == 'A' ? 6 : 5, hi = turn ? of == 'A' ? 7 : 3 : old ? 5 : of == 'A' ? 13 : 12;
+      if (D > 2 * deep + 3 && dry(a.x, b.x, a.z, b.z)) pave(u0 + end, u1 - end, v0 + deep, v1 - deep, CURB + .02f, turn ? lawn_() : S(rgb(0x6c6a58) * r.r(.8f, 1.1f), M_STONE, .95f, 0, .5f));
+      row(u0 + end, u1 - end, v0, deep, lo, hi, of), row(u0 + end, u1 - end, v1, -deep, lo, hi, of);
+      for (int s = 0; s < (end > 0 ? 2 : 0); s++)  // the ends look at the avenues and are taller
+        for (float v = v0, w; v < v1 - 3; v += w) {
+          w = 3.2f * (5 + r.i(6));
+          if (v1 - v - w < 11) w = v1 - v;
+          const bool big = r.chance(old ? .16f : .3f);
+          body(s ? u1 - end : u0, s ? u1 : u0 + end, v, v + w - .05f, 0, high(big ? 12 + r.i(9) : lo + 1 + r.i(hi - lo + 1)), wall(big ? 'A' : of));
+        }
+      if (!dry(a.x, b.x, a.z, b.z)) return;
+      for (int i = 0; i < (old ? 7 : 2); i++) tree(r.r(u0 + end, u1 - end), mid + r.r(-4, 4), .8f);
+      for (int i = 0; i < (old ? 6 : 2); i++) tree(r.r(u0, u1), r.chance(.5f) ? v0 - 2 : v1 + 2, .6f);
+    }
+    static float sq_(float x) { return x * x; }
+    char kind(float x, float z) {  // which part of the town this is
+      const float q = r.f();
+      if (part == SOUTH) {
+        for (const vec2 &s : {vec2{880, 1482}, {880, 1786}, {528, 1938}, {1408, 1710}, {1056, 1558}})
+          if (fabsf(x - s.x) < 50 && fabsf(z - s.y) < 30) return 'S';
+        if (z > 2380) return fabsf(x - 700) < 430 ? 'T' : q < .5f ? 'L' : 'A';
+        if (x > 1500) return q < .5f ? 'P' : q < .8f ? 'A' : 'R';
+        if (x < -90) return q < .45f ? 'W' : q < .8f ? 'L' : 'R';
+        if (x > 420 && x < 1000 && z < 1880) return q < .72f ? 'L' : q < .92f ? 'A' : 'T';
+        if (z > 1960 && x < 900) return q < .75f ? 'L' : 'R';
+        return q < .74f ? 'R' : q < .90f ? 'A' : 'L';
+      }
+      if (part == NORTH) return z > -2000 ? q < .5f ? 'A' : q < .97f ? 'R' : 'P' : q < .62f ? 'R' : q < .82f ? 'P' : q < .97f ? 'A' : 'S';
+      if (x < 2330) return q < .82f ? 'W' : q < .92f ? 'P' : 'R';
+      return q < .66f ? 'R' : q < .78f ? 'W' : q < .86f ? 'P' : q < .95f ? 'A' : 'S';
+    }
+    void build() {
+      if (part == EAST) return east();
+      if (part == SOUTH)
+        island();
+      else {
+        pave(t.x0, t.x1, t.z0, t.z1, -.05f, road());
+        m.st = S(0x7c766a, M_STONE, .95f, 0, .6f);
+        if (t.x0 <= SHORE_W) m.quad({SHORE_W, RIVERBED, t.z0}, {SHORE_W, RIVERBED, t.z1}, {SHORE_W, CURB + .5f, t.z1}, {SHORE_W, CURB + .5f, t.z0}), pave(SHORE_W, SHORE_W + 22, t.z0, t.z1, CURB, lawn_());
+        if (t.x1 >= SHORE_E) m.quad({SHORE_E, RIVERBED, t.z1}, {SHORE_E, RIVERBED, t.z0}, {SHORE_E, CURB + .5f, t.z0}, {SHORE_E, CURB + .5f, t.z1}), pave(SHORE_E - 16, SHORE_E, t.z0, t.z1, CURB, lawn_());
+      }
+      for (int i = 0; i + 1 < AV_N; i++)
+        for (int n = part == SOUTH ? 8 : ST_HI + 1; n < (part == SOUTH ? 32 : 87); n++) {
+          const float x0 = avX(i) + avHW(i), x1 = avX(i + 1) - avHW(i + 1), z0 = stZ(n + 1) + stHW(n + 1), z1 = stZ(n) - stHW(n), x = avX(i) + AV_P * .5f, z = stZ(n) - ST_P * .5f;
+          if (!t.has(x, z) || (part == NORTH && z > -1444 && x > 264 && x < 792)) continue;
+          block(x0, x1, part == SOUTH ? std::max(z0, 1175.f) : z0, part == NORTH ? std::min(z1, -1099.f) : z1, kind(x, z));  // the first row stands behind the houses that close the map
+        }
+    }
+    // Across the East River: works and sheds along the water, then street after street of low houses with trees between them, here and there flats on a lawn.
+    void east() {
+      m.st = road();
+      m.quad({t.x0, 0, t.z1}, {t.x1, 0, t.z1}, {t.x1, 0, t.z0}, {t.x0, 0, t.z0});
+      m.st = S(0x7c766a, M_STONE, .95f, 0, .6f);
+      if (t.x0 < QX) m.quad({t.x0, RIVERBED, t.z0}, {t.x0, RIVERBED, t.z1}, {t.x0, .5f, t.z1}, {t.x0, .5f, t.z0});
+      for (int i = 0; i < 32; i++)
+        for (int j = 0; j < 15; j++) {
+          const float u0 = i * QU - 3040 + 8, u1 = u0 + QU - 16, v0 = QX + j * QV, v1 = v0 + QV - 14, u = (u0 + u1) * .5f, v = (v0 + v1) * .5f;
+          if (!t.has(v, u) || (j == 0 && u1 > -410 && u0 < -220)) continue;  // the power station
+          if (i == 10 && v0 < 2780)  // where the bridge comes down
+            block(u0, -1062, v0, v1, 'W'), block(-1018, u1, v0, v1, 'W');
+          else if (j == 3 && i == 14)
+            block(u0, u1, v0, v1, 'S'), body(u - 20, u + 20, v - 20, v + 20, 0, 196, wall('G'));  // one tower of glass all by itself
+          else
+            block(u0, u1, v0, v1, kind(v, u));
+        }
+    }
+    // Where the town ends it thins out into the country, on ground that rises and falls: the farther out, the fewer houses.
+    void thin() {
+      for (int i = 0; i < 32; i++)
+        for (int j = 15; j < 36; j++) {
+          const float u0 = i * QU - 3040 + 8, f = (j - 14) / 21.f;
+          for (int s = 0; s < 2; s++)
+            for (float u = u0, w; u < u0 + QU - 30; u += w) {
+              w = r.r(24, 52);
+              if (r.f() < .10f + .95f * f) continue;
+              const float v = QX + j * QV + s * 57, y = Highlands::rimY(v + 6, u + w * .5f);
+              if (Highlands::rimWater(v, u) > -60) continue;
+              const bool flat_ = r.chance(.07f);
+              body(u, u + w - 2, v, v + 12, y - 6, y + high(flat_ ? 7 + r.i(8) : 2 + r.i(2)), wall(flat_ ? 'P' : 'R'), !flat_);
+              if (r.chance(.6f)) tree(u + r.r(0, w), v + r.r(16, 30), .9f);
+            }
+        }
+    }
+    // A bridge hung from two towers a and b over the water, its roadway down on the ground at x0 and x1. stone: old ones with pointed arches; else steel.
+    void span(float z, float x0, float a, float b, float x1, bool stone) {
+      const float deck = 40, top = stone ? 84 : 98, w = 9.5f;
+      const Finish st = stone ? S(0x9c8e78, M_STONE, .9f, 0, .7f) : S(0x5c7484, M_METAL, .6f, 0, .2f);
+      auto slab = [&](float u, float v, float yu, float yv) {
+        m.st = road();
+        m.quad({u, yu, z + w}, {v, yv, z + w}, {v, yv, z - w}, {u, yu, z - w});
+        m.st = stone ? S(0x7a6e5c, M_STONE, .9f, 0, .6f) : st;
+        for (float s : {-1.f, 1.f}) strut(m, {u, yu - .4f, z + s * w}, {v, yv - .4f, z + s * w}, .8f, 3.4f);
+        m.st = S(0x3a3834, M_METAL, .8f);
+        m.quad({v, yv - 1.6f, z + w}, {u, yu - 1.6f, z + w}, {u, yu - 1.6f, z - w}, {v, yv - 1.6f, z - w});
+      };
+      slab(a, b, deck, deck), slab(x0, a, .3f, deck), slab(b, x1, deck, .3f);
+      for (int e = 0; e < 2; e++)  // the ramps stand on piers
+        for (float x = e ? b + 34 : a - 34; e ? x < x1 - 40 : x > x0 + 40; x += e ? 34 : -34) {
+          m.st = st;
+          const float y = deck * (e ? (x1 - x) / (x1 - b) : (x - x0) / (a - x0));
+          m.bbox({x - 1.5f, -8, z - w + 1}, {x + 1.5f, y - 1.5f, z + w - 1}, 12);
+        }
+      for (float x : {a, b}) {
+        m.st = st;
+        if (stone) {
+          for (float q : {-w - 1.5f, 0.f, w + 1.5f}) m.bbox({x - 4.5f, -9, z + q - 2.6f}, {x + 4.5f, top - 12, z + q + 2.6f}, 4);
+          m.bbox({x - 5, top - 12, z - w - 4.6f}, {x + 5, top, z + w + 4.6f});
+          m.bbox({x - 6, -9, z - w - 6}, {x + 6, 8, z + w + 6}, 4);
+        } else {
+          for (float q : {-w - 1.f, w + 1.f}) m.bbox({x - 2, -9, z + q - 1.3f}, {x + 2, top, z + q + 1.3f}, 4);
+          for (float y : {deck + 14, top - 16, top - 3}) m.bbox({x - 1.6f, y, z - w}, {x + 1.6f, y + 3, z + w}, 48);
+        }
+      }
+      m.st = stone ? S(0x4a4640, M_METAL, .7f) : st;
+      for (float s : {-1.f, 1.f}) {
+        const float q = z + s * (w + 1);
+        const int n = 18;
+        auto low = [&](int i) { const float f = i / (float)n * 2 - 1; return vec3{lerp(a, b, i / (float)n), deck + 5 + (top - deck - 6) * f * f, q}; };
+        for (int i = 0; i < n; i++) strut(m, low(i), low(i + 1), .9f, .9f);
+        strut(m, {a, top - 1, q}, {lerp(x0, a, .12f), deck * .12f + 2, q}, .9f, .9f), strut(m, {b, top - 1, q}, {lerp(x1, b, .12f), deck * .12f + 2, q}, .9f, .9f);
+        for (int i = 1; i < n; i++) strut(m, low(i), {low(i).x, deck, q}, .35f, .35f);
+      }
+    }
+  };
   void horizon() {
+    {
+      Outer o(*this, {0, 1, 0, 1}, Outer::NORTH);
+      o.span(2280, 1500, 1822, 2132, 2450, false), o.span(2660, 1190, 1525, 2085, 2420, true);
+      o.m.st = Outer::road();  // the road down from the old bridge to the north of the map
+      o.m.quad({2420, 42, -1028}, {2790, .3f, -1028}, {2790, .3f, -1052}, {2420, 42, -1052});
+      o.m.st = S(0x7a7464, M_METAL, .6f);
+      for (float z : {-1052.f, -1028.f}) strut(o.m, {2420, 42, z}, {2790, .8f, z}, .8f, 2.6f);
+      for (float x = 2440; x < 2740; x += 36) o.m.bbox({x - 1.5f, 0, -1050}, {x + 1.5f, 42 * (2790 - x) / 370 - 1, -1030}, 12);
+    }
     MB m = mb();
     m.st = S(0x62723e, M_GRASS, .95f);
     auto q = [&](float a, float b, float c, float d, float y) {
@@ -30240,13 +30624,6 @@ struct Kit {
       }
     }
     // across the East River: low works, four striped chimneys, a soft-drink sign in lights, and a cantilever bridge going over
-    m.st = S(0x6a6e66, M_STONE, .9f);
-    m.bbox({2160, -9, -3000}, {3400, .4f, 3000}, 4);
-    for (int i = 0; i < 360; i++) {
-      float x = 2172 + r.f() * r.f() * 900, z = r.r(-2700, 2700), h = r.r(8, 26) + (r.chance(.05f) ? r.r(20, 60) : 0), w = r.r(20, 60), d = r.r(16, 50);
-      m.st = S(rgb(r.chance(.5f) ? 0x8a5a48 : 0x8a8478) * r.r(.75f, 1.15f), M_FACADE, .9f, 0, r.chance(.6f) ? 6 / 8.f : r.i(8) / 8.f);
-      m.bbox({x, 0, z}, {x + w, h, z + d}, 4);
-    }
     for (int k = 0; k < 4; k++)
       for (int j = 0; j < 5; j++) {
         m.st = S(j == 4 ? 0xc8301f : j == 3 ? 0xf0ece2 : 0xa8a298, M_STONE, .8f);
@@ -30281,34 +30658,6 @@ struct Kit {
       m.st = S(0x7a7464, M_METAL, .6f);
       for (float z : {BZ - 12, BZ + 12}) lathe(m, {x, 94, z}, {0, 1, 0}, {{1.4f, 0}, {.9f, 5}, {.05f, 14}}, 6);
     }
-    for (int s = 0; s < 2; s++)
-      for (int i = 0; i < 240; i++) {
-        float x = r.r(-440, 1860), z = s ? r.r(1250, 2900) : r.r(-2900, -1640), u = 1 - std::min(1.f, fabsf(x - 700) / 1300),
-              h = r.r(16, 44) + (r.chance(.18f) ? u * r.r(20, s ? 150 : 60) : 0), w = r.r(26, 60), d = r.r(26, 60);
-        m.st = S(rgb(r.chance(.5f) ? 0x8a6a58 : 0xa09684) * r.r(.75f, 1.1f), M_FACADE, .9f, 0, r.i(8) / 8.f);
-        m.bbox({x, 0, z}, {x + w, h, z + d}, 4);
-      }
-    m.st = S(0x55555a, M_ASPHALT, .9f);
-    m.bbox({SHORE_W, -9, 1174}, {SHORE_E, -.05f, 3000}, 4);
-    m.bbox({SHORE_W, -9, -3000}, {SHORE_E, -.05f, -1420}, 4);
-    // north of 60th Street the blocks go on either side of the park
-    for (int e = 0; e < 2; e++) m.bbox({e ? 792.f : SHORE_W, -9, -1420}, {e ? SHORE_E : 264.f, -.05f, -1098}, 4);
-    static const unsigned hue[] = {0x8a6a58, 0xa09684, 0x7a4a3c, 0xb8a888, 0x94816c, 0x9a5f48};
-    for (int i = 0; i + 1 < AV_N; i++)
-      for (int k = 0; k < 6; k++) {
-        const float x0 = avX(i) + 13, x1 = avX(i + 1) - 13, z1 = -1106.f - k * 76;
-        if (x1 > 120 && x0 < 930 && (k < 5 || (x0 > 264 && x1 < 792))) continue;
-        m.st = S(0xa8a094, M_SIDEWALK, .95f);
-        m.bbox({x0 - 5, -.2f, z1 - 65}, {x1 + 5, .2f, z1 + 5}, 4);
-        for (int row = 0; row < 2; row++)
-          for (float x = x0; x < x1 - 1;) {
-            float w = r.r(15, 38), h = r.r(15, 36) + (r.chance(.16f) ? r.r(16, 60) : 0), za = z1 - row * 32 - 28;
-            if (x1 - x - w < 12) w = x1 - x;
-            m.st = S(rgb(hue[r.i(6)]) * r.r(.8f, 1.12f), M_FACADE, .9f, 0, r.i(8) / 8.f);
-            m.bbox({x, 0, za}, {x + w - .3f, h, za + 28}, 4);
-            x += w;
-          }
-      }
   }
 
   // ---- the East River front ----
@@ -30731,15 +31080,16 @@ struct Kit {
     MB m = mb();
     m.st = S(0x2a4a50, M_RIVER, .05f, 0, .3f);
     for (float x = -3400; x < 3400; x += 200)
-      if (x < SHORE_W || x + 200 > SHORE_E)
-        for (float z = -3000; z < 3000; z += 200) m.quad({x, WATER_Y, z + 200}, {x + 200, WATER_Y, z + 200}, {x + 200, WATER_Y, z}, {x, WATER_Y, z});
+      for (float z = -3000; z < 3000; z += 200)
+        if (x < SHORE_W || x + 200 > SHORE_E || z >= 2000)  // round the tip of the island as well
+          m.quad({x, WATER_Y, z + 200}, {x + 200, WATER_Y, z + 200}, {x + 200, WATER_Y, z}, {x, WATER_Y, z});
     horizon();
   }
 };
 // ---- the loaded city ---------------------------------------------------------
 static void paintBikes();
 static void paintPlaces();
-enum TileKind { TK_BLOCK, TK_SHORE, TK_EAST, TK_PARK, TK_EDGE_N, TK_EDGE_S, TK_BRIDGE, TK_JERSEY, TK_WATER, TK_HILL, TK_RIDGE, TK_MASSIF };
+enum TileKind { TK_BLOCK, TK_SHORE, TK_EAST, TK_PARK, TK_EDGE_N, TK_EDGE_S, TK_BRIDGE, TK_JERSEY, TK_WATER, TK_HILL, TK_RIDGE, TK_MASSIF, TK_OUTER };
 struct Tile {
   enum State { EMPTY, QUEUED, BUILT, LIVE };
   int id = 0;
@@ -31066,6 +31416,15 @@ struct World {
     for (int j = 0; j < 20; j++)
       for (int i = 0; i < 4; i++) addTile(TK_JERSEY, i, j, -1960 + 175.f * i, -1960 + 175.f * (i + 1), -1500 + 135.f * j, -1500 + 135.f * (j + 1));
     addTile(TK_WATER, 0, 0, MAP_X0 - 1500, MAP_X1 + 1500, MAP_Z0 - 1500, MAP_Z1 + 1500);
+    typedef Kit::Outer OU;  // the city beyond the map, a few blocks to a tile
+    const float col[] = {SHORE_W, avX(4), avX(7), avX(10), SHORE_E}, south[] = {1174, 1520, 1976, 2432, OU::TIP}, north[] = {-3000, -2508, -1976, -1420};
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) addTile(TK_OUTER, OU::SOUTH, 0, col[i], col[i + 1], south[j], south[j + 1]);
+      for (int j = 0; j < 3; j++) addTile(TK_OUTER, OU::NORTH, 0, col[i], col[i + 1], north[j], north[j + 1]);
+      if (i != 1) addTile(TK_OUTER, OU::NORTH, 0, i == 2 ? 792 : col[i], i ? col[i + 1] : 264, -1420, -1098);  // on both sides of the park
+    }
+    for (int j = 0; j < 8; j++)
+      for (int i = 0; i < 3; i++) addTile(TK_OUTER, OU::EAST, 0, i ? OU::QX + OU::QV * 5 * i - 7 : 2160, i < 2 ? OU::QX + OU::QV * 5 * (i + 1) - 7 : 3400, -3040 + 760.f * j, -3040 + 760.f * (j + 1));
     typedef Kit::Highlands HL;
     for (int j = 0; j < HL::NZ; j++)
       for (int i = 0; i < HL::NX; i++) addTile(TK_HILL, i, j, Hills::X0 + HL::SIDE * i, Hills::X0 + HL::SIDE * (i + 1), Hills::Z0 + HL::SIDE * j, Hills::Z0 + HL::SIDE * (j + 1));
@@ -31094,7 +31453,7 @@ struct World {
       for (float z : {-8600.f, 3000.f}) addTile(TK_RIDGE, 0, 1, -1960 + i * 3500.f, -1960 + (i + 1) * 3500.f, z, z + 5600);
     addTile(TK_RIDGE, 0, 1, 3400, 8540, -3000, 3000);
   }
-  static bool distant(TileKind k) { return k == TK_WATER || k == TK_RIDGE || k == TK_MASSIF; }  // only ever seen from afar
+  static bool distant(TileKind k) { return k == TK_WATER || k == TK_RIDGE || k == TK_MASSIF || k == TK_OUTER; }  // only ever seen from afar
   static void buildNear(const Tile &t, Kit &k) {
     switch (t.kind) {
       case TK_BLOCK:
@@ -31166,6 +31525,9 @@ struct World {
       }
       case TK_WATER:
         k.waterFar();
+        break;
+      case TK_OUTER:
+        Kit::Outer(k, {t.x0, t.x1, t.z0, t.z1}, t.a).build();
         break;
     }
   }
@@ -31430,7 +31792,7 @@ struct World {
         if (kind == TK_HILL) return;  // when he comes near
         Kit k;
         buildFar(*tile[a + i], k);
-        far[i] = cook(k.mesh, kind == TK_RIDGE || kind == TK_MASSIF ? 960 : 128);
+        far[i] = cook(k.mesh, kind == TK_RIDGE || kind == TK_MASSIF || kind == TK_OUTER ? 960 : 128);
       });
       std::vector<GpuMesh *> to;
       for (size_t i = 0; i < far.size(); i++) to.push_back(&tile[a + i]->far);
@@ -38341,8 +38703,9 @@ enum PMode {
   PM_BIKE,
   PM_RAGDOLL,
   PM_SWIM,
-  PM_ENTER
-};  // PM_BIKE: motorcycles and bicycles. PM_ENTER: climbing in or out, nobody steers
+  PM_ENTER,
+  PM_CHUTE
+};  // PM_BIKE: motorcycles and bicycles. PM_ENTER: climbing in or out, nobody steers. PM_CHUTE: falling with a parachute on his back, or hanging under it
 struct NpcS {
   vec3 p;
   float yaw = 0, phase = 0, speed = 0, react = 0, cheer = 0, phone = 0, talk = 0, clap = 0, gaze = 0;
@@ -38414,6 +38777,9 @@ struct Snap {
   vec3 aim;  // item: what is in the player's hand (a Weapon and IT_ bits); from bit 8 on, how far its moving part is back, 0..255. aim: where he points a gun, 0 when he does not
   vec3 grip;  // where that gun is held; the hands may be somewhere else for a moment, at the magazine or the bolt
   int fire = 0;  // how much of him is in flames, 0..100
+  vec3 wingP;
+  quat wingQ;
+  float wing = 0, fold = 0;  // the parachute: where its lines meet and how it hangs there, how far it has opened and how far it has come down
   NpcS npc[NPC_ALL];
   BirdS bird[BIRD_N];
   VehS veh_[VEH_MAX];
@@ -38442,6 +38808,9 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
   o.veh = n.veh;
   o.item = n.item;
   o.fire = n.fire;
+  o.wingP = lerp(a.wingP, b.wingP, len(a.wingP - b.wingP) > 6 ? 1 : t);
+  o.wingQ = qlerp(a.wingQ, b.wingQ, t);
+  o.wing = lerp(a.wing, b.wing, t), o.fold = lerp(a.fold, b.fold, t);
   o.aim = lerp(a.aim, b.aim, t);
   o.grip = lerp(a.grip, b.grip, len(a.grip - b.grip) > 1 ? 1 : t);
   for (int i = 0; i < NPC_ALL; i++) {
@@ -39402,7 +39771,7 @@ struct Fx {
 
   // ---- effects other systems ask for ----
   // Each request goes into a log with its moment and its own random seed, so that the cinematic replay shows the same sparks again.
-  enum Ask { A_BURST, A_SMOKE, A_FIRE, A_SPARKS, A_SHARDS, A_SPLASH, A_BOOM, A_FLASH, A_TYRE, A_DUST, A_EXHAUST, A_WAKE, A_TRACER, A_GAS };
+  enum Ask { A_BURST, A_SMOKE, A_FIRE, A_SPARKS, A_SHARDS, A_SPLASH, A_BOOM, A_FLASH, A_TYRE, A_DUST, A_EXHAUST, A_WAKE, A_TRACER, A_GAS, A_WASH };
   struct Call {
     float t;
     int what, n, kind;
@@ -39439,6 +39808,7 @@ struct Fx {
     ask(A_SPLASH, p, v, power);
     for (int i = 0; i < (int)(7 * power); i++) foam(p + vec3{r.r(-1, 1), 0, r.r(-1, 1)} * (.4f + .8f * power), r.r(.3f, .7f) * (.5f + .5f * power), .30f);
   }  // v: how fast it came in
+  void wash(vec3 p, vec3 v, vec3 out, float hard, float big) { ask(A_WASH, p, v, hard, big, 0, 0, out); }  // what a hull throws aside. v: how it goes, out: the way to that side
   void explode(vec3 p, float power) {
     ask(A_BOOM, p, {0, 0, 0}, power);
     mark(p, {0, 0, 0}, 0, .9f, SF_ASPHALT, 2.4f * power);
@@ -39570,6 +39940,15 @@ struct Fx {
           add(p + r.dir() * r.r(0, .25f), v * r.r(.3f, .8f) + r.dir() * r.r(.5f, 3.4f) + vec3{0, r.r(0, 1.6f), 0}, r.r(.7f, 1.6f), r.r(.006f, .017f),
               r.r(.006f, .014f), {.74f, .92f, .95f}, .92f, DROP, 9.8f, .25f);
         break;
+      case A_WASH: {  // a ragged curtain of white water, and fine drops that fly out of it
+        const vec3 w{.90f, .95f, 1};
+        const float s = q.y;
+        for (int i = 0; i < 2; i++)
+          add(p + v * r.r(0, .022f), v * r.r(.30f, .60f) + q.c * (r.r(1.0f, 3.6f) * k) + vec3{0, r.r(.6f, 2.1f) * k, 0}, r.r(.26f, .55f), .08f * s, r.r(.32f, .62f) * s, w, std::min(.5f, .34f * k), VAPOUR, 6.5f, 1.4f);
+        for (int i = 0; i < 6; i++)
+          add(p + v * r.r(0, .022f), v * r.r(.35f, .75f) + q.c * (r.r(1.4f, 5.0f) * k) + vec3{0, r.r(.8f, 3.0f) * k, 0}, r.r(.35f, .75f), r.r(.004f, .011f), .008f, w, .85f, DROP, 9.8f, .5f);
+        break;
+      }
       case A_SPLASH: {  // a crown of heavy drops, a column behind it, and mist
         const vec3 w{.88f, .94f, 1};
         float u = sqrtf(k);
@@ -39577,7 +39956,7 @@ struct Fx {
           float a = r.r(0, TAU), o = r.r(.2f, 1);
           add(p + vec3{cosf(a), 0, sinf(a)} * (o * (.5f + .6f * k)),
               vec3{cosf(a) * o * (1 + 1.5f * k), r.r(2, 6.5f) * u * (1.25f - .5f * o), sinf(a) * o * (1 + 1.5f * k)} + v * r.r(.1f, .5f), r.r(.7f, 1.6f),
-              r.r(.012f, .05f), .03f, w, .75f, DROP, 9.8f, .3f);
+              r.r(.006f, .024f), .014f, w, .8f, DROP, 9.8f, .3f);
         }
         for (int i = 0; i < (int)(26 * k); i++) {
           float a = r.r(0, TAU), o = r.r(0, 1);
@@ -43932,6 +44311,7 @@ enum Sfx {
   SX_BLOWER,
   SX_BLOWOUT,
   SX_CHATTER,
+  SX_CANOPY,
   SX_SHUTTER,
   SX_PHONE,
   SX_HANDBRAKE,
@@ -45300,6 +45680,16 @@ struct Noises : Foley {
           add(w, .55f);
         }
         break;
+      case SX_CANOPY: {  // cloth that runs out of its bag, cracks open and shivers
+        Wave w = len(1.5f);
+        whoosh(w, 0, .55f, 420, 2600, .8f);
+        burst(w, .50f, 210, .5f, 26, 1.8f, .003f);
+        burst(w, .505f, 1500, .7f, 60, .7f, .001f);
+        for (int i = 0; i < 9; i++) burst(w, .60f + i * .075f, 520 - 22.f * i, .7f, 46, .5f * expf(-i * .28f), .002f);
+        whoosh(w, .55f, .8f, 700, 300, .35f);
+        add(w, .8f);
+        break;
+      }
       case SX_DOOR:
         for (int v = 0; v < 3; v++) {
           Wave w = len(.5f);
@@ -50609,7 +50999,7 @@ struct Ears {
       o.air = !(s.flags & (SNF_GROUND | SNF_GRIND | SNF_BAIL)) ? sat(sp / 8) : 0;
     }
     // wind in the ears: falling, flying off a ramp, or a motorcycle at speed
-    dive = damp(dive, s.mode == PM_FOOT || s.mode == PM_RAGDOLL || (own && s.mode == PM_BIKE) ? sat((-s.vel.y - 5) / 22) : 0, 6, dt);
+    dive = damp(dive, s.mode == PM_CHUTE && s.wing > .3f ? .12f + .010f * len(s.vel) : s.mode == PM_FOOT || s.mode == PM_RAGDOLL || s.mode == PM_CHUTE || (own && s.mode == PM_BIKE) ? sat((-s.vel.y - 5) / 22) : 0, 6, dt);
     o.fall = (dive + (own && s.mode == PM_BIKE ? .35f * sat((sp - 9) / 40) * sat((sp - 9) / 40) : 0)) * cold;
     if (s.mode == PM_SWIM && !paused) {
       strokeT -= dt * (.55f + sp * .5f);
@@ -55475,7 +55865,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
 }
 
 // ============================================================================
-//  28. ON THE WATER AND IN THE AIR
+//  29. ON THE WATER AND IN THE AIR
 //      Boats, a jet ski and a helicopter: how they look, float and fly. They
 //      live in the same pool as cars and motorcycles, are entered, left, shot
 //      at and blown up like those, and take part in the same collisions.
@@ -55984,6 +56374,20 @@ struct CraftArt {
 static CraftArt craftArt;
 
 // ---- how they float and fly ----
+// The world ends somewhere. Whoever sails or flies on towards its end is called back, and then the current or the wind lets him go no farther.
+// Metres past the nearest line, below 0 inside; out: the way he must not go.
+static const float SEA_ROOM = 90;  // from the line to where nobody gets through
+static float outside(const Vehicle &c, vec3 &out) {
+  const bool sea = c.s().boat();
+  const float x0 = MAP_X0 + 40, x1 = sea ? 2110.f : MAP_X1, z0 = MAP_Z0 + 40, z1 = MAP_Z1 - (sea ? 0 : 60), l = x0 - c.p.x, r = c.p.x - x1, n = z0 - c.p.z, s = c.p.z - z1, far = std::max({l, r, n, s});
+  out = far == l ? vec3{-1, 0, 0} : far == r ? vec3{1, 0, 0} : far == n ? vec3{0, 0, -1} : vec3{0, 0, 1};
+  return far;
+}
+// How fast he may still go that way: slower and slower, so that whoever comes at full speed stops in time as well, and beyond the end only back.
+static float leave(const Vehicle &c, vec3 &out, float brake) {
+  const float d = SEA_ROOM - outside(c, out);
+  return d > 0 ? sqrtf(2 * brake * d) : d * .3f;
+}
 struct BoatTune {
   float draft, hump, rise, trim, lean;  // how deep it lies at rest, metres. hump: m/s at which it climbs over its own bow wave; above that it planes, rise of its draft higher and trim radians up at the bow. lean: into a bend, radians
   float pull, turn, quick, slip, scrub; // m/s2 of thrust from a standstill, rad/s it turns at most, how quickly it answers the wheel, how much of its own drift it keeps. scrub: how much a bend slows it down, which is what makes the bend tight
@@ -56148,7 +56552,8 @@ static void boatStep(Shell &b, float dt) {
     k.slam = 0;
     const float h = sat((worst - 2) / 6);
     if (seen_) {
-      for (float z : {-1.f, 1.f}) fx.burst(b.world({s.half.x * .35f, -.1f, z * s.half.z}), c.v * .55f + b.Z * (z * (2 + 3 * h)) + vec3{0, 1.6f + 2.4f * h, 0}, 8 + (int)(16 * h), 1.3f, {.86f, .93f, 1}, .6f, .028f, Fx::DROP, 9.8f, .9f);
+      for (float z : {-1.f, 1.f})
+        for (int i = 0; i < 3 + (int)(5 * h); i++) fx.wash(b.world({s.half.x * r.r(-.2f, .6f), -.1f, z * s.half.z}), c.v, b.Z * z, 1.1f + .8f * h, 1.1f + .8f * h);
       fx.foam({b.O.x, wy, b.O.z}, s.half.x * .5f, .4f);
     }
     noiseAt(SX_SPLASH, b.G, .10f + .35f * h, 1.25f);
@@ -56157,19 +56562,20 @@ static void boatStep(Shell &b, float dt) {
   if (seen_ && wet > .05f && a > 1.2f && wy > -1e8f) {
     k.wake -= a * dt, k.spray -= a * dt;
     if (k.wake < 0) {
-      k.wake = lerp(.55f, 1.15f, sat(a / 20));
-      const float u = sat(a / 14);
-      fx.foam(vec3{0, wy, 0} + flat(b.world({-s.half.x - .3f, 0, r.r(-.3f, .3f) * s.half.z})), s.half.z * lerp(.45f, .75f, u), .18f + .28f * u * (.4f + .6f * sat(c.thr + .3f)));
-      for (float z : {-1.f, 1.f}) fx.foam(vec3{0, wy, 0} + flat(b.world({s.axR + r.r(0, .8f), 0, z * s.half.z * (1.05f + .25f * u)})), s.half.z * .30f, .10f + .22f * u);
+      k.wake = lerp(.5f, .85f, sat(a / 20));  // patches that overlap are one: so near each other that they make a road
+      const float u = sat(a / 14), B = s.half.z;
+      fx.foam(vec3{0, wy, 0} + flat(b.world({-s.half.x - .2f, 0, r.r(-.25f, .25f) * B})), B * lerp(.75f, 1.20f, u), .22f + .34f * u * (.4f + .6f * sat(c.thr + .3f)));
+      for (float z : {-1.f, 1.f}) fx.foam(vec3{0, wy, 0} + flat(b.world({s.axR + r.r(0, .8f), 0, z * B * (1.05f + .3f * u)})), B * lerp(.35f, .62f, u), .12f + .24f * u);
     }
     if (k.spray < 0 && a > t.hump * .7f) {
-      k.spray = .8f;
+      k.spray = .5f;
       const float u = sat(a / s.vmax), x = lerp(s.half.x * .55f, -s.half.x * .1f, plane);
-      for (float z : {-1.f, 1.f})
-        fx.burst(b.world({x, -.08f, z * s.half.z * .92f}), c.v * .45f + b.Z * (z * (1.6f + 3.2f * u)) + vec3{0, .8f + 1.6f * u, 0}, 2 + (int)(4 * u * t.spray), .8f, {.86f, .93f, 1}, .42f, .020f * t.spray + .006f, Fx::DROP, 9.8f, .55f);
+      for (float z : {-1.f, 1.f}) fx.wash(b.world({x + r.r(-.3f, .3f), -.08f, z * s.half.z * .92f}), c.v, b.Z * z, .25f + .75f * u + .8f * sat(side * z / 6), t.spray);  // most on the side it slides to
     }
   }
   meetShips(b, k);
+  vec3 out;
+  if (const float most = leave(c, out, 2.5f), v = dot(c.v, out); v > most) c.v -= out * ((v - most) * std::min(1.f, 5 * dt));  // the current
   // nobody at the wheel and no way on her: she lies where she is
   k.still = c.driver == DR_NONE && a < .25f && fabsf(side) < .25f && wet > .5f && b.Y.y > .9f && !dead ? k.still + dt : 0;
   if (k.still > 2) {
@@ -56234,7 +56640,11 @@ static void heliStep(Shell &b, float dt) {
   // What he asks for is a speed over the ground, and the machine leans as far as it takes to get it. Hands off, it slows down and hangs in the air.
   const vec3 F = norm(flat(b.X) + vec3{1e-4f, 0, 0}), S{-F.z, 0, F.x}, v = flat(c.v);
   const float fw = k.asked[0], sp = len(v), slide = c.in.lean;
-  const vec3 want = F * (fw * (fw > 0 ? s.vmax : 15.f)) + S * (slide * 15);
+  vec3 want = F * (fw * (fw > 0 ? s.vmax : 15.f)) + S * (slide * 15), out;
+  if (const float most = leave(c, out, 6), ask = dot(want, out); ask > most) {  // the wind stands against him, and he shall not slide along it like along a wall
+    const float q = ask / std::max(1.f, len(want));
+    want = out * most + (want - out * ask) * (1 - .9f * q * q);
+  }
   vec3 ac = (want - v) * (fabsf(fw) + fabsf(slide) > .1f ? .85f : .50f);
   if (const float l = len(ac), most = 8.5f; l > most) ac = ac * (most / l);
   if (sits && k.asked[1] < .05f) ac = {0, 0, 0};
@@ -56251,7 +56661,7 @@ static void heliStep(Shell &b, float dt) {
   if (vy < 0) vy = std::max(vy, -(1.1f + high * .75f));
   if (dead) vy = -14;
   if (power > .02f) {
-    float ay = clampf((vy - c.v.y) * 2.1f, -7, 7.5f);
+    float ay = clampf((vy - c.v.y - CAR_G * dt) * 2.6f, -9, 9);  // the weight has been taken off already in this tick: without that it would creep upwards for ever
     const float T = sits && k.asked[1] < .05f ? CAR_G * .30f * power : (CAR_G + ay) * power / std::max(.5f, b.Y.y);
     c.v += b.Y * (T * dt);
   }
@@ -56296,7 +56706,7 @@ static void heliStep(Shell &b, float dt) {
     const Ground e = W.ground(p.x, p.z, b.O.y + 1);
     if (const float w = waterY(p.x, p.z); w > e.y) {
       fx.foam({p.x, w, p.z}, r.r(.4f, 1.1f), .16f * near_);
-      if (r.chance(.6f)) fx.burst({p.x, w + .05f, p.z}, d * (5 * near_) + vec3{0, .9f, 0}, 3, 1.2f, {.86f, .93f, 1}, .35f, .018f, Fx::DROP, 9.8f, .6f);
+      if (r.chance(.6f)) fx.wash({p.x, w + .05f, p.z}, d * (4 * near_), d, .7f * near_, 1.1f);
       fx.ripple(p.x, p.z);
     } else if (b.O.y - e.y < 16) {
       const bool soft = e.surf == SF_GRASS || e.surf == SF_DIRT;
@@ -56309,7 +56719,67 @@ static void heliStep(Shell &b, float dt) {
   if (k.still > 1) c.mode = VM_PARKED, c.v = c.w = {0, 0, 0}, k.still = 0;
   c.lights = (c.lights & ~(VL_BRAKE | VL_HEAD | VL_REVERSE | VL_HORN | VL_FIRE)) | (run ? VL_HEAD : 0);
 }
-static void craftStep(Shell &b, float dt) { b.c->s().boat() ? boatStep(b, dt) : heliStep(b, dt); }
+// Somebody on the radio tells the player why it goes no farther.
+static void calledBack(const Vehicle &c, float dt) {
+  static const char *sea[] = {"Small craft, there is nothing out there but Europe. Turn around.", "Small craft, let the current bring you home. It always does."},
+                    *air[] = {"Kestrel, that is airliner country. Turn back.", "Kestrel, you have ninety knots on the nose. Take the hint."};
+  static float rest = 0;
+  static int n = 0;
+  vec3 out;
+  if ((rest -= dt) > 0 || outside(c, out) <= 0) return;
+  rest = 14;
+  c.s().boat() ? gDash.talk("HARBOR CONTROL", sea[n++ & 1]) : gDash.talk("AIR CONTROL", air[n++ & 1]);
+}
+static void craftStep(Shell &b, float dt) {
+  b.c->s().boat() ? boatStep(b, dt) : heliStep(b, dt);
+  if (b.c->driver == DR_PLAYER) calledBack(*b.c, dt);
+}
+// ---- somebody at the helm who is not the player ----
+// Which way? Straight there if nothing lies in between, else along the free heading nearest to that: a hull has piers, the shore and ships in its way. L: how far ahead it matters.
+static float fairway(const Vehicle &c, float want, float L) {
+  static const float fan[] = {0, .22f, -.22f, .5f, -.5f, .85f, -.85f, 1.3f, -1.3f, 1.9f, -1.9f};
+  const vec3 o{c.p.x, waterY(c.p.x, c.p.z) + .35f, c.p.z};
+  const float B = c.s().half.z + .7f, now = c.yaw(), sp = std::max(8.f, len(flat(c.v)));
+  const Vehicle *by[6];  // other boats close to him, but not the one he may be after
+  int n = 0;
+  for (auto &q : cars.v)
+    if (n < 6 && q.on && q.id != c.id && q.id != hero.veh && q.s().boat() && len(flat(q.p - c.p)) < 50) by[n++] = &q;
+  float best = want, least = 1e9f;
+  for (float q : fan) {
+    const vec3 d = yawDir(want + q), side = vec3{-d.z, 0, d.x} * B;
+    float f = L;
+    for (float k : {0.f, 1.f, -1.f}) f = std::min(f, W.sight(o + side * k, d, f, true));
+    for (const Ship &s : SHIPS)
+      for (float t = 4; t < f; t += 8)
+        if (const vec3 p = o + d * t; fabsf(p.x - s.x) < s.B * .5f + B + 2 && fabsf(p.z - s.z(gTime + t / sp)) < s.L * .5f + 5) f = t;
+    for (int i = 0; i < n; i++) {  // where would they meet, if both keep on like this?
+      const vec3 e = flat(by[i]->p - c.p), v = d * sp - flat(by[i]->v);
+      const float t = dot(e, v) / std::max(1.f, dot(v, v));
+      if (t > 0 && t < 2.5f && len(e - v * t) < B + by[i]->s().half.z + 1) f = std::min(f, sp * t);
+    }
+    if (const float cost = fabsf(q) + 2.4f * (1 - f / L) + .22f * fabsf(wrapPi(want + q - now)); cost < least) least = cost, best = want + q;
+  }
+  return best;
+}
+struct Helm {
+  float way = 0, look = 0, still = 0;  // the heading he has chosen, seconds until he chooses again, how long he has got nowhere
+  VehCtl to(const Vehicle &c, vec3 goal, float top, float dt, bool runs = false) {  // runs: the goal is somebody who is under way himself
+    const float sp = dot(c.v, c.fwd());
+    const vec3 e = flat(goal - c.p);
+    if ((look -= dt) <= 0) look = .2f, way = fairway(c, atan2f(e.z, e.x), clampf(std::min(fabsf(sp) * 4.5f, len(e) + 12), 20, 110));
+    // Whatever lies inside the circle she can turn is never reached by turning: he takes the way off her until it lies outside.
+    const vec3 l = c.local(c.p + e);
+    const float R = .75f * sp * sp / (CAR_G * c.s().grip) + c.s().half.x * 2, in = runs ? 0 : R - len(vec2{l.x, fabsf(l.z) - R});
+    const float off = wrapPi(way - c.yaw()), want = clampf(top, 0, c.s().vmax) * (in > 1 && sp > 5 ? .25f : fabsf(off) > 1 ? .5f : 1.f);
+    VehCtl k;
+    k.steer = clampf(off * 2.2f, -1, 1);
+    k.thr = clampf((want - sp) * .4f, sp > 2 ? -1.f : -.3f, 1);
+    still = still > 2.5f || (fabsf(sp) < 1 && want > 4) ? still + dt : 0;  // aground, or the bow against a wall: back off
+    if (still > 2.5f) k.thr = -1, k.steer = -k.steer;
+    if (still > 5.5f) still = 0;
+    return k;
+  }
+};
 static void moored(vec3 &p, quat &q) {
   const float e = 1.4f;
   const vec3 f = qrot(q, {e, 0, 0}), r = qrot(q, {0, 0, e});
@@ -61716,7 +62186,8 @@ struct Squad {  // a car with people in it who act together
   uint32_t gen = 0;
   Pilot pilot;
   float t = 0, still = 0, fire = 2, over = 0, toT = 0, wound = 0, daze = 0;  // wound: what whoever sits in front has taken; daze: nobody steers for a moment
-  float way = 0, look = 0, hold = 0, tack = 0;  // a launch: the heading it has chosen, seconds until it chooses again; how long it has lain alongside him; its own clock
+  Helm helm;
+  float hold = 0, tack = 0;  // a launch: how long it has lain alongside him; its own clock
   vec3 to, was;  // crew: how many are inside; boots: a Boot Boy's crew; rank: 0 the closest pursuer; foe: vehicle it is after, -1 the player; CROOK: runs from
                  // the police; ANSWER: somebody has called them to that place. was: velocity a tick ago
 };
@@ -61834,7 +62305,6 @@ struct Police {
   int unit(int kind, vec3 p, float yaw, int crew, int task);
   void drive(int i, float dt);
   void sail(int i, float dt);
-  float fairway(const Vehicle &c, float want, float L);
   void launches(float dt);
   void getOut(int i);
   void dispatch(float dt);
@@ -64360,6 +64830,7 @@ struct Player {
     mode(c.s().two() ? PM_BIKE : PM_CAR);
     wire = c.engine || c.s().cls == VC_BICYCLE ? 0 : .5f;
     c.engine = c.s().cls != VC_BICYCLE;
+    chute |= c.s().heli();
     if (wire > 0) snd.play(SX_START, .7f);
     act = A_MOVE;
     aiming = false;
@@ -64943,6 +65414,7 @@ struct Player {
     float gait = len(hv);
     walkOn(dt);
     if (hero.mode != PM_FOOT || meetCars()) return;
+    if (chute && !ground && vy < -7 && above(hero.p) > 14) return dive(hv + vec3{0, vy, 0});
     phase += gait * dt * TAU / strideOf(gait);
     step_(gait);
     float wy = waterY(hero.p.x, hero.p.z);
@@ -64975,6 +65447,171 @@ struct Player {
       if (wet > 0) fx.splash({hero.p.x, waterY(hero.p.x, hero.p.z), hero.p.z}, .4f);
     }
   }  // a footfall every half cycle
+
+  // ---- falling, and under the parachute ----
+  // Whoever flies a helicopter has one on his back, and keeps it until he has used it. He falls flat on the air and steers with his body; SPACE opens it. Such a wing
+  // always flies ahead and always sinks: it can dive, turn and, for a moment before the ground, trade its speed for height.
+  struct Wing {
+    float open = 0, fold = 0, t = 0, bank = 0, nose = 0, turn = 0, top = 0, low = 0;  // open: 0 packed .. 1 full. fold: it comes down behind him, 0..1. bank, nose: how it hangs. top: where the jump began, low: how far above the ground it was opened
+    vec3 at;                                                                         // where its lines meet
+    quat q;
+  } wing;
+  bool chute = false;  // he has one that is still packed
+  static float above(vec3 p) { return p.y - std::max(W.ground(p.x, p.z, p.y + .5f).y, waterY(p.x, p.z)); }  // the height of a fall from there
+  void dive(vec3 v) {
+    hero.veh = -1;
+    mode(PM_CHUTE);
+    act = A_MOVE;
+    ground = aiming = false;
+    plat = -1;
+    aimW = 0;
+    hv = flat(v), vy = v.y;
+    wing = Wing();
+    wing.top = hero.p.y;
+    blend(.5f);
+  }
+  void gliding(const Input &in, float dt) {
+    vec3 p = hero.p, n;
+    const float high = above(p);
+    wing.t += dt;
+    if (wing.open <= 0) {
+      const vec3 w = wish(in);
+      const float l = len(w), ahead = dot(w, yawDir(hero.yaw)), most = 46 + 18 * std::max(0.f, ahead);  // head down he falls faster and gets farther
+      vy -= CAR_G * (1 - std::min(1.6f, vy * vy / (most * most)) * (vy < 0)) * dt;
+      hv = damp(hv, w * (12 + 10 * std::max(0.f, ahead)), .7f, dt);
+      if (l > .1f) hero.yaw = lerpAng(hero.yaw, atan2f(w.z, w.x), 1 - expf(-1.8f * dt));
+      wing.nose = damp(wing.nose, ahead, 3, dt);
+      wing.bank = damp(wing.bank, l > .1f ? clampf(wrapPi(atan2f(w.z, w.x) - hero.yaw), -.5f, .5f) : 0, 3, dt);
+      gDash.hint("[SPACE] opens the parachute", .2f);
+      if (in.hit[K_OLLIE] && wing.t > .3f) {
+        wing.open = .001f, wing.t = 0, wing.turn = 0, wing.low = high;
+        chute = false;
+        shake = std::max(shake, .3f);
+        snd.play(SX_CANOPY, .9f);
+        blend(.6f);
+      }
+    } else {
+      wing.open = std::min(1.f, wing.open + dt / .95f);
+      const float full = smooth(.25f, 1, wing.open), go_ = in.ahead(), sp = len(hv);
+      wing.turn = damp(wing.turn, in.side() * 1.25f * full, 2.6f, dt);
+      hero.yaw = wrapPi(hero.yaw + wing.turn * dt);
+      hv = damp(hv, yawDir(hero.yaw) * lerp(9.5f, go_ > 0 ? 14.5f : 4.6f, fabsf(go_)), lerp(.5f, 1.05f, full), dt);
+      const float sink = lerp(4.6f, go_ > 0 ? 8.6f : 2.2f, fabsf(go_)) + 1.5f * fabsf(wing.turn) + .55f * std::max(0.f, 7.5f - sp);  // slower than it wants to fly it stalls
+      vy = damp(vy, -sink, lerp(.9f, 3.0f, full), dt) - CAR_G * (1 - full) * .5f * dt;
+      wing.bank = damp(wing.bank, wing.turn * .44f, 3, dt);
+      wing.nose = damp(wing.nose, go_ * .17f + .10f * sinf(wing.t * 2.1f) * expf(-wing.t * .7f), 3, dt);
+      mounted(in, dt);
+      if (in.hit[K_ENTER] && wing.t > .5f) {  // out of the harness
+        drop_();
+        toAir();
+        return;
+      }
+    }
+    p += (hv + vec3{0, vy, 0}) * dt;
+    if (W.collide(p, .34f, .3f, 1.7f, n)) {
+      const float in_ = -dot(hv, n);
+      if (in_ > 0) hv += n * in_;
+      if (in_ > 8) return crash_(n * (in_ * .3f) + vec3{0, vy * .5f, 0});
+    }
+    if (wing.open > .4f) {  // the wing itself needs room as well
+      vec3 c = p + vec3{0, WING_UP - .9f, 0};
+      const vec3 c0 = c;
+      if (W.collide(c, 2.7f, .1f, 1.5f, n)) {
+        p += flat(c - c0);
+        if (const float in_ = -dot(hv, n); in_ > 0) hv += n * (in_ * 1.3f);
+      }
+    }
+    if (terrainY(p.x, p.z) > hero.p.y + .7f && terrainFlat(p.x, p.z)) p.x = hero.p.x, p.z = hero.p.z, hv = {0, 0, 0};
+    p.x = clampf(p.x, MAP_X0 - 5.4f, MAP_X1 - 3);
+    p.z = clampf(p.z, MAP_Z0 - 3.4f, MAP_Z1 + 3.4f);
+    const float fl = floorAt(p, hero.p.y + .45f), wy = waterY(p.x, p.z);
+    hero.v = hv + vec3{0, vy, 0};
+    if (wy > p.y + .9f) {
+      hero.p = p;
+      if (-vy > 24) hero.hurt((-vy - 24) * .05f);
+      drop_();
+      swim0();
+      return;
+    }
+    hero.p = p;
+    if (p.y > fl + .02f) return;
+    hero.p.y = fl;
+    const float sp = len(hv);
+    const bool open = wing.open > .6f, hard = !open || -vy > 8 || sp > 13;
+    const vec3 v = hero.v;
+    drop_();
+    if (hard) return crash_({0, 0, 0}, v);
+    toFoot(hero.p, hero.yaw);
+    hv = flat(v) * .8f;
+    if (-vy > 5.6f || sp > 8.5f)
+      go(A_ROLL, CL_ROLL.len(), .10f);
+    else
+      go(A_LAND, .35f, .12f);
+    snd.play(SX_LAND, .5f);
+    blend(.2f);
+  }
+  void drop_() {  // the wing is on its own from here
+    if (wing.open > 0) wing.fold = std::max(wing.fold, .001f);
+    else wing.t = 0;
+  }
+  void toAir() {
+    const vec3 p = hero.p, v = hv;
+    const float y = vy;
+    mode(PM_FOOT);
+    act = A_AIR, airT = 0, airTop = p.y;
+    hero.p = p, hv = v, vy = y;
+    blend(.3f);
+  }
+  void crash_(vec3 more, vec3 v = {1e9f, 0, 0}) {
+    if (v.x > 1e8f) v = hv + vec3{0, vy, 0};
+    drop_();
+    rag.start(sk, v + more, {r.r(-2, 2), 0, r.r(-2, 2)}, -1);
+    mode(PM_RAGDOLL);
+    aiming = false, aimW = 0;
+    snd.play(SX_THUD, .8f);
+  }
+  BodyIn flier() const {
+    PoseKey a = {}, b = {};
+    float *q = a.v;  // flat on the air: arms out, knees bent, the back hollow
+    const float shiver = .03f * sinf(clock * 17) + .02f * sinf(clock * 11.3f);
+    q[KP_Y] = 1.0f, q[KP_TILT] = 1.34f + .30f * wing.nose, q[KP_BEND] = -.24f, q[KP_SIDE] = 0, q[KP_LOOK] = -.35f;
+    q[KP_LX] = q[KP_RX] = -.56f + .16f * wing.nose;
+    q[KP_LX + 1] = q[KP_RX + 1] = 1.30f + shiver, q[KP_LX + 2] = q[KP_RX + 2] = .27f, q[KP_LX + 3] = q[KP_RX + 3] = -2.5f;
+    for (int o : {(int)KP_AX, (int)KP_BX}) q[o] = .02f - shiver, q[o + 1] = lerp(.22f, -.30f, sat(wing.nose)), q[o + 2] = lerp(.44f, .22f, sat(wing.nose));
+    float *h = b.v;  // hanging in the harness, his hands at the brakes
+    const float swing = .05f * sinf(clock * 1.9f), brake = clampf(-wing.nose / .17f, 0, 1);
+    h[KP_Y] = .92f, h[KP_TILT] = .06f - wing.nose * .5f, h[KP_BEND] = .02f, h[KP_LOOK] = -.22f;
+    h[KP_LX] = .13f + swing, h[KP_RX] = .19f - swing, h[KP_LX + 1] = .05f, h[KP_RX + 1] = .07f, h[KP_LX + 2] = h[KP_RX + 2] = .11f, h[KP_LX + 3] = h[KP_RX + 3] = -.45f;
+    for (int s = 0; s < 2; s++) {
+      const int o = s ? KP_BX : KP_AX;
+      const float pull = std::max(brake, sat((s ? wing.turn : -wing.turn) / 1.25f) * .7f);
+      h[o] = .13f, h[o + 1] = lerp(.44f, -.20f, pull), h[o + 2] = lerp(.05f, .12f, pull);
+    }
+    PoseKey k = {};
+    const float u = smooth(.05f, .75f, wing.open);
+    for (size_t i = 0; i < std::size(k.v); i++) k.v[i] = lerp(a.v[i], b.v[i], u);
+    return poseBody(base(), hero.yaw, k, look, .8f * u);
+  }
+  // It swings with him: the body leans the way the wing pulls it.
+  Skel hanging() const {
+    Skel k = sized(solveBody(flier()), base(), look.scale);
+    const vec3 c = k.j[J_CHEST], f = yawDir(hero.yaw);
+    const quat q = qaxis(f, wing.bank * (wing.open > 0 ? .75f : .8f));
+    for (auto &j : k.j) j = c + qrot(q, j - c);
+    return k;
+  }
+  void hang(float dt) {  // where the wing is, every tick, also after he has let go of it
+    if (wing.open <= 0) return;
+    if (hero.mode == PM_CHUTE && wing.fold <= 0) {
+      wing.at = sk.j[J_CHEST] + vec3{0, .16f, 0};
+      wing.q = qmul(qaxis({0, 1, 0}, -hero.yaw), qmul(qaxis({0, 0, 1}, -wing.nose), qaxis({1, 0, 0}, wing.bank)));
+      return;
+    }
+    wing.fold += dt / 1.9f;  // it sinks to the ground, where he left it or where the wind takes it
+    const float fl = std::max(W.ground(wing.at.x, wing.at.z, wing.at.y + .5f).y, waterY(wing.at.x, wing.at.z));
+    if (wing.at.y > fl + .3f) wing.at += yawDir(hero.yaw) * (1.5f * dt), wing.at.y = std::max(fl + .2f, wing.at.y - 3.5f * dt), wing.fold = std::min(wing.fold, .35f);
+    if (wing.fold >= 1) wing = Wing();
+  }
 
   // ---- in the water ----
   bool handIn[2] = {};
@@ -66543,8 +67180,16 @@ struct Player {
       closing = i;
       closeT = .4f;
     }
-    hero.hurt(std::max(0.f, v - 9) * .007f);
     gEvents.push(EV_EXIT, c.p, v, i, 0);
+    if (chute && above(c.p) > 14) {  // he jumps and does not fall out
+      c.driver = DR_NONE;
+      c.in = VehCtl();
+      hero.p = c.at({c.s().seat.x, -.6f, (s != 0 ? s : 1.f) * (c.s().half.z + .5f)});
+      ignoreCar = i, ignoreT = 2;
+      dive(c.v * .9f + out * 3.f);
+      return;
+    }
+    hero.hurt(std::max(0.f, v - 9) * .007f);
     thrown(c.v * .94f + out * (two ? 1.8f : 3.1f) + vec3{0, .8f, 0}, cross(vec3{0, 1, 0}, norm(flat(c.v))) * std::min(7.f, v * .45f) + vec3{0, r.r(-2, 2), 0},
            i);
   }
@@ -66662,6 +67307,10 @@ struct Player {
     if (rag.upT < 0) {
       hero.p = rag.p[J_PELVIS] - vec3{0, .13f, 0};
       hero.v = rag.vel();
+      if (chute && !hero.dead && hero.v.y < -7 && above(hero.p) > 14) {
+        loc = moved(rag.raw(), hero.p, hero.yaw, {0, 0, 0}, 0);
+        return dive(hero.v);
+      }
       if (rag.slam > 9 && shake < .3f && !hero.dead) {
         hero.hurt((rag.slam - 9) * .035f);
         rag.slam = 0;
@@ -66942,7 +67591,10 @@ struct Player {
       driving(k, dt);
     else if (hero.mode == PM_RAGDOLL)
       limp(k, dt);
+    else if (hero.mode == PM_CHUTE)
+      gliding(k, dt);
     if (hero.mode != PM_BOARD) pose(dt);
+    hang(dt);
   }
 
   // ---- the picture of him ----
@@ -67201,6 +67853,8 @@ struct Player {
       t = doorway(cars.v[target]);
     else if (hero.mode == PM_SWIM && act != A_CLIMB && act != A_FENCE)
       t = sized(solveBody(swimmer()), base(), look.scale);
+    else if (hero.mode == PM_CHUTE)
+      t = hanging();
     else {
       BodyIn b = standing(dt);
       if (board && stow < .99f) hold(b);
@@ -67284,7 +67938,63 @@ struct Player {
   }
 
   // ---- drawing, from the snapshot only ----
+  // The parachute: nine cells of cloth side by side on an arc, open in front so that the air blows them up, and the lines that run together above his shoulders.
+  static constexpr float WING_UP = 5.6f;
+  static void drawWing(const Snap &s) {
+    static GpuMesh mesh;
+    if (!mesh.n) {
+      Mesh o;
+      MB m(&o);
+      const int CELLS = 9, U = 12, V = 4;
+      const float half = .74f;
+      auto at = [&](float w, float u, float up, float puff) {  // w: along the span -1..1, u: from the front edge to the back, up: from the lower to the upper cloth
+        const float a = w * half, chord = lerp(2.9f, 2.2f, w * w), thick = .40f * (1.35f * sqrtf(std::max(0.f, u)) * (1 - u) * 1.9f + .16f * (1 - u)) * (.75f + .25f * puff), R = WING_UP + (up - .5f) * thick * (1 + .10f * puff) + .05f * puff * (up * 2 - 1);
+        return vec3{(.42f - u) * chord + .1f, R * cosf(a) - .12f * (.42f - u) * chord, R * sinf(a)};
+      };
+      static const uint32_t C[] = {0x1b6d78, 0xf0581c, 0xf0581c, 0xf6e9cf, 0xf6e9cf, 0xf6e9cf, 0xf0581c, 0xf0581c, 0x1b6d78};
+      for (int c = 0; c < CELLS; c++)
+        for (int side = 0; side < 2; side++) {
+          const vec3 k = rgb(C[c]) * (side ? 1.f : .92f);
+          m.st = S(k, M_CLOTH, .7f);
+          for (int i = 0; i < U; i++)
+            for (int j = 0; j < V; j++) {
+              vec3 q[4], nn[4];
+              for (int e = 0; e < 4; e++) {
+                const float u = (i + (e == 1 || e == 2)) / (float)U, v = (j + (e > 1)) / (float)V, w = ((c + v) / CELLS) * 2 - 1, d = .01f;
+                auto P = [&](float a, float b) { return at(((c + b) / CELLS) * 2 - 1, a, (float)side, sinf(PI * clampf(b, 0, 1))); };
+                q[e] = at(w, u, (float)side, sinf(PI * v));
+                nn[e] = norm(cross(P(u, v + d) - P(u, v - d), P(std::min(1.f, u + d), v) - P(std::max(0.f, u - d), v))) * (side ? 1.f : -1.f);
+              }
+              const uint32_t b = m.vert(q[0], nn[0], {0, 0});
+              for (int e = 1; e < 4; e++) m.vert(q[e], nn[e], {0, 0});
+              if (side) m.tri(b, b + 2, b + 1), m.tri(b, b + 3, b + 2);
+              else m.tri(b, b + 1, b + 2), m.tri(b, b + 2, b + 3);
+            }
+        }
+      m.st = S(0x101216, M_CLOTH, .9f);  // the mouths of the cells
+      for (int c = 0; c < CELLS; c++) {
+        const float a = (c + .04f) / CELLS * 2 - 1, b = (c + .96f) / CELLS * 2 - 1;
+        m.quad(at(a, .015f, 0, 0), at(b, .015f, 0, 0), at(b, .015f, 1, 0), at(a, .015f, 1, 0));
+        m.quad(at(b, .015f, 0, 0), at(a, .015f, 0, 0), at(a, .015f, 1, 0), at(b, .015f, 1, 0));
+      }
+      m.st = S(0xd8d4c8, M_PLAIN, .6f);
+      for (int c = 0; c <= CELLS; c++) {
+        const float w = (float)c / CELLS * 2 - 1, z = w < 0 ? -.19f : .19f;
+        for (float u : {.10f, .42f, .74f}) m.cyl({.05f - .10f * u, .02f, z}, at(w, u, 0, 0), .0045f, .0045f, 3, false);
+      }
+      m.st = S(0x202226, M_CLOTH, .8f);
+      for (float z : {-.19f, .19f})
+        for (float x : {-.05f, .05f}) m.cyl({x * .4f, -.22f, z * .9f}, {x, .06f, z}, .013f, .013f, 5, false);
+      mesh.upload(o);
+    }
+    const float k = s.wing, f = s.fold, flap = sinf(s.t * 21) * (1 - smooth(.5f, 1, k)) * .05f;
+    mat4 sc;
+    sc.m[0] = lerp(.30f, 1.f, smooth(.05f, .65f, k)) + flap, sc.m[5] = lerp(.50f, 1.f, smooth(0, .35f, k)) * lerp(1.f, .05f, smooth(.25f, .85f, f)), sc.m[10] = lerp(.07f, 1.f, smooth(.15f, .85f, k)) + .07f * sinf(k * 9) * (1 - k) - .25f * f;
+    if (f > .9f) sc.m[0] *= (1 - f) * 10, sc.m[10] *= (1 - f) * 10;
+    R.inst(&mesh, mTrans(s.wingP - vec3{0, .15f * f, 0}) * mQuat(qmul(s.wingQ, qaxis({0, 0, 1}, .9f * smooth(0, .8f, f)))) * sc);
+  }
   void draw(MB &b, const Snap &s, const View &v) {
+    if (s.wing > 0 && s.fold < 1) drawWing(s);
     if (s.flags & SNF_HIDE) return;
     bool hide = false;
     if (hide || len(v.eye - s.sk.j[J_HEAD]) < .42f) return;
@@ -67346,6 +68056,7 @@ struct Player {
     s.mode = hero.mode;
     s.veh = hero.veh;
     s.shake = shake;
+    s.wing = wing.open, s.fold = wing.fold, s.wingP = wing.at, s.wingQ = wing.q;
     // the arm that shoots, over whatever the body is doing
     auto gunArm = [&] {
       if (armW < .02f || !fits(hero.weapon) || (ARMS[hero.weapon].kind == WK_THROW && charge < 0)) return;
@@ -67374,6 +68085,7 @@ struct Player {
     s.grip = gripAt;
     s.boardP = hero.p;
     if (carried(s.boardP, s.boardQ)) s.flags |= SNF_BOARD;
+    if (hero.mode == PM_CHUTE && wing.open > .6f) gunArm();
     if (hero.mode == PM_CAR && hero.veh >= 0) {
       s.sk = seated(cars.v[hero.veh], look);
       gunArm();
@@ -68514,6 +69226,13 @@ void Police::getOut(int i) {
     noiseAt(SX_DOOR, c.p, .6f);
   }
 }
+// Seconds until a boat that makes `top` m/s from there can be where he is by then, if he keeps on as he goes. 99: never.
+static float meets(vec3 from, float top) {
+  const vec3 e = flat(from - hero.p), v = flat(hero.v);
+  const float b = dot(e, v), k = b * b + (top * top - dot(v, v)) * dot(e, e), q = k < 0 ? 0 : b + sqrtf(k);
+  return q > 1e-3f ? std::min(99.f, dot(e, e) / q) : 99;
+}
+static const float LAUNCH_TOP = 23;  // m/s, hardly more than what he makes himself: whoever starts behind him never gets there
 void Police::drive(int i, float dt) {
   Squad &m = u[i];
   Vehicle &c = cars.v[m.car];
@@ -68532,9 +69251,7 @@ void Police::drive(int i, float dt) {
   for (int w = VP_WHEEL_FL; w <= VP_WHEEL_RR; w++) wheels += c.broken >> w & 1;
   const bool dead = c.wrecked || c.health < .10f || m.over > 2 || wheels > 1 || (wheels && c.s().cls != VC_CAR);
   if ((i + tick) % 30 == 0 &&
-      (d > (m.task == Squad::BLOCK || c.s().boat() ? 560
-            : hv > 10 && m.law     ? 145
-                                   : 215) ||
+      (d > (m.task == Squad::BLOCK ? 560 : c.s().boat() ? meets(c.p, LAUNCH_TOP) > 30 ? 130 : 560 : hv > 10 && m.law ? 145 : 215) ||  // whoever cannot catch him any more makes room for one who can
        !tileReady(c.p) ||
        ((m.task == Squad::BLOCK ? m.t > 60 : m.crew == 0 || dead || m.task == Squad::LEAVE || (m.law && m.foe < 0 && !hero.stars())) && d > 70)) &&
       ::unseen(c.p, 60)) {
@@ -68786,23 +69503,6 @@ static bool seaRoom(vec3 p, float r) {
     if (fabsf(s.x - p.x) < s.B + r && fabsf(s.z(gTime) - p.z) < s.L + r) return false;
   return true;
 }
-// Which way? Straight there if nothing lies in between, else along the free heading nearest to that. L: how far ahead it matters.
-float Police::fairway(const Vehicle &c, float want, float L) {
-  static const float fan[] = {0, .22f, -.22f, .5f, -.5f, .85f, -.85f, 1.3f, -1.3f, 1.9f, -1.9f};
-  const vec3 o{c.p.x, WATER_Y + .35f, c.p.z};
-  const float B = c.s().half.z + .7f, now = c.yaw();
-  float best = want, least = 1e9f;
-  for (float q : fan) {
-    const vec3 d = yawDir(want + q), side = vec3{-d.z, 0, d.x} * B;
-    float f = L;
-    for (float k : {0.f, 1.f, -1.f}) f = std::min(f, W.sight(o + side * k, d, f, true));
-    for (const Ship &s : SHIPS)
-      for (float t = 4; t < f; t += 8)
-        if (const vec3 p = o + d * t; fabsf(p.x - s.x) < s.B * .5f + B + 2 && fabsf(p.z - s.z(gTime + t / 15)) < s.L * .5f + 5) f = t;
-    if (const float cost = fabsf(q) + 2.4f * (1 - f / L) + .22f * fabsf(wrapPi(want + q - now)); cost < least) least = cost, best = want + q;
-  }
-  return best;
-}
 // A launch has no road to follow and nobody can get out of it. It runs him down, lies alongside until he has no way on and takes him over the rail.
 void Police::sail(int i, float dt) {
   Squad &m = u[i];
@@ -68825,22 +69525,10 @@ void Police::sail(int i, float dt) {
   } else {  // the nearest runs up his wake, the others come up on both sides
     const vec3 f = hv > 2 ? flat(hero.v) / hv : norm(flat(hero.p - c.p) + vec3{.01f, 0, 0}), rt{-f.z, 0, f.x};
     const bool gives = hv < 3 || (hero.riding() && hero.veh >= 0 && fabsf(cars.v[hero.veh].in.thr) < .1f), ram = !gives && st >= 3 && m.rank == 0 && fmodf(m.tack += dt, 9) > 4;
-    goal = hero.p + hero.v * clampf(d / 26, 0, 3) + (m.rank ? rt * ((m.rank & 1 ? 1.f : -1.f) * (gives ? 5.f : 9.f)) : vec3{0, 0, 0});
+    goal = hero.p + hero.v * (d < 80 ? d / 26 : clampf(meets(c.p, LAUNCH_TOP), 3, 8)) + (m.rank ? rt * ((m.rank & 1 ? 1.f : -1.f) * (gives ? 5.f : 9.f)) : vec3{0, 0, 0});
     top = ram ? 40 : gives ? (d - 6.5f) * .5f : hv + (d - 9) * .42f;  // once he lets himself drift she comes up slowly, or she would push him on for ever
   }
-  if ((m.look -= dt) <= 0) {
-    m.look = .2f;
-    const vec3 e = goal - c.p;
-    m.way = fairway(c, atan2f(e.z, e.x), clampf(fabsf(sp) * 2.6f, 20, 60));
-  }
-  const float off = wrapPi(m.way - c.yaw()), want = std::max(0.f, top) * (fabsf(off) > 1 ? .5f : 1.f);
-  VehCtl k;
-  k.steer = clampf(off * 2.2f, -1, 1);
-  k.thr = clampf((want - sp) * .4f, sp > 2 ? -1.f : -.3f, 1);
-  m.still = m.still > 2.5f || (fabsf(sp) < 1 && want > 4) ? m.still + dt : 0;  // aground, or her bow against a wall: she backs off
-  if (m.still > 2.5f) k.thr = -1, k.steer = -k.steer;
-  if (m.still > 5.5f) m.still = 0;
-  c.in = k;
+  c.in = m.helm.to(c, goal, top, dt, !home && unseen <= 1.2f);
   if (!home && d < 9.5f && hv < 2.5f && fabsf(sp) < 5 && !hero.dead && !hero.busted && atSea()) {
     if (static int told = 0; m.hold < .4f && m.hold + dt >= .4f && told < 4) told++, gDash.hint("Keep moving or they pull you out", 1.6f);
     if ((m.hold += dt) > (st < 3 ? 3.4f : 2.4f) * grip) bust();
@@ -68871,7 +69559,7 @@ void Police::deck(int k, float dt) {
   else
     n.pitch = damp(n.pitch, atan2f(hero.p.y - n.p.y, std::max(1.f, d)), 9, dt), n.at = mark();
 }
-// Out of the dark of the river, where he does not look.
+// Out of the dark of the river, where he does not look, and from where she can cut him off: of many places the one that brings her to him soonest, but not at once.
 void Police::launches(float dt) {
   const int st = hero.stars();
   if ((seaT -= dt) > 0 || st < 2 || !atSea()) return;
@@ -68879,17 +69567,20 @@ void Police::launches(float dt) {
   int n = 0;
   for (auto &q : u) n += q.on && q.law && q.crew > 0 && cars.v[q.car].s().boat();
   if (n >= (st < 3 ? 1 : st < 5 ? 2 : 3) || room() < 2) return;
-  const float hv = len(flat(hero.v));
-  for (int k = 0; k < 40; k++) {
-    const bool meet = hv > 8 && r.chance(.65f);  // whoever runs is met from ahead, from so far off that nobody sees her begin
-    const vec3 d = meet ? turned(flat(hero.v) / hv, r.r(-.8f, .8f)) : turned({1, 0, 0}, r.r(-PI, PI)), e = d * (meet ? r.r(390, 520) : r.r(130, 300)), p{hero.p.x + e.x, WATER_Y, hero.p.z + e.z};
-    if (!meet && (dot(d, norm(flat(hero.look) + vec3{1e-3f, 0, 0})) > .2f || !::unseen(p, 110))) continue;
-    if (!seaRoom(p, 8) || !tileReady(p) || cars.nearest(p, 12) >= 0) continue;
-    if (unit(VK_HARBOR, p, atan2f(-e.z, -e.x), 1, Squad::CHASE) < 0) return;
-    if (!n && talkT <= 0) gDash.talk("DISPATCH", "He has taken to the water. Harbor Unit, cut him off."), talkT = 4;
-    seaT = 8;
-    return;
+  const vec3 ahead = norm(flat(hero.look) + vec3{1e-3f, 0, 0});
+  vec3 from;
+  float soon = 24;
+  for (int k = 0; k < 60; k++) {
+    const vec3 d = turned({1, 0, 0}, r.r(-PI, PI)), e = d * r.r(130, 520), p{hero.p.x + e.x, WATER_Y, hero.p.z + e.z};
+    const float t = std::max(7.f, meets(p, LAUNCH_TOP));
+    if (t >= soon || (len(e) < 390 && (dot(d, ahead) > .2f || !::unseen(p, 110)))) continue;  // before his eyes only from so far off that nobody sees her begin
+    if (seaRoom(p, 8) && tileReady(p) && cars.nearest(p, 12) < 0) from = p, soon = t;
   }
+  if (soon >= 24) return;
+  const vec3 e = hero.p + hero.v * std::min(soon, 8.f) - from;
+  if (unit(VK_HARBOR, from, atan2f(e.z, e.x), 1, Squad::CHASE) < 0) return;
+  if (!n && talkT <= 0) gDash.talk("DISPATCH", "He has taken to the water. Harbor Unit, cut him off."), talkT = 4;
+  seaT = 8;
 }
 
 // Cruisers across the road where he is heading, barriers in the gaps, a spike strip on the open lane.
@@ -72849,6 +73540,7 @@ struct ModeCam {
     vec3 o = vs                     ? vs->p + vec3{0, VEH[vs->kind].cy + tall * .55f + (bike ? .55f : .25f), 0}
              : s.mode == PM_RAGDOLL ? lerp(s.sk.j[J_PELVIS] + vec3{0, .55f, 0}, s.sk.j[J_HEAD] + vec3{0, .1f, 0}, .5f)
              : s.mode == PM_SWIM    ? s.pos + vec3{0, 1.75f, 0}
+             : s.mode == PM_CHUTE   ? s.pos + vec3{0, 1.2f + 1.6f * smooth(.2f, 1, s.wing), 0}
                                     : s.pos + vec3{0, 1.52f, 0};
     const int kind = (vs ? 1 + mode : s.mode == PM_ENTER ? 0 : 10 + mode) + (ended ? 100 : 0);
     const float gap = gTime - seen;
@@ -72947,6 +73639,13 @@ struct ModeCam {
         D = std::max(D, 4.2f);
         wantSide = 0;
       }
+      if (s.mode == PM_CHUTE) {  // down past him at the city, then from behind and above the wing's pilot
+        const bool open = s.wing > .25f;
+        D = (open ? 9.5f : 5.2f) * (mode == 1 ? 1.5f : mode == 2 ? .75f : 1);
+        wantSide = 0;
+        wantFov = 1.08f + .14f * sat(-s.vel.y / 50);
+        if (freeT < 0 && !ended) yaw = wrapPi(yaw + wrapPi(s.heading - yaw) * (1 - expf(-1.5f * dt))), pitch = damp(pitch, open ? .34f : .80f, 1.3f, dt);
+      }
       if (s.mode == PM_ENTER) {
         D = 4.6f;
         wantSide = 0;
@@ -72963,7 +73662,7 @@ struct ModeCam {
           pitch = damp(pitch, clampf(.10f - d.y / std::max(1.f, len(flat(d))), -.5f, .7f), 6, dt);
           freeT = -1;
         }
-      } else if (freeT < 0 && !ended && sp > .5f && s.mode != PM_RAGDOLL) {
+      } else if (freeT < 0 && !ended && sp > .5f && s.mode != PM_RAGDOLL && s.mode != PM_CHUTE) {
         float d = wrapPi(atan2f(s.vel.z, s.vel.x) - yaw);
         yaw = wrapPi(yaw + sinf(d) * smooth(-.97f, -.3f, cosf(d)) * 1.45f * sat(sp / 3.5f) * dt);
         pitch = damp(pitch, .15f, .8f, dt);
@@ -73705,9 +74404,28 @@ struct Moments {
       beat({BT_MISS, q.t, q.t, q.t + 60, 5 + q.rel * .2f, o.p, -1, o.id}, w, misses > 2 ? fmt("%d NEAR MISSES", misses) : n);
     }
   }
+  // A jump with the parachute: paid by its height, and well paid when he waited until the last moment.
+  bool under = false;
+  float from_ = 0, low_ = 0;
+  void jumped() {
+    if (hero.mode == PM_CHUTE) {
+      under = true, from_ = player.wing.top;
+      if (player.wing.open > 0) low_ = player.wing.low;
+      else low_ = -1;
+      return;
+    }
+    if (!under) return;
+    under = false;
+    const float h = from_ - hero.p.y;
+    if (low_ < 0 || h < 25 || hero.dead || hero.mode == PM_RAGDOLL) return;
+    const bool late = low_ < 32;
+    const long cash = std::min(400L, (long)h) + (late ? 250 : 0);
+    pay(cash, late ? "LAST SECOND" : "PARACHUTE JUMP", fmt("%.0f ft, opened at %.0f ft", h * 3.28f, low_ * 3.28f));
+  }
   // Falls on his own two feet, or without them.
   void drop() {
     const long t = recd.count - 1;
+    jumped();
     if (hero.mode != PM_FOOT && hero.mode != PM_RAGDOLL && hero.mode != PM_SWIM) {
       fall.on = false;
       return;
@@ -75999,9 +76717,9 @@ static mat4 mScale(float k) {
 }
 static bool near2(vec3 a, vec3 b, float r, float h = 3) { return len2(flat(a - b)) < r * r && fabsf(a.y - b.y) < h; }
 static vec3 onLand(vec3 p) {
-  p.y = W.ground(p.x, p.z, p.y + .02f).y;
+  p.y = std::max(W.ground(p.x, p.z, p.y + .02f).y, waterY(p.x, p.z));
   return p;
-}  // p.y comes in as the highest ground to stand on
+}  // p.y comes in as the highest ground to stand on. Where there is none, the top of the water
 
 // ---- a column of light over a ring on the ground, and an arrow that can be seen from far away ----
 struct Beacon {
@@ -76010,9 +76728,15 @@ struct Beacon {
   vec3 col;
   bool arrow;
 };
+struct Hoop {  // a ring in the air to fly through
+  vec3 p, d;
+  float r;
+  vec3 col;
+};
 struct Beacons {
   static constexpr float TAG = 777;
   std::vector<Beacon> list;
+  std::vector<Hoop> hoop;
   void add(vec3 p, float r, unsigned col, bool arrow = true) { list.push_back({p, r, rgb(col), arrow}); }  // emptied before every tick. r 0: nothing but the arrow
   // The light itself is additive, so it goes through the particles: put in for one frame, taken out at the start of the next.
   void clear() const {
@@ -76020,9 +76744,23 @@ struct Beacons {
     ps.erase(std::remove_if(ps.begin(), ps.end(), [](const Particle &p) { return p.rot == TAG; }), ps.end());
   }
   void draw(MB &b, const View &v, float t) const {
+    for (auto &q : hoop) {
+      const float L = len(q.p - v.eye), w = std::max(.42f, L * .0022f);  // as thick as it takes to be seen from the other end of the city
+      const vec3 rt = norm(cross(q.d, vec3{0, 1, 0})), up = cross(rt, q.d);
+      b.X = mat4();
+      b.st = S(q.col, M_GLOW, .5f, .9f + .35f * sinf(t * 3.4f));
+      const int N = L < 200 ? 56 : 28;
+      auto at = [&](int i, float R, float x) { const float a = TAU * i / N; return q.p + rt * (cosf(a) * R) + up * (sinf(a) * R) + q.d * x; };
+      for (int i = 0; i < N; i++) {
+        const bool gap = (i + (int)(t * 9)) % 7 == 0;  // it seems to turn
+        const float k = gap ? w * .35f : w;
+        for (float x : {-k, k}) b.quad(at(i, q.r - k, x), at(i + 1, q.r - k, x), at(i + 1, q.r + k, x), at(i, q.r + k, x)), b.quad(at(i, q.r + k, x), at(i + 1, q.r + k, x), at(i + 1, q.r - k, x), at(i, q.r - k, x));
+        for (float r : {-k, k}) b.quad(at(i, q.r + r, -k), at(i + 1, q.r + r, -k), at(i + 1, q.r + r, k), at(i, q.r + r, k)), b.quad(at(i, q.r + r, k), at(i + 1, q.r + r, k), at(i + 1, q.r + r, -k), at(i, q.r + r, -k));
+      }
+    }
     for (auto &q : list) {
       float d = len(q.p - v.eye);
-      if (d > 420) continue;
+      if (d > (q.r > 0 ? 420.f : 3000.f)) continue;
       float beat = .5f + .5f * sinf(t * 3.4f),
             k = sat((d - 1.5f) * .4f) * sat((len(flat(q.p - v.eye)) - q.r * 1.2f - 1) * .4f) *
                 lerp(.14f, 1.f, smooth(q.r * .6f, q.r + 3.5f, len(q.p - hero.p)));  // never in the lens, and only a hint of it around whoever stands in it
@@ -77626,12 +78364,14 @@ struct Race {
     int slot, at = 1, place = 0;
     float top;
     Driver d;
+    Helm h;
     bool in = false;
   };
   std::vector<vec3> gate;
   std::vector<Foe> foe;
-  int at = 1, laps = 1, home = 0, place = 1;
+  int at = 1, laps = 1, home = 0, place = 1, kind = -1;  // kind, col: what he rides himself (slot 0), for when it has to be replaced on the way
   float t = 0, count = 3.6f, R = 10, liftT = 8;
+  vec3 col;
   bool over = false;
   struct Mark {
     vec3 p, d;
@@ -77824,7 +78564,7 @@ static const std::vector<vec3> RUN_CARS = {{1804, 1, -763}, {1584, 1, -765}, {12
                                            {792, 1, 330},   {704, 1, 375},   {352, 1, 375},   {0, 1, 375},    {-350, 1, 375}, {-434, 1, 260}, {-434, 1, 86}};
 
 struct Missions {
-  enum { TAXI = 20, VIGIL, STREET, CROSS, TRICKS, RANGE };
+  enum { TAXI = 20, VIGIL, STREET, CROSS, TRICKS, RANGE, FLIGHTS };
   int cur = -1, st = 0;
   float t = 0, total = 0;
   bool fresh = false, enter = false;
@@ -77903,7 +78643,7 @@ struct Missions {
   // Puts a mission car in its place as soon as the streets there are loaded. Null until then.
   Vehicle *need(int k, int kind, vec3 p, float yaw, vec3 col = {-1, 0, 0}) {
     if (Vehicle *c = veh(k)) return c;
-    if (car[k].i >= 0 || len2(flat(p - hero.p)) > 140 * 140 || !Driver::loaded(p)) return nullptr;
+    if (car[k].i >= 0 || len2(flat(p - hero.p)) > 140 * 140 || !(VEH[kind].boat() ? tileReady(p) : Driver::loaded(p))) return nullptr;
     p = onLand(p);
     for (auto &c : cars.v)
       if (c.on && c.id != hero.veh && !c.mission && len(c.p - p) < VEH[kind].half.x + c.s().half.x + .6f) cars.remove(c.id);
@@ -78246,6 +78986,7 @@ struct Missions {
     race.gate = std::move(gates);
     race.laps = laps;
     race.R = R;
+    if (const Vehicle *o = veh(0)) race.kind = o->kind, race.col = o->col;
     auto &g = race.gate;
     if (lanes)
       for (size_t i = 0; i < g.size(); i++) {
@@ -78260,20 +79001,20 @@ struct Missions {
     f.top = top;
     race.foe.push_back(f);
   }
-  // Off his wheels for too long, or they lie in the river: back to the last gate with another set of the same.
+  // Off his wheels for too long, or they are wrecked or lie in the river: back to the last gate with another set of the same.
   void regate() {
     const Vehicle *o = veh(0);
     num[1] = 0;
-    if (!o || places.busy()) return;
-    places.dip([this, kind = o->kind, col = o->col, hp = std::max(.5f, o->health)] {
-      if (!race.at || race.over || hero.veh >= 0) return;
+    if (race.kind < 0 || places.busy()) return;
+    places.dip([this, kind = race.kind, col = race.col, hp = o && !dead(0) ? std::max(.5f, o->health) : .8f] {
+      if (!race.at || race.over || (hero.veh >= 0 && !dead(0))) return;
       race.trail.clear();
       const vec3 p = race.g(race.at - 1), d = flat(race.g(race.at) - p);
       const float yaw = atan2f(d.z, d.x);
       W.stream(p, {0, 0, 0}, true);
+      player.toFoot(onLand(p), yaw);
       if (veh(0)) cars.remove(car[0].i);
       car[0] = Slot();
-      player.toFoot(onLand(p), yaw);
       for (auto &c : cars.v)
         if (c.on && !c.mission && len2(c.p - p) < 100) cars.remove(c.id);
       if (Vehicle *c = need(0, kind, p, yaw, col)) {
@@ -78350,14 +79091,17 @@ struct Missions {
           c->v = w.d * 18;
           c->w = {0, 0, 0};
           f.at = w.at;
-          f.d = Driver();
+          f.d = Driver(), f.h = Helm();
           g = q.g(f.at);
           nx = q.g(std::min(f.at + 1, q.last()));
           q.liftT = 9;
         }
       }
       float lead = (f.at - q.at) * 250.f + len(flat(G - hero.p)) - len(flat(g - c->p)), top = f.top * clampf(1 - lead / 400, .5f, 1.1f);
-      f.d.drive(*c, g, norm(flat(nx - g)) * 6, top, true, dt);
+      if (c->s().boat())
+        c->in = f.h.to(*c, g + norm(flat(nx - g) + vec3{.01f, 0, 0}) * 7.f, top, dt);
+      else
+        f.d.drive(*c, g, norm(flat(nx - g)) * 6, top, true, dt);
       if (near2(g, c->p, std::max(9.f, q.R), 7)) {
         if (++f.at > q.last()) {
           f.in = true;
@@ -78396,6 +79140,8 @@ struct Missions {
   std::string where;
   void script(float dt);
   void side(float dt);
+  void flights(float dt);
+  std::vector<int> plan;  // which sights this flight is about
   void offers(float dt);
   void idle(float dt);
   void sideBegin(int kind, int n = 0);
@@ -80065,6 +80811,22 @@ static const RaceDef RACES[] = {
      900,
      PI / 2,
      {{792, 1, -490}, {792, 1, -266}, {792, 1, 38}, {704, 1, 152}, {616, 1, 114}, {616, 1, -190}, {704, 1, -228}, {792, 1, -190}, {792, 1, 38}}},
+    // up the Manhattan side, through the gap between the liners' pier and what lies moored before it, across the wakes of the ferries and back down along New Jersey
+    {"HARBOR REGATTA",
+     VK_RUNABOUT,
+     19.8f,
+     1,
+     2000,
+     -PI / 2,
+     {{-740, -2, 372}, {-735, -2, 240}, {-703, -2, 130}, {-711, -2, 44}, {-722, -2, -10}, {-770, -2, -180}, {-880, -2, -400}, {-1040, -2, -300}, {-1070, -2, 0}, {-1050, -2, 300}, {-930, -2, 500}, {-770, -2, 470}, {-740, -2, 372}}},
+    // in and out between the piers (`lab shoals` draws where the water is open)
+    {"SKEETER SWARM",
+     VK_JETSKI,
+     21.5f,
+     1,
+     1800,
+     -PI / 2,
+     {{-640, -2, 372}, {-630, -2, 310}, {-556, -2, 297}, {-625, -2, 290}, {-645, -2, 250}, {-560, -2, 239}, {-655, -2, 239}, {-690, -2, 195}, {-672, -2, 152}, {-530, -2, 150}, {-640, -2, 146}, {-700, -2, 100}, {-711, -2, 44}, {-722, -2, 0}, {-770, -2, -25}, {-830, -2, 0}, {-836, -2, 50}, {-780, -2, 110}, {-700, -2, 230}, {-660, -2, 310}, {-640, -2, 372}}},
 };
 static const int RACE_N = sizeof RACES / sizeof *RACES;
 struct TrickDef {
@@ -80091,6 +80853,29 @@ static const struct {
             {VK_TRUCK, "a truck. with a hat"}};
 static const int LIST_N = 8;
 static const vec3 LAP_AT{-1771, 27, 694};
+static const vec3 HELIPAD{-525, CURB, 948};
+// What people pay to see from the air: a ring hangs in front of each. far: only for those who have flown a few good tours.
+struct Sight {
+  const char *name;
+  vec3 p;
+  const char *says;
+  bool far;
+};
+static const std::vector<Sight> &sights() {
+  static const std::vector<Sight> s = {{"the Empire Tower", {616, 200, 1026}, "That's the one! I have it at home. As a lamp.", false},
+                                       {"Times Square", {bwayX(150), 100, 150}, "So many lights! Who pays for all that? Oh. We do.", false},
+                                       {"the Crown Tower", {1320, 165, 342}, "Is that real silver up there? Can we get closer? NOT THAT CLOSE.", false},
+                                       {"the Slant Tower", {1320, 140, -494}, "Somebody should straighten that roof.", false},
+                                       {"Meridian Center", {616, 140, -190}, "My husband got lost in there in 1988. He sends postcards.", false},
+                                       {"Central Park", {655, 45, -1010}, "It's a RECTANGLE! From the ground you would never know.", false},
+                                       {"the Hudson Bridge", {-640, 78, -690}, "My uncle painted that. The whole bridge. Then he started again.", false},
+                                       {"the USS Vigilance", {-640, 42, 112}, "An aircraft carrier! With a gift shop!", false},
+                                       {"the Convention Center", {-352, 62, 798}, "All that glass, and inside they sell carpets.", false},
+                                       {"the Palisades", {-1330, 82, 110}, "That's New Jersey? It's PRETTY. Don't tell anyone I said that.", false},
+                                       {"Knuckle Mountain", {-2870, 385, -316}, "There's a MOUNTAIN? Since when is there a mountain?", true},
+                                       {"Lake Wannago", {-2430, 92, 235}, "Could you put us down there and come back on Sunday?", true}};
+  return s;
+}
 
 // A free place to stand on a pavement between r0 and r1 metres away.
 vec3 Missions::kerb(vec3 c, float r0, float r1) {
@@ -80382,7 +81167,7 @@ void Missions::street(float dt) {
       if (cur != STREET) return;
       for (int i = 1; i < 4; i++) {
         static const unsigned c[] = {0xf5c518, 0x1a9a4a, 0xd8201a};
-        vec3 p = d.gate[0] + s * ((i & 1) ? 3.f : 0.f) - f * (VEH[d.kind].half.x * 2 + 1.2f) * (float)(i / 2);
+        vec3 p = d.gate[0] + s * ((i & 1) ? VEH[d.kind].boat() ? 5.f : 3.f : 0.f) - f * (VEH[d.kind].half.x * 2 + (VEH[d.kind].boat() ? 3.f : 1.2f)) * (float)(i / 2);
         need(i, d.kind, p, d.yaw, rgb(c[i - 1]));
       }
       if (Vehicle *c = mine()) {
@@ -80390,26 +81175,26 @@ void Missions::street(float dt) {
         c->p = p;
         c->q = qaxis({0, 1, 0}, -d.yaw);
         c->v = c->w = {0, 0, 0};
+        c->mission = true;
+        car[0].i = c->id, car[0].gen = c->gen;
         mcam.yaw = d.yaw;
       }
       traffic.last.x += 1e6f;
-      raceStart(d.gate, d.laps, 12);
+      raceStart(d.gate, d.laps, VEH[d.kind].boat() ? 17 : 12, !VEH[d.kind].boat());
       for (int i = 1; i < 4; i++) raceFoe(i, d.top + i * .5f);
       next();
     });
     return;
   }
-  if (!mine() && race.count <= 0) {
-    if ((num[0] += dt) > 25) {
-      fail("You need something to drive to win a race. It's in the rules.");
-      return;
-    }
-    noGoal("Get back in the race!");
-    return;
-  }
-  num[0] = 0;
+  const bool off = (!mine() || dead(0)) && race.count <= 0;
+  if (!off)
+    num[1] = 0;
+  else if ((num[1] += dt) > (dead(0) ? 3 : 10))
+    regate();  // the others do not wait
   nurse(.4f);
-  if (raceStep(dt, d.name)) {
+  const int e = raceStep(dt, d.name);
+  if (off) noGoal(dead(0) ? "They send you another one" : "Get back in the race!");
+  if (e) {
     bool first = !(raced >> cnt & 1);
     if (race.place == 1) {
       raced |= 1u << cnt;
@@ -80468,6 +81253,111 @@ void Missions::range(float dt) {
   gDash.say(fmt("%s  %d", m, cnt), rec ? "Your best minute so far. $" + commas(p) : fmt("Your best is %d", aim), 0xffc020, 4.5f);
   snd.play(SX_CHEER, .6f);
   quit("");
+}
+// Two guests at a time: they walk up when he has landed, want to see a few places from close by, and pay by the time that is left and by how they feel.
+void Missions::flights(float dt) {
+  Vehicle *c = mine();
+  if (!c || c->kind != VK_HELI || c->wrecked) {
+    if ((num[7] += dt) > 14) return quit("GROUNDED");
+    noGoal("Back to the helicopter, or the day is over");
+    return;
+  }
+  num[7] = 0;
+  nurse(.6f);
+  if (gKeys.act && t > .5f) {
+    gKeys.act = false;
+    return quit("BACK IN THE HANGAR");
+  }
+  const bool down = c->contact[0] + c->contact[1] + c->contact[2] + c->contact[3] > 2, stands = down && len(c->v) < .8f, home = near2(c->p, HELIPAD, 46, 4);
+  if (!down) num[3] = -c->v.y;  // how fast it comes down
+  gDash.countName = "FLIGHTS", gDash.count = streak, gDash.countMax = 0;
+  auto ill = [&](float k, const char *s) {
+    num[2] = std::max(0.f, num[2] - k);
+    if (s && num[5] <= 0) gDash.talk("GUEST", s), num[5] = 6;
+  };
+  num[5] -= dt;
+  if (st == 0) {
+    if (total < dt * 1.5f) gDash.say("SCENIC FLIGHTS", "Two seats, no refunds, no parachutes. Well, one", 0xffc020, 3.4f);
+    if (fresh || (!act[0].on && !act[1].on && t < 1))
+      for (int i = 0; i < 2; i++) act[i].put(C_FARE, HELIPAD + vec3{34.f + 1.3f * i, .5f, -8 + .6f * i}, PI, r.next());
+    if (!home) {
+      goal(HELIPAD, "Fly back to the heliport: two guests are waiting. E: call it a day", 9);
+      return;
+    }
+    noGoal(stands ? "Your guests are coming aboard" : "Put it down on the pier");
+    for (int i = 0; i < 2; i++) {
+      CastMember &a = act[i];
+      if (!a.on) continue;
+      const vec3 door = c->at({.2f, 0, i ? 1.9f : -1.9f});
+      if (stands)
+        a.walk(door, 2.4f);
+      else
+        a.walk(a.home, 2.2f);  // nobody walks under blades that come down
+      if (stands && len(flat(a.p - door)) < .8f) a.on = false, snd.play(SX_DOOR, .8f);
+    }
+    if (t < 1 || act[0].on || act[1].on) return;
+    // a round that goes from each place to one of the nearest that are left
+    plan.clear();
+    vec3 at_ = HELIPAD;
+    num[0] = 24;
+    for (int n = std::min(3 + streak / 2, 6); n-- > 0;) {
+      std::vector<std::pair<float, int>> q;
+      for (int i = 0; i < (int)sights().size(); i++)
+        if (const Sight &k = sights()[i]; (!k.far || streak > 1) && std::find(plan.begin(), plan.end(), i) == plan.end()) q.push_back({len(k.p - at_), i});
+      std::sort(q.begin(), q.end());
+      const int i = q[r.i(std::min<int>(plan.empty() ? 5 : 2, (int)q.size()))].second;
+      num[0] += len(sights()[i].p - at_) / 27 + 3;
+      at_ = sights()[i].p;
+      plan.push_back(i);
+    }
+    num[0] += len(HELIPAD - at_) / 27 + 10;
+    num[2] = 1, num[4] = c->health, num[5] = 0, cnt = 0;
+    static const char *hello[] = {"We saved for three years. Show us everything.", "He gets sick in elevators. He says he'll be fine.", "Is it true that you do this without a license?", "I brought sandwiches."};
+    gDash.talk("GUEST", hello[r.i(4)]);
+    next();
+    return;
+  }
+  if (st == 1 || st == 2) {
+    gDash.timer = std::max(0.f, num[0] -= dt);
+    gDash.meter = num[2], gDash.meterName = "COMFORT";
+    if (c->health < num[4] - .02f) num[4] = c->health, ill(.25f, r.chance(.5f) ? "That was a BUILDING!" : "Is it supposed to make that noise?");
+    if (c->up().y < .60f && !down) ill(.22f * dt, "My sandwich is on the CEILING.");  // full speed ahead is .64: only what is wilder than that
+    num[6] = down ? 0 : damp(num[6], dot(c->w, c->up()), .8f, dt);  // round and round
+    if (fabsf(num[6]) > 1.25f) ill(.10f * dt, "Everything is going round. Is everything going round?");
+    if (c->v.y < -9.2f && Player::above(c->p) < 60) ill(.12f * dt, "Why is the street getting bigger?");
+  }
+  if (st == 1) {
+    const Sight &q = sights()[plan[cnt]];
+    const vec3 was = cnt ? sights()[plan[cnt - 1]].p : HELIPAD, d = norm(flat(q.p - was) + vec3{.01f, 0, 0});
+    goal(q.p, std::string("Show them ") + q.name, 3, false);
+    beacons.hoop.push_back({q.p, d, 15, rgb(0xffc030)});
+    beacons.add(q.p + vec3{0, 15, 0}, 0, 0xffc030);
+    if (cnt + 1 < (int)plan.size()) {
+      const vec3 n = sights()[plan[cnt + 1]].p;
+      beacons.hoop.push_back({n, norm(flat(n - q.p) + vec3{.01f, 0, 0}), 13, rgb(0xffc030) * .22f});
+    }
+    if (len(c->p + vec3{0, 1.5f, 0} - q.p) < 19) {
+      snd.play(SX_CHECKPOINT, .6f);
+      snd.play(SX_CLICK, .5f, 0, 1.3f);
+      gDash.talk("GUEST", q.says);
+      if (++cnt >= (int)plan.size()) next();
+    }
+  } else if (st == 2) {
+    goal(HELIPAD, "Bring them home, and put it down gently", 9);
+    if (!home || !stands || t < 1) return;
+    if (num[3] > 3.4f) ill(sat((num[3] - 3) * .12f), nullptr);
+    streak++;
+    const long d = (long)((90 * plan.size() + 3 * std::max(0.f, num[0])) * (.35f + .65f * num[2]) * (1 + .1f * std::min(streak - 1, 6)));
+    shift += d;
+    places.pay(d, num[2] > .9f ? "They want to do it again" : num[2] > .5f ? "They will talk about it for years" : "They are kissing the pier");
+    for (int i = 0; i < 2; i++) {
+      act[i].put(C_FARE, c->at({.2f, 1, i ? 2.f : -2.f}), c->yaw(), r.next());
+      act[i].walk(HELIPAD + vec3{38, 0, -9.f + i}, 1.8f, true);
+    }
+    snd.play(SX_DOOR, .8f);
+    next();
+  } else if (t > 5)
+    next(0);
 }
 void Missions::cross(float dt) {
   if (fresh) {
@@ -80598,6 +81488,9 @@ void Missions::side(float dt) {
     case RANGE:
       range(dt);
       break;
+    case FLIGHTS:
+      flights(dt);
+      break;
     default:
       break;
   }
@@ -80686,7 +81579,7 @@ void Missions::idle(float dt) {
       bool ok = c && (c->kind == d.kind || (d.kind == VK_SPORT && c->kind == VK_MUSCLE) || (d.kind == VK_MUSCLE && c->kind == VK_SPORT) ||
                       (d.kind == VK_SPORTBIKE && c->kind == VK_CHOPPER));
       if (spot(d.gate[0], 0xff6a3a, BI_JOB, d.name, std::string(d.name) + ", purse $" + commas(d.purse), ok,
-               (std::string("bring a ") + VEH[d.kind].name).c_str(), 6)) {
+               (std::string("bring a ") + VEH[d.kind].name).c_str(), VEH[d.kind].boat() ? 11 : 6)) {
         sideBegin(STREET, i);
         return;
       }
@@ -80723,12 +81616,13 @@ void Missions::idle(float dt) {
       sideBegin(TRICKS, i);
       return;
     }
-  if (c && (c->kind == VK_CAB || c->kind == VK_POLICE) && !c->wrecked && restT <= 0) {
+  const bool tours = c && c->kind == VK_HELI && near2(c->p, HELIPAD, 46, 5);
+  if (c && (c->kind == VK_CAB || c->kind == VK_POLICE || tours) && !c->wrecked && restT <= 0) {
     giftT = giftT < 0 ? 0 : giftT + dt;
-    if (giftT < 7) gDash.hint(c->kind == VK_CAB ? "E: start a taxi shift" : "E: answer police calls", .2f);
+    if (giftT < 7) gDash.hint(c->kind == VK_CAB ? "E: start a taxi shift" : tours ? "E: sell scenic flights" : "E: answer police calls", .2f);
     if (gKeys.act) {
       gKeys.act = false;
-      sideBegin(c->kind == VK_CAB ? TAXI : VIGIL);
+      sideBegin(c->kind == VK_CAB ? TAXI : tours ? FLIGHTS : VIGIL);
       if (cur == VIGIL) level = 0;
       return;
     }
@@ -80738,6 +81632,7 @@ void Missions::idle(float dt) {
 
 void Missions::step(float dt) {
   beacons.list.clear();
+  beacons.hoop.clear();
   gallery.step(dt);
   if (awake >= 0) awake += dt;
   restT = std::max(0.f, restT - dt);
@@ -80881,6 +81776,7 @@ enum Icon {
   IC_SWIM,
   IC_BOAT,
   IC_HELI,
+  IC_CHUTE,
   IC_MAP,
   IC_KEY,
   IC_KNIFE,
@@ -81516,6 +82412,16 @@ struct Ink {
         bar(28, 28, 25, 12, 5);
         bar(47, 30, 50, 12, 5);
         break;
+      case IC_CHUTE:
+        p.poly(W_, {{4, 56}, {12, 76}, {30, 90}, {48, 94}, {66, 90}, {84, 76}, {92, 56}, {76, 62}, {62, 56}, {48, 62}, {34, 56}, {20, 62}});
+        bar(8, 56, 44, 24, 3.5f);
+        bar(34, 56, 47, 24, 3.5f);
+        bar(62, 56, 49, 24, 3.5f);
+        bar(88, 56, 52, 24, 3.5f);
+        p.disc(W_, 48, 21, 8);
+        bar(48, 16, 42, 2, 8);
+        bar(48, 16, 55, 3, 8);
+        break;
       case IC_MAP:
         p.poly(W_, {{4, 16}, {32, 6}, {32, 80}, {4, 90}});
         p.poly(W_, {{36, 6}, {60, 16}, {60, 90}, {36, 80}});
@@ -81859,7 +82765,7 @@ static Ink ink;
 // ============================================================================
 
 // ---- what every key does, by what the player is doing ----
-enum Guide { GU_FOOT, GU_BOARD, GU_BMX, GU_MOTO, GU_CAR, GU_BOAT, GU_HELI, GU_SWIM, GU_TAPE, GU_N };
+enum Guide { GU_FOOT, GU_BOARD, GU_BMX, GU_MOTO, GU_CAR, GU_BOAT, GU_HELI, GU_CHUTE, GU_SWIM, GU_TAPE, GU_N };
 struct KeyRow {
   const char *k, *d;
 };
@@ -82007,6 +82913,12 @@ static const KeySheet &keySheet(int g) {
         {"HELICOPTER", {{"F", "Get out. In the air: jump"}, {"C", "Chase, far, cockpit view"}}},
         {"SHOOT", {{"CLICK", "Fire, right: aim"}, {"WHEEL", "Next weapon"}, {"R", "Reload"}}},
         DIAL}},
+      {"PARACHUTE",
+       IC_CHUTE,
+       {{"SPACE", "Open it"}, {"A D", "Turn"}, {"W", "Dive"}, {"S", "Brake"}, {"F", "Let go"}, {"M", "Map"}},
+       {{"IN FREE FALL", {{"W A S D", "Steer with your body"}, {"W", "Head down: faster, farther"}, {"SPACE", "Open the parachute"}}},
+        {"UNDER IT", {{"A D", "Turn"}, {"W", "Dive"}, {"S", "Brake, just before the ground"}, {"F", "Let go of it"}, {"CLICK", "Fire, right: aim"}}},
+        GAME}},
       {"IN THE WATER",
        IC_SWIM,
        {{"W A S D", "Swim"}, {"SHIFT", "Faster"}, {"SPACE", "Climb out"}, {"M", "Map"}},
@@ -82057,6 +82969,7 @@ struct Hud {
     return mode == PM_BOARD  ? GU_BOARD
            : mode == PM_CAR  ? (veh < 0 ? GU_CAR : cars.v[veh].s().boat() ? GU_BOAT : cars.v[veh].s().heli() ? GU_HELI : GU_CAR)
            : mode == PM_SWIM ? GU_SWIM
+           : mode == PM_CHUTE ? GU_CHUTE
            : mode == PM_BIKE ? (veh >= 0 && cars.v[veh].s().cls == VC_BICYCLE ? GU_BMX : GU_MOTO)
                              : GU_FOOT;
   }
@@ -82647,6 +83560,20 @@ struct Hud {
                ol(2));
     take(cx - r - 8, cy - r - 8, 2 * r + 40, 2 * r + 40);
     if (q.cls == VC_CAR) take(cx - r - 60, cy, 60, 100);
+  }
+  // How high he still is while he falls or hangs under the parachute, where a vehicle has its dial.
+  float highA = 0;
+  void altitude(const Snap &s, float dt) {
+    highA = damp(highA, s.mode == PM_CHUTE ? 1.f : 0.f, 8, dt);
+    if (highA < .02f) return;
+    const float ft = std::max(0.f, Player::above(s.pos)) * 3.28f, x = ink.W - 112, y = ink.H - 74 - (gTouch ? ink.H - 250.f : 0.f);
+    const bool late = s.mode == PM_CHUTE && s.wing <= 0 && ft < 420;
+    Ink::Dim d(ink, highA);
+    ink.shade(x - 84, y - 38, 168, 82, 12, 8, C(0, .4f));
+    ink.box(x - 80, y - 36, 160, 78, 10, C(Ink::NIGHT, .86f));
+    ink.text(FN_STEN, 40, x, y - 4, C(late && fmodf(t, .3f) < .15f ? Ink::STOP : 0xffffff), fmt("%.0f", ft), 0, ol(2.4f, 0x1b1920));
+    ink.text(FN_CAPS, 12, x, y + 27, C(Ink::CAB), "FEET", 0);
+    take(x - 84, y - 38, 168, 82);
   }
   // The car from above: each part takes the colour of its state.
   void shape(const Vehicle &c, float cx, float cy) {
@@ -83405,6 +84332,7 @@ struct Hud {
     Ink::Dim all(ink, over ? sat(1 - hero.deadT * 2.5f) : 1);
     corner(dt);
     dial(s, dt);
+    altitude(s, dt);
     float yc;
     {
       Ink::Dim calm(ink, 1 - helpA);
@@ -83469,6 +84397,8 @@ struct Hud {
             if (gun()) row.insert(row.begin() + (long)i + 1, {{"R", "Reload"}, {"T", "Weapons"}});
             break;
           }
+      if (g == GU_CHUTE)  // packed it can only be opened, open it can do all the rest
+        row.erase(std::remove_if(row.begin(), row.end(), [&](const KeyRow &q) { return s.wing > 0 ? !strcmp(q.d, "Open it") : !strcmp(q.d, "Brake") || !strcmp(q.d, "Let go"); }), row.end());
       if ((g == GU_CAR || g == GU_BOAT) && s.veh >= 0 && patrol(cars.v[s.veh].kind))
         for (auto &r : row)
           if (!strcmp(r.d, "Horn")) r.d = "Siren";
@@ -84087,6 +85017,7 @@ struct Chart {
   size_t wayAt = 0;
   void routing(float dt, vec3 from, vec3 head) {
     bool on = gDash.goalOn || gDash.pinOn;
+    const bool direct = hero.riding() && hero.veh >= 0 && cars.v[hero.veh].s().craft();  // no roads where he is
     vec3 to = gDash.goalOn ? gDash.goal : gDash.pin;
     wayT += dt;
     if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -84116,7 +85047,7 @@ struct Chart {
       wayAt = at;
       off = best;
     }
-    if (!job.valid() && (len(to - wayTo) > 4 || wayT > 1.6f || (off > 30 && wayT > .5f))) {
+    if (!direct && !job.valid() && (len(to - wayTo) > 4 || wayT > 1.6f || (off > 30 && wayT > .5f))) {
       wayT = 0;
       wayAsk = to;
       job = std::async(std::launch::async, [from, to, head] {
@@ -84145,6 +85076,7 @@ struct Chart {
       for (size_t i = 0; i + 1 < p.size(); i++) L += len(p[i + 1] - p[i]);
       if (!hero.riding() && straight < 130 && L > 2 * straight) p = {me, {to.x, to.z}};
     }  // on foot nobody walks round the block for the traffic's sake
+    if (direct) p = {{from.x, from.z}, {to.x, to.z}};
     vb.clear();
     if (p.size() > 1) {
       band(p, 3.4f, 3.1f, Ink::C(0x1b1403));

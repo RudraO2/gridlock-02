@@ -72,6 +72,10 @@ static const KeySheet *padSheet(int g) {
         {"HELICOPTER", {{"Y", "Get out. In the air: jump"}, {"LEFT", "Next radio station"}}},
         {"SHOOT", {{"LB", "Aim"}, {"X", "Fire"}, {"DOWN", "Next weapon"}, {"B", "Reload"}}},
         GAME}},
+      {"PARACHUTE", IC_CHUTE, {{"A", "Open it"}, {"STICK", "Steer, dive, brake"}, {"Y", "Let go"}, {"BACK", "Map"}},
+       {{"IN FREE FALL", {{"STICK", "Steer with your body"}, {"STICK", "Up: head down, faster"}, {"A", "Open the parachute"}}},
+        {"UNDER IT", {{"STICK", "Left, right: turn"}, {"STICK", "Up: dive"}, {"STICK", "Down: brake, just before the ground"}, {"Y", "Let go of it"}}},
+        GAME}},
       {"IN THE WATER", IC_SWIM, {{"STICK", "Swim"}, {"A", "Faster"}, {"X", "Climb out"}, {"BACK", "Map"}}, {{"SWIM", {{"STICK", "Swim"}, {"A", "Faster"}, {"X", "Climb out at the bank"}}}, GAME}},
       {"REPLAY", IC_TAPE, {{"A", "New angles"}, {"B", "Back"}}, {{"TAPE", {{"A", "New camera angles"}, {"B", "Back to the game"}}}}}};
   return &S[g];

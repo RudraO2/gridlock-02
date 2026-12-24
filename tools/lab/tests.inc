@@ -716,7 +716,7 @@ static Siege stand_off(int st, int way, int goes, float T = 150) {
           game.in.down[K_FIRE] = b >= 0 && fmodf(t, .75f) < .34f;  // bursts, and he is no machine
         }
         tick();
-        if (police.tick % 20 == 0) W.stream(hero.p, hero.v);
+        if (police.tick % 20 == 0) W.stream(hero.p, hero.v, true);
         t += DT;
         int n = 0;
         for (int k = 0; k < LAW_N; k++) {
@@ -808,7 +808,7 @@ static Pursuit pursuit(int st, int goes, int kind, float T = 120) {
       game.in.down[K_LEFT] = k.steer < -.12f, game.in.down[K_RIGHT] = k.steer > .12f;
       const float h0 = hero.hp;
       tick();
-      if (police.tick % 20 == 0) W.stream(hero.p, hero.v);
+      if (police.tick % 20 == 0) W.stream(hero.p, hero.v, true);  // it waits for the city: the clock of the test runs faster than the workers that build it
       for (auto &e : gEvents.last) {
         if (e.type == EV_CRASH && e.who == i && e.by == DR_COP) hit++;
         if (e.type == EV_SHOT && e.by == DR_COP) shotsAt++;

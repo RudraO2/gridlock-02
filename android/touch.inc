@@ -91,6 +91,11 @@ struct Touch {
       add(K_MANUAL, -1, "MANUAL", 226, 234, 42);
       add(K_DOWN, -1, "BRAKE", 384, 92, 38);
       add(K_BOARD, IC_WALK, "", 372, 184, 34);
+    } else if (m == PM_CHUTE) {
+      if (s.wing <= 0)
+        add(K_OLLIE, -1, "OPEN", 118, 140, 66);
+      else
+        add(K_ENTER, -1, "LET GO", 112, 96, 46);
     } else if (m == PM_SWIM) {
       add(K_MANUAL, -1, "FAST", 118, 130, 56);
       add(K_OLLIE, -1, "CLIMB", 256, 104, 50);

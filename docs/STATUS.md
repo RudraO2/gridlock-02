@@ -13,7 +13,7 @@ Everything is on **one branch, `ccr-6219c4dc-81r04n`**: the four graphics branch
 |---|---|---|
 | Graphics | light, streets, fronts, trees, water with waves, evenings, car paint, people, fire and smoke, animals. Quality LOW, MEDIUM, HIGH, chosen by a measurement at the first start | `reports/gfx_*.md` |
 | Cars | every kind drives in its own way (table `FEEL`), damage shows but hardly slows, thrown out only when more than 100 km/h are gone at once; parked cars everywhere are real ones, also on roofs and in yards | `reports/feel.md` |
-| Boats, helicopter | a runabout, a jet ski, the launch of the harbour police and a light helicopter to take and drive; wakes to jump over; launches that chase him on the river | `reports/craft.md` |
+| Boats, helicopter | a runabout, a jet ski, the launch of the harbour police and a light helicopter to take and drive, with a parachute to jump out of it; wakes to jump over; launches that chase him on the river; two races on the water, scenic flights for guests; the world has an edge | `reports/craft.md` |
 | Weapons | 14, each with its own mechanics, from one table (`ARMS`); models built like the real thing (`Armory`); shooting from vehicles | `reports/combat.md` |
 | Police | five stars, search circle, pursuit, roadblocks, helicopter, arrests; held to numbers | `reports/combat.md` |
 | Story | 17 jobs (five of them Sal's, one for each kind of gun), side jobs, a shooting range. A new game begins on foot | `reports/world.md` |
@@ -28,12 +28,13 @@ Everything is on **one branch, `ccr-6219c4dc-81r04n`**: the four graphics branch
 - A limit says what the game is meant to be. If a change breaks one, either the change is wrong or the aim has moved, and then the limit is changed on purpose, with a reason.
 
 ## Next
-1. Mountains, a lake and woods outside the city with their animals (in work; `reports/wild.md`), then their sound.
-2. A parachute for whoever jumps out of the helicopter (in work).
-3. Graphics: light of an explosion on fronts at night, a critical look at every district by day and night (`lab tour`).
-4. Weapons: a heavy blow and a parry, a second gun shop, icons from the models.
-5. Speed: the traffic after a jump across the map in slices, meshes built when first needed.
-6. After a test on the graphics card: tune, then `main`.
+1. The land outside the city is in: a mountain with a road, a lake, woods. In work: places there, animals, tree crowns seen from above (`reports/wild.md`), then the sound of the woods.
+2. The city beyond the map is in (`reports/gfx_city.md`, 12). Open: streets with cars in Queens, a look at it on LOW and HIGH.
+3. A critical look at every district by day and night (`lab tour`), and at what is ugliest there.
+4. Graphics: light of an explosion on fronts at night.
+5. Weapons: a heavy blow and a parry, a second gun shop, icons from the models.
+6. Speed: the traffic after a jump across the map in slices, meshes built when first needed.
+7. After a test on the graphics card: tune, then `main`.
 
 ## Old warnings that still hold
 - **Shadows.** Commit cb9b5c7 switched off all shadows and made everything look faster; 499f336 repaired it. Compare pictures by eye before believing a time.
