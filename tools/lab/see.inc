@@ -171,3 +171,46 @@ static void booms(float hour) {
   }
 }
 }  // namespace lab
+namespace lab {
+// lab what x y z yaw pitch [degrees right] [degrees up]: what the city is made of where that line of sight meets it: material, colour, and the corners of the triangle, by which
+// the code that drew it can be found.
+static void what(vec3 o, float yaw, float pitch) {
+  static const char *N[] = {"PLAIN", "BRICK", "ASPHALT", "SIDEWALK", "WINDOW", "SHOPWIN", "SIGN", "METAL", "WOOD", "PLY", "WATER", "CLOTH", "LEAF", "FENCE", "STONE", "PAVER", "GLOW",
+                            "CARPAINT", "SKIN", "PAINT", "ROOF", "CORRUGATE", "PANE", "RUBBER", "GRIP", "GRASS", "ROCK", "RIVER", "CURTAIN", "FACADE", "SCREEN", "LENS", "FUR"};
+  const float a = yaw * RAD, b = pitch * RAD;
+  const vec3 d{cosf(a) * cosf(b), sinf(b), sinf(a) * cosf(b)};
+  struct Hit {
+    float t;
+    const Tile *tile;
+    Vtx v[3];
+  };
+  std::vector<Hit> hit;
+  for (auto &t : W.tile) {
+    if (t->kind == TK_WATER || t->dist(o) > 260) continue;
+    std::unique_ptr<Kit> k(W.assemble(*t));
+    for (const Mesh *m : {&k->mesh, &k->glass})
+      for (size_t i = 0; i + 2 < m->i.size(); i += 3) {
+        const Vtx &A = m->v[m->i[i]], &B = m->v[m->i[i + 1]], &C = m->v[m->i[i + 2]];
+        const vec3 e = B.p - A.p, f = C.p - A.p, h = cross(d, f);
+        const float q = dot(e, h);
+        if (fabsf(q) < 1e-9f) continue;
+        const vec3 s = o - A.p, g = cross(s, e);
+        const float u = dot(s, h) / q, w = dot(d, g) / q, T = dot(f, g) / q;
+        if (u < 0 || w < 0 || u + w > 1 || T < .05f) continue;
+        hit.push_back({T, t.get(), {A, B, C}});
+      }
+  }
+  std::sort(hit.begin(), hit.end(), [](const Hit &x, const Hit &y) { return x.t < y.t; });
+  for (size_t i = 0; i < hit.size() && i < 4; i++) {
+    const Hit &h = hit[i];
+    const Vtx &v = h.v[0];
+    const vec3 p = o + d * h.t;
+    printf("%6.1f m  %-9s colour %02x%02x%02x rough %.2f glow %.2f param %.2f  at %.1f %.1f %.1f  tile kind %d (%d, %d)\n", h.t, v.m[0] < 33 ? N[v.m[0]] : "?", v.c[0], v.c[1], v.c[2], v.m[1] / 255.f, v.m[2] / 255.f,
+           v.m[3] / 255.f, p.x, p.y, p.z, (int)h.tile->kind, h.tile->a, h.tile->b);
+    printf("          corners");
+    for (auto &q : h.v) printf("  %.2f %.2f %.2f", q.p.x, q.p.y, q.p.z);
+    printf("\n");
+  }
+  if (hit.empty()) printf("nothing there\n");
+}
+}  // namespace lab

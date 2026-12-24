@@ -59,6 +59,7 @@ static const struct Test {
     {"first", "", true, [](const Args &) { return first(), 0; }},
     // looks
     {"see", "[places]", true, [](const Args &q) { return see(q.n - 2, q.a + 2), 0; }},
+    {"what", "x y z yaw pitch", false, [](const Args &q) { return what({q.num(2, 0), q.num(3, 1.7f), q.num(4, 0)}, q.num(5, 0), q.num(6, 0)), 0; }},
     {"folk", "[hour]", true, [](const Args &q) { return folk(q.num(2, 15)), 0; }},
     {"menus", "", true, [](const Args &) { return menus(), 0; }},
     {"hud", "", true, [](const Args &) { return hudParts(), 0; }},

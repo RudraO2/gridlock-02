@@ -4314,7 +4314,7 @@ struct Renderer {
     post.f("uSat", v.sat);
     post.f("uNear", nearZ);
     post.f("uFar", farZ);
-    post.f("uCrisp", v.vhs > .01f || !tier ? 0.f : .13f);
+    post.f("uCrisp", v.vhs > .01f || !tier ? 0.f : .065f);  // twice as much made the grain of the road flicker twice as much
     tri();
     halos.clear();
     clockStop();
@@ -16073,8 +16073,16 @@ struct Kit {
       float R0 = 7.2f;
       if (nr) solid(SOL_CYL, o, {R0, 0, R0}, 0, 0, CURB + top + 6, CURB + top + 6, SF_CONCRETE);
       MB m = mb();
-      m.st = S(0x2a2e32, M_METAL, .5f, 0, .3f);
+      m.st = S(0x3a4148, M_PLAIN, .42f);  // panels of dark aluminium: as painted iron it would rust in blots as large as a car
       m.cyl({o.x, CURB, o.z}, {o.x, CURB + top + 6, o.z}, R0, R0, 28);
+      if (nr) {
+        m.st = S(0x171a1d, M_PLAIN, .8f);  // their joints
+        for (float y = 3.2f; y < top + 5; y += 3.2f) m.cyl({o.x, CURB + y, o.z}, {o.x, CURB + y + .05f, o.z}, R0 + .015f, R0 + .015f, 28, false);
+        for (int i = 0; i < 28; i += 2) {
+          const float a = TAU * i / 28;
+          m.cyl(o + vec3{cosf(a) * R0, 0, sinf(a) * R0}, o + vec3{cosf(a) * R0, top + 6, sinf(a) * R0}, .03f, .03f, 5, false);
+        }
+      }
       m.st = wVideo(7, .34f);
       float a0 = PI * .62f, a1 = PI * 1.78f;
       patch(m, 26, 1, [&](float u, float v) {
