@@ -554,7 +554,11 @@ static void partZoo() {
     for (int i = 0; i < BEAST_N; i++) was[i] = fauna.b[i].p;
     const vec3 at = hero.p;
     gEvents.push(EV_SHOT, at, 1, -1, 0);
-    run(4);
+    for (int k = 0; k < 16; k++) {
+      run(.25f);
+      for (int i = 0; i < BEAST_N && getenv("LAB_SAY"); i++)
+        if (const auto &q = fauna.b[i]; q.on && len(was[i] - at) <= 60) printf("    %4.2f s %-8s %2d at %.2f %.2f %.2f to %.2f %.2f %.2f does %d speed %.2f stuck %.1f t %.1f fear %.1f%s%s\n", (k + 1) * .25f, Menagerie::name(q.kind), i, q.p.x, q.p.y, q.p.z, q.goal.x, q.goal.y, q.goal.z, (int)q.doing, q.sp, q.stuck, q.t, q.fear, q.high ? " high" : "", q.under ? " under" : "");
+    }
     for (int i = 0; i < BEAST_N; i++) {
       const auto &q = fauna.b[i];
       if (!q.on || len(was[i] - at) > 60) continue;

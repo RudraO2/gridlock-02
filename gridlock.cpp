@@ -1480,7 +1480,7 @@ void main(){
     float cr=smoothstep(.052,.0,abs(a.a-.5)),ms=smoothstep(.36,.62,N.y*.72+(a.r-.5)*1.1+(b.r-.5)*.5); alb*=(.60+.55*a.r+.35*(b.r-.5))*(.72+.56*b.b)*(1.-.45*cr); alb=mix(alb,alb*vec3(1.25,1.22,1.12),smoothstep(.55,.75,a.g)); alb=mix(alb,mix(vec3(.050,.066,.020),vec3(.088,.104,.034),b.r)*(.6+.8*b.b),ms*.85); rough=mix(.92,.5,uWet*.7*(1.-ms)); if(hi){ bh=a.r*.8+b.r*.45+b.b*.15-cr*.4+ms*.3; bk=.030*(1.-smoothstep(.02,.25,fg)); }
   } else if(id==26){ alb=rock(alb,N,fg,bh,bk); rough=mix(.90,.45,uWet*.8);
   } else if(id==33){                               // the ground of the hills. vC: how many leaves lie there, how much of it is bare rock, -, how bright it is; uv: metres to the edge of the asphalt and of the nearest track. par: it is the roof of the wood as seen from afar, vC its colour, uv.x its height above the ground
-    vec2 p=vP.xz,X=Qx.xz,Y=Qy.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,tu=ns(p*.71+.2),peb=ns(p*1.15+.1),h=0.,gv_=0.; vec3 a=vec3(0.); wrap=.25; rough=.92; bk=.012;
+    vec2 p=vP.xz,X=Qx.xz,Y=Qy.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,tu=ns(p*.71+.2),peb=ns(p*1.15+.1)*.55+ns(mat2(.819,.574,-.574,.819)*p*.77+.4)*.45,h=0.,gv_=0.; vec3 a=vec3(0.); wrap=.25; rough=.92; bk=.012;
     if(par<.5){
       float bl=1.-smoothstep(.006,.03,fg),b=.5,b2=.5,tone=.70+.55*vC.a,eR=uv.x+(q-.5)*.9+(tu-.5)*.4,eD=uv.y+(q-.5)*.8+(tu-.5)*.5; if(bl>0.){ mat2 M=mat2(.8,.6,-.6,.8); b=nq(p,X,Y,vec2(.92,.23),vec2(0.)).b; b2=nq(M*p,M*X,M*Y,vec2(.27,.85),vec2(.4)).b; }
       float lv=smoothstep(.30,.62,vC.r+(l-.5)*.35+(q-.5)*.5),rk=smoothstep(.36,.60,vC.g+(q-.5)*.42+(tu-.5)*.30);
@@ -1505,16 +1505,16 @@ void main(){
     vec4 t=texture(uAtlas,vec3(fract(uv.x),uv.y,floor(uv.x))); alpha=t.a; if(alpha<.35) discard; alb=desat(t.rgb,.90)*vC.rgb*.90; emi=alb*em; alb*=.80+.3*ns(vP.xz*.4+vP.y*.3); if(par>.5) alpha=1.; if(rough<.68&&dot(vN.xyz,V)<0.){ alb=vec3(.115,.118,.122)*(.7+.6*ns(vP.xz*.9+vP.y*1.7)); emi=vec3(0.); } rough=.55;      // from behind: plain sheet metal; cloth (rough) shows through
   } else if(id==12){                               // foliage: cards cut out by a picture of twigs, lit as one soft crown
     vec2 dx=dFdx(uv),dy=dFdy(uv); float lay=leafLayer(par,length(dFdx(vP))/max(length(dx),1e-7)); vec4 t=textureGrad(uLeaf,vec3(leafUV(uv,par),lay),dx,dy); if(lay<1.5||lay>4.5) t.a*=smoothstep(.04,.30,abs(dot(Ng,V)));      // a card seen from its edge would be a streak
-    alpha=clamp((t.a-.5)/max(fwidth(t.a),.02)+.5,0.,1.); if(alpha<.02) discard;
+    alpha=clamp((t.a-.5)/max(fwidth(t.a),.02)+.5,0.,1.)*smoothstep(.45,1.5,distance(vP,uCam)); if(alpha<.02) discard;      // a branch right before the lens would hide everything
     float left=uBurntN>0?leafLeft(vP):9.; if(left<0.) discard;
     float sh=t.r*1.35+.10,hue=t.g-.5; alb=desat(alb,.86)*mix(vec3(1.),vec3(1.22,.96,.62),hue)*sh*(.60+.62*t.b); N=normalize(vN.xyz+vec3(0,.25,0)+V*.6*max(1.-length(vN.xyz),0.)); wrap=.45; rough=.72; spec=.03; alb*=mix(1.,.8,uWet); if(vP.x<-1985.) dye=vec3(1.06,.94,.70);
     float back=max(dot(-N,uSun),0.)*.55+pow(max(dot(-V,uSun),0.),4.)*.8; if(uSunCol.g>.002) emi+=alb*vec3(1.05,1.,.55)*uSunCol*back*shadowAt(vP+uSun*.35,uSun)*.62;      // the sun shining through
     if(left<.40){ alb*=smoothstep(.02,.40,left)*.92+.08; emi+=vec3(2.4,.62,.07)*smoothstep(.16,.03,left)*(.55+.45*sin(uTime*7.+vP.x*9.+vP.z*7.)); }      // about to go: brown, black, glowing
-  } else if(id==34){                               // a tree from afar, as it was photographed, in the light of the place where it stands
-    vec4 t=portrait(vUV,vId); alpha=clamp((t.a-.44)/max(fwidth(t.a),.10)+.5,0.,1.)*float(vId>>25&63)/63.; if(alpha<.03) discard; t/=max(t.a,.02);
+  } else if(id==34){                               // a tree from afar, as it was photographed, in the light of the place where it stands. The byte that is a glow elsewhere tells which of the two pictures shows
+    vec4 t=portrait(vUV,vId); float left=uBurntN>0?leafLeft(vP):9.; if(left<0.&&t.b>.2*t.a) discard; alpha=clamp((t.a-.44)/max(fwidth(t.a),.10)+.5,0.,1.)*float(vId>>25&63)/63.; if(alpha<.03) discard; t/=max(t.a,.02);
     vec4 D=uWood[vId>>10&63]; float sgn_=(vId>>24&1)==1?-1.:1.,e=clamp(vN.y,0.,.87); vec3 hz=normalize(vec3(vN.x,0.,vN.z)),r=vec3(hz.z,0.,-hz.x),U=vec3(0.,sqrt(1.-e*e),0.)-hz*e,F=cross(r,U); vec2 n=(t.xy*2.-1.)*vec2(sgn_,1.); N=normalize(r*n.x+U*n.y+F*sqrt(max(1.-dot(n,n),.02)));
-    float leafy=smoothstep(.15,.29,t.b),lt=max(t.b-.28,0.)/.72*mix(1.4,1.0,float(vId>>16&255)/255.); alb=mix((vId>>10&63)==2?vec3(.42,.41,.38):vec3(.085,.070,.056),desat(vC.rgb,.86)*lt,leafy); wrap=.45; rough=.72; spec=.03; alb*=mix(1.,.8,uWet); ao=mix(.45,1.,smoothstep(-.9,.35,vUV.y/D.y)); dye=vec3(1.06,.94,.70);
-    sunv=uSunCol.g>.002?shadowAt(vP+N*3.2+uSun*1.4,uSun):0.; float back=max(dot(-N,uSun),0.)*.55+pow(max(dot(-V,uSun),0.),4.)*.8; emi+=alb*vec3(1.05,1.,.55)*uSunCol*(back*sunv*.62*leafy); }      // the point that is shaded lies on the skin of the crown, not on the card, or the tree would stand half in its own shadow
+    float leafy=smoothstep(.15,.29,t.b),lt=max(t.b-.28,0.)/.72*mix(1.4,1.15,float(vId>>16&255)/255.); alb=mix((vId>>10&63)==2?vec3(.42,.41,.38):vec3(.085,.070,.056),desat(vC.rgb,.86)*lt,leafy); wrap=.45; rough=.72; spec=.03; emi=vec3(0.); alb*=mix(1.,.8,uWet); ao=mix(.45,1.,smoothstep(-.9,.35,vUV.y/D.y)); dye=vec3(1.06,.94,.70);
+    sunv=uSunCol.g>.002?shadowAt(vP+N*3.2+uSun*1.4,uSun):0.; float back=max(dot(-N,uSun),0.)*.55+pow(max(dot(-V,uSun),0.),4.)*.8; emi+=alb*vec3(1.05,1.,.55)*uSunCol*(back*sunv*.62*leafy); }      // the point that is shaded lies on the skin of the crown, not on the card, or the tree would stand half in its own shadow. Where it has burnt only the trunk is left
   else {                                         // chain link
     vec2 g=vec2(uv.x+uv.y,uv.x-uv.y)/.085; vec2 f=abs(fract(g)-.5); float d=.5-max(f.x,f.y); float k=fw/.085; alpha=mix(1.-smoothstep(.10-k*.7,.10+k*.7,d),.36,smoothstep(.20,.50,k)); if(alpha<.06) discard; metal=.7; rough=.45;
   }
@@ -2432,6 +2432,7 @@ struct GpuMesh {
   GLuint vao = 0, vb = 0, ib = 0;
   const GpuMesh *caster = nullptr;  // a simpler mesh of the same outline that casts the shadow in its place
   bool shared = false;              // its buffers belong to many, see share()
+  uint32_t bytes = 0;               // what it takes up with the graphics card
   mutable GLuint vaoI = 0;
   GLsizei n = 0;
   std::vector<Chunk> ch;
@@ -2460,6 +2461,7 @@ struct GpuMesh {
   }
   void know(const Cooked &m) {  // from here on it is drawn
     ch = m.ch;
+    bytes = (uint32_t)(m.v.size() * sizeof(GVtx) + m.i.size() * 4);
     wall = m.wall;
     c = (m.lo + m.hi) * .5f;
     h = (m.hi - m.lo) * .5f;
@@ -2497,30 +2499,36 @@ struct GpuMesh {
   void upload(const Mesh &m) { commit(cook(m, 0)); }  // small things that repeat; tiles are cooked with a grain
   // Puts many meshes that stay for good into one pair of buffers, the parts of one family and one level side by side: neighbours that are seen together are drawn with a single call. Whoever
   // looks at the whole city from the mountain would need thousands of them otherwise.
-  static void share(const std::vector<Cooked> &src, const std::vector<GpuMesh *> &to) {
-    std::vector<GVtx> v;
-    std::vector<uint32_t> idx, base;
+  static void share(std::vector<Cooked> &src, const std::vector<GpuMesh *> &to) {
+    std::vector<char> there(src.size());
     size_t nv = 0;
-    for (const Cooked &m : src) nv += m.v.size();
-    v.reserve(nv);
-    for (size_t s = 0; s < src.size(); s++) base.push_back((uint32_t)v.size()), v.insert(v.end(), src[s].v.begin(), src[s].v.end());
+    uint32_t ni = 0;
     for (size_t s = 0; s < src.size(); s++)
-      if (!src[s].i.empty()) to[s]->know(src[s]);
+      if (there[s] = !src[s].i.empty(); there[s]) to[s]->know(src[s]), nv += src[s].v.size();
     for (int f = 0; f < FM_N; f++)
       for (int l = 0; l < LODS; l++)
         for (size_t s = 0; s < src.size(); s++)
-          for (size_t c = 0; c < src[s].ch.size(); c++) {
-            const Chunk &q = src[s].ch[c];
-            if (q.fam != f) continue;
-            to[s]->ch[c].first[l] = (uint32_t)idx.size();
-            for (uint32_t k = 0; k < q.n[l]; k++) idx.push_back(src[s].i[q.first[l] + k] + base[s]);
-          }
+          for (Chunk &q : to[s]->ch)
+            if (there[s] && q.fam == f) q.first[l] = ni, ni += q.n[l];
+    std::vector<GVtx> v;
+    std::vector<uint32_t> idx(ni);
+    v.reserve(nv);
+    for (size_t s = 0; s < src.size(); s++) {  // each one is given back as soon as it has been copied
+      if (!there[s]) continue;
+      const uint32_t base = (uint32_t)v.size();
+      Cooked m = std::move(src[s]);
+      src[s] = Cooked();
+      v.insert(v.end(), m.v.begin(), m.v.end());
+      for (size_t c = 0; c < m.ch.size(); c++)
+        for (int l = 0; l < LODS; l++)
+          for (uint32_t k = 0; k < m.ch[c].n[l]; k++) idx[to[s]->ch[c].first[l] + k] = m.i[m.ch[c].first[l] + k] + base;
+    }
     GpuMesh one;
     one.begin();
     glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(GVtx), v.data(), GL_STATIC_DRAW);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * 4, idx.data(), GL_STATIC_DRAW);
     for (size_t s = 0; s < src.size(); s++)
-      if (GpuMesh *m = to[s]; !src[s].i.empty()) m->vao = one.vao, m->vb = one.vb, m->ib = one.ib, m->shared = true;  // who has nothing yet will get buffers of its own
+      if (GpuMesh *m = to[s]; there[s]) m->vao = one.vao, m->vb = one.vb, m->ib = one.ib, m->shared = true;  // who has nothing yet will get buffers of its own
   }
   void flow(const std::vector<const Mesh *> &parts, const mat4 *map) {  // all that moves
     static Cooked o;
@@ -2536,7 +2544,7 @@ struct GpuMesh {
     }
     vao = vaoI = vb = ib = 0;
     shared = false;
-    n = 0;
+    n = 0, bytes = 0;
     ch.clear();
     wall.clear();
   }
@@ -5330,6 +5338,9 @@ static const NjLand &njLand() {
 // Knuckle Mountain and the long ridge it belongs to begin behind the town. hillBase() is the bare land as a formula, good for any place, so that the horizon can go on where the net ends.
 // Hills is the net of heights over all that can be reached, with roads and trails cut into it: whatever walks or rolls there stands on its triangles, and the same triangles are drawn.
 static const vec2 LAKE{-2430, 235};
+// The leap: where a track straight down the hill crosses the road, runs up a deck and ends in the air; the way it goes there. The others: what people have built.
+static const vec2 LEAP{-2600, -34}, LEAP_WAY{.534f, .845f}, CABIN{-2589, 148}, LOOKOUT{-3008, -303}, MAST{-3024, -314}, CAMP{-3462, -311}, PAD{-2992.5f, -303};
+static const float PAD_Y = 375.8f;  // a level rock beside the lookout, big enough for a helicopter
 static const float LAKE_Y = 47, HILL_X = -1985;  // the level of Lake Wannago; west of HILL_X the land is no longer flat
 static float lakeEdge(float x, float z) {        // 0 in the middle of the lake, 1 at its shore, more outside
   const float dx = (x - LAKE.x) / 1.25f, dz = z - LAKE.y, r = sqrtf(dx * dx + dz * dz);
@@ -5476,7 +5487,7 @@ struct HillLine {
     return s;
   }
 };
-enum HillRoad { HR_UP, HR_LAKE, HR_TOWN, HR_LANDING, HR_LOT, HR_FIRE, HR_SHORE, HR_FALLS, HR_RIM, HR_HOGBACK, HR_COP, HR_HAWK, HR_TOP, HR_N };  // LOT, SHORE: where one parks below the top and at the lake
+enum HillRoad { HR_UP, HR_LAKE, HR_TOWN, HR_LANDING, HR_LOT, HR_FIRE, HR_SHORE, HR_FALLS, HR_RIM, HR_HOGBACK, HR_COP, HR_HAWK, HR_TOP, HR_LEAP, HR_PAD, HR_N };  // LOT, SHORE: where one parks below the top and at the lake
 static const float LOT_Y = 331, SHORE_Y = 50;
 static const vec2 ROAD_UP[] = {{-1958, -760}, {-1996, -760}, {-2018, -763}, {-2038, -771}, {-2056, -783}, {-2071, -800}, {-2081, -819}, {-2088, -840}, {-2096, -861}, {-2103, -881},
     {-2111, -902}, {-2118, -923}, {-2134, -936}, {-2156, -932}, {-2176, -924}, {-2197, -920}, {-2219, -919}, {-2241, -916}, {-2261, -908}, {-2279, -895}, {-2297, -882}, {-2314, -868},
@@ -5837,8 +5848,14 @@ Hills::Hills() {
   lay("SLEEPING COP TRAIL", HK_TRAIL, TAB(TRAIL_COP), 1.1f, 2, .32f, 0, 0, {});
   lay("HAWK TRAIL", HK_TRAIL, TAB(TRAIL_HAWK), 1.1f, 1, .42f, 0, 0, {});
   lay("SUMMIT PATH", HK_TRAIL, TAB(TRAIL_TOP), 1.3f, 1, .48f, LOT_Y, 0, {&lot});
+  std::vector<vec2> down;  // the run-up to the leap
+  for (float s = -186; s < -4; s += 13) down.push_back(LEAP + LEAP_WAY * s);
+  lay("LAKE WANNAGO LEAP", HK_TRAIL, down.data(), (int)down.size(), 2.0f, 4, .38f, 0, 0, {&line[HR_UP]});
   carve(HR_FIRE, HR_FALLS, .7f, 1.2f, .75f, 18, dirt, true);
-  carve(HR_FALLS, HR_N, .3f, 1.3f, .9f, 9, dirt, true);
+  carve(HR_FALLS, HR_PAD, .3f, 1.3f, .9f, 9, dirt, true);
+  std::vector<int8_t> bare(g.size(), 127);  // it is rock, not a track
+  level("LANDING ROCK", HK_TRAIL, PAD - vec2{1, 0}, PAD + vec2{1, 0}, PAD_Y, 9.4f);
+  carve(HR_PAD, HR_N, .8f, 1.0f, .8f, 14, bare, true);
   for (HillLine &l : line) l.divide();
 #undef TAB
   h.resize(g.size());
@@ -5852,6 +5869,15 @@ struct Vista {
   float far;
 };
 static const Vista VISTAS[] = {{{-2952, -436}, {1, 0}, 120}, {{-2602, -30}, {.18f, .98f}, 150}, {{-2296, 236}, {-1, 0}, 30}};
+// What people have put there and the plants keep away from: how much may grow at a place, 0 .. 1.
+static float hillYard(float x, float z) {
+  const vec2 q{x, z}, e = q - LEAP;
+  const float s = dot(e, LEAP_WAY), o = fabsf(e.x * LEAP_WAY.y - e.y * LEAP_WAY.x);
+  float g = s > -185 && s < 20 ? smooth(4.6f, 6.8f, o) : 1;
+  static const struct { vec2 c; float r; } Y[] = {{CABIN, 9}, {LOOKOUT, 11}, {MAST, 7}, {CAMP, 8}, {PAD, 17}, {{-2274, 250}, 9}, {{-2290, 243}, 6}, {{-2985, -422}, 7}};
+  for (auto &c : Y) g = std::min(g, smooth(c.r - 2, c.r, len(q - c.c)));
+  return g;
+}
 struct HillSpot {
   float wood, rock, steep, tone;  // how dense the trees stand and how much bare rock there is, 0 .. 1; metres down a metre; brighter or darker than its neighbours, 0 .. 1
 };
@@ -5864,7 +5890,7 @@ static HillSpot hillSpot(float x, float z) {
   o.tone = sat(.25f + .5f * f + .5f * (landNoise(x * .37f, z * .37f) - .5f));
   o.rock = std::max(smooth(.62f, .98f, o.steep + .34f * (f - .5f) + .16f * smooth(280, 350, y)), smooth(74, 52, knob + 16 * (f - .5f)));
   float k = smooth(.74f, .61f, n) * (.70f + .45f * m) * smooth(1.08f, 1.30f, lakeEdge(x, z)) * lerp(1.f, .16f, smooth(285, 352, y)) * smooth(1.25f, .85f, o.steep) * smooth(HILL_X + 4, HILL_X - 24, x) * (1 - .6f * o.rock);
-  k *= smooth(1.4f, 4.2f, H.toRoad(x, z)) * smooth(.3f, 2.1f, H.toDirt(x, z));
+  k *= smooth(1.4f, 4.2f, H.toRoad(x, z)) * smooth(.3f, 2.1f, H.toDirt(x, z)) * hillYard(x, z);
   for (const Vista &v : VISTAS) {
     const vec2 e = vec2{x, z} - v.p;
     const float along = dot(e, v.out), side = fabsf(e.x * v.out.y - e.y * v.out.x);
@@ -7374,7 +7400,7 @@ struct Woods {
       for (int i = (int)floorf(x0 / G); i <= (int)floorf(x1 / G); i++) {
         Rng r((uint32_t)i * 83492791u ^ (uint32_t)j * 19349663u ^ 0x9e37u);
         const float x = (i + r.f()) * G, z = (j + r.f()) * G, u = r.f(), L = lakeEdge(x, z);
-        if (x < x0 || x >= x1 || z < z0 || z >= z1 || x > HILL_X - 4 || L < .97f || H.toRoad(x, z) < .5f || H.toDirt(x, z) < .15f) continue;
+        if (x < x0 || x >= x1 || z < z0 || z >= z1 || x > HILL_X - 4 || L < .97f || hillYard(x, z) < .5f || H.toRoad(x, z) < .5f || H.toDirt(x, z) < .15f) continue;
         const HillSpot s = hillSpot(x, z);
         if (s.steep > 1.1f) continue;
         const float clump = landNoise(x * .11f, z * .11f + 50), w = smooth(.12f, .5f, s.wood), way = std::min(H.toRoad(x, z), H.toDirt(x, z) + .8f);
@@ -7660,6 +7686,7 @@ enum PropKind {
   PR_CART,
   PR_PLANTER,
   PR_TOLLARM,
+  PR_VIEWER,
   PR_COUNT
 };
 struct Prop {
@@ -7685,7 +7712,7 @@ static const PropDef PROPS[PR_COUNT] = {{"LAMP POST", 90, .12f, 7.2f, true}, {"S
                                         {"SIGN POST", 16, .06f, 2.6f, true}, {"SIGNAL", 120, .14f, 5, true},     {"SIGNAL", 70, .1f, 3.6f, true},
                                         {"NEWS BOX", 28, .28f, 1.1f, true},  {"NEWS BOX", 28, .28f, 1.1f, true}, {"NEWS BOX", 28, .28f, 1.1f, true},
                                         {"SCAFFOLD", 160, 1.6f, 3.5f, true}, {"NEWSSTAND", 0, 2, 2.6f, true},    {"FOOD CART", 260, 1.2f, 2.3f, true},
-                                        {"PLANTER", 90, .5f, 1.1f, true},    {"TOLL ARM", 9, 1.6f, 1.2f, true}};
+                                        {"PLANTER", 90, .5f, 1.1f, true},    {"TOLL ARM", 9, 1.6f, 1.2f, true},   {"COIN VIEWER", 45, .16f, 1.45f, true}};
 
 struct Kit {
   Mesh mesh, glass;
@@ -15750,6 +15777,24 @@ struct Kit {
       case PR_TOLLARM:
         tollArm();
         break;
+      case PR_VIEWER: {  // binoculars on a pillar, looking along x
+        MB m = mb();
+        m.st = S(0x6a7a80, M_METAL, .45f, 0, .5f);
+        m.cyl({0, 0, 0}, {0, .06f, 0}, .24f, .22f, 14), m.cyl({0, .06f, 0}, {0, 1.12f, 0}, .10f, .07f, 12);
+        m.box({0, 1.20f, 0}, {.09f, .11f, .10f});
+        m.st = S(0x8a9aa0, M_METAL, .35f, 0, .6f);
+        m.roundBox({-.02f, 1.38f, 0}, {.17f, .12f, .20f}, .05f);
+        for (float s : {-.10f, .10f}) {
+          m.cyl({.14f, 1.39f, s}, {.31f, 1.40f, s}, .080f, .092f, 12), m.cyl({-.18f, 1.38f, s * .72f}, {-.27f, 1.38f, s * .72f}, .042f, .046f, 10);
+          m.st = S(0x101418, M_PLAIN, .12f);
+          m.cyl({.305f, 1.40f, s}, {.315f, 1.40f, s}, .080f, .080f, 12);
+          m.st = S(0x8a9aa0, M_METAL, .35f, 0, .6f);
+        }
+        m.st = S(0xd8b04a, M_METAL, .4f, 0, .4f);
+        m.box({-.095f, 1.20f, 0}, {.012f, .05f, .05f});
+        solid(SOL_CYL, {0, 0, 0}, {.17f, 0, .17f}, 0, 0, 1.45f, 1.45f, SF_METAL, true);
+        break;
+      }
       default:
         break;
     }
@@ -29066,7 +29111,7 @@ struct Kit {
       o.n = norm(vec3{(H.node(l, b) - H.node(r, b)) / (2.f * (r - l)), 1, (H.node(a, u) - H.node(a, d)) / (2.f * (d - u))});
       const HillSpot s = hillSpot(o.p.x, o.p.z);
       o.road = H.road[q] / 16.f, o.dirt = H.dirt[q] / 16.f, o.c = {smooth(.10f, .42f, s.wood), s.rock, 0}, o.tone = s.tone, o.roof = 0;
-      if (far_ && (o.roof = roofAt(o.p.x, o.p.z, s.wood)) > 0) o.hue = Woods::roofHue(o.p.x, o.p.z, o.p.y);
+      if (far_ && (o.roof = roofAt(o.p.x, o.p.z, s.wood) * (step == 2 && (a % N == 0 || b % N == 0) ? .45f : 1.f)) > 0) o.hue = Woods::roofHue(o.p.x, o.p.z, o.p.y);
       return o;
     }
     static uint32_t land(MB &m, const Pt &q) {
@@ -29265,11 +29310,13 @@ struct Kit {
       ground(2, false);
       lake(8);
       plant();
+      places(true);
     }
     void far_() {
       ground(4, true);
       lake(16);
       cards(1);
+      places(false);
     }
     // Several tiles in one, as one sees them from the city: a few calls for the whole mountain.
     void massif() {
@@ -29280,7 +29327,507 @@ struct Kit {
           ground(8, true);
           lake(32);
           cards(.62f);
+          deck(false), mast(false);
         }
+    }
+
+    // ---- what people have put there ----
+    enum Board { B_PARK, B_LAKE, B_VIEW, B_TOP, B_BEND, B_LANDING, B_DEER, B_KEEP, B_RULES, B_LEAP, B_CABIN, B_CAMP, B_TRAIL, BOARDS = B_TRAIL + 6 };
+    inline static vec4 board[BOARDS];
+    static void paint() {
+      auto &A = gAtlas;
+      const unsigned brown = 0x5a3a22, cream = 0xf0e4c4, gold = 0xd8b04a;
+      board[B_PARK] = A.add(460, 210, [=](Paint &p) {
+        p.all(brown), p.frame(cream, 8, 5);
+        p.text("KNUCKLE MOUNTAIN", F_ROCK, 50, 230, 138, cream, 420);
+        p.text("STATE PARK", F_ROCK, 38, 230, 84, cream, 300);
+        p.text("PLEASE DO NOT FEED THE BIKERS", F_HELV, 18, 230, 38, gold, 400);
+      });
+      board[B_LAKE] = A.add(400, 100, [](Paint &p) {
+        p.all(0x14502c), p.frame(0xf4f4ee, 5, 4);
+        p.text("LAKE WANNAGO", F_HELV, 40, 176, 50, 0xf4f4ee, 300);
+        p.poly(0xf4f4ee, {{340, 62}, {362, 62}, {362, 78}, {388, 50}, {362, 22}, {362, 38}, {340, 38}});
+      });
+      board[B_VIEW] = A.add(320, 90, [=](Paint &p) { p.all(brown), p.frame(cream, 5, 4), p.text("SCENIC OVERLOOK", F_ROCK, 32, 160, 45, cream, 290); });
+      board[B_TOP] = A.add(300, 190, [=](Paint &p) {
+        p.all(brown), p.frame(cream, 6, 4);
+        p.text("THE KNUCKLE", F_ROCK, 36, 150, 142, cream, 260);
+        p.text("ELEVATION 1243 FT", F_HELV, 25, 150, 96, cream, 260);
+        p.text("YOU CAN SEE YOUR", F_HELV, 19, 150, 58, gold, 260);
+        p.text("PROBLEMS FROM HERE", F_HELV, 19, 150, 32, gold, 260);
+      });
+      board[B_BEND] = A.add(90, 110, [](Paint &p) { p.all(0xf2c21a), p.poly(0x141414, {{18, 100}, {42, 100}, {74, 55}, {42, 10}, {18, 10}, {50, 55}}); });
+      board[B_LANDING] = A.add(260, 230, [=](Paint &p) {
+        p.all(brown), p.frame(cream, 6, 4);
+        p.text("BOAT LANDING", F_ROCK, 30, 130, 192, cream, 230);
+        static const char *s[] = {"NO SWIMMING", "NO DIVING", "NO WASHING OF CARS", "FISH AT OWN RISK"};
+        for (int i = 0; i < 4; i++) p.text(s[i], F_HELV, 20, 130, 146 - i * 36.f, cream, 230);
+      });
+      board[B_DEER] = A.add(200, 200, [](Paint &p) {
+        p.all(0xf2c21a), p.frame(0x141414, 7, 5);
+        p.text("DEER", F_IMPACT, 52, 100, 138, 0x141414, 170);
+        p.text("NEXT 3 MILES", F_HELV, 24, 100, 88, 0x141414, 170);
+        p.text("THEY WERE HERE FIRST", F_HELV, 14, 100, 50, 0x141414, 170);
+      });
+      board[B_KEEP] = A.add(180, 120, [](Paint &p) { p.all(0xf0ece2), p.frame(0xb02018, 6, 4), p.text("WATERSHED", F_HELV, 26, 90, 82, 0xb02018, 156), p.text("KEEP OUT", F_IMPACT, 34, 90, 40, 0x141414, 156); });
+      board[B_RULES] = A.add(300, 200, [=](Paint &p) {
+        p.all(0x3a4a30), p.frame(cream, 6, 4);
+        p.text("FIRE DANGER TODAY", F_ROCK, 27, 150, 156, cream, 270);
+        p.text("YES", F_IMPACT, 84, 150, 86, 0xff7a2a, 200);
+        p.text("ONLY YOU CAN PREVENT YOU", F_HELV, 16, 150, 26, cream, 270);
+      });
+      board[B_LEAP] = A.add(320, 130, [](Paint &p) {
+        p.all(0x7c6446);
+        p.text("LAKE WANNAGO LEAP", F_MARK, 34, 160, 92, 0xf4ecd8, 300);
+        p.text("bring a towel", F_MARK, 30, 160, 42, 0xf4ecd8, 280);
+      });
+      board[B_CABIN] = A.add(260, 110, [=](Paint &p) {
+        p.all(0x6e4a2c), p.frame(cream, 4, 3);
+        p.text("GONE FISHING", F_ROCK, 32, 130, 74, cream, 236);
+        p.text("SINCE 1987", F_HELV, 20, 130, 32, gold, 200);
+      });
+      board[B_CAMP] = A.add(260, 110, [=](Paint &p) {
+        p.all(0x6e4a2c), p.frame(cream, 4, 3);
+        p.text("CAMPING BY PERMIT", F_ROCK, 25, 130, 74, cream, 236);
+        p.text("SNORING BY AGREEMENT", F_HELV, 16, 130, 34, gold, 230);
+      });
+      static const char *TRAIL[] = {"FALLS TRAIL", "CARDIAC TRAIL", "HOGBACK TRAIL", "SLEEPING COP TRAIL", "HAWK TRAIL", "SUMMIT PATH"};
+      for (int i = 0; i < 6; i++) board[B_TRAIL + i] = A.add(300, 56, [=](Paint &p) { p.all(0x6e4a2c), p.frame(cream, 4, 3), p.text(TRAIL[i], F_ROCK, 26, 150, 28, cream, 278); });
+    }
+    bool here(float x, float z) const { return t.has(x, z); }
+    vec3 on(float x, float z, float up = 0) const { return {x, H.y(x, z) + up, z}; }
+    void box(vec3 c, vec3 h, float yaw, Finish f, int surf = -1, bool thin = false) {  // c: middle, h: half sizes
+      MB m = k.mb();
+      m.X = mAt(c, yaw);
+      m.st = f;
+      m.box({0, 0, 0}, h);
+      if (surf >= 0) k.solid(SOL_BOX, c, {h.x, 0, h.z}, yaw, c.y - h.y, c.y + h.y, c.y + h.y, surf, thin);
+    }
+    static Finish timber(unsigned c = 0x5e4a36) { return S(c, M_WOOD, .9f, 0, .6f); }
+    static Finish planks(unsigned c = 0x8a7a62) { return S(c, M_WOOD, .85f, 0, .5f); }
+    // A board on posts at p, its face towards yaw, w by h metres, its lower edge `up` above the ground.
+    void sign(float x, float z, float yaw, float w, float h, int b, float up, bool wood = true, bool both = false) {
+      if (!here(x, z)) return;
+      const vec3 p = on(x, z);
+      MB m = k.mb();
+      m.X = mAt(p, yaw - PI / 2);
+      m.st = wood ? timber() : S(0x8a9092, M_METAL, .5f);
+      const float r = wood ? .075f : .035f;
+      if (w > .9f)
+        for (float s : {-w * .5f + .08f, w * .5f - .08f}) m.cyl({s, -.7f, 0}, {s, up + h + (wood ? .12f : 0), 0}, r, r, wood ? 8 : 6);
+      else
+        m.cyl({0, -.7f, 0}, {0, up + h, 0}, r, r, wood ? 8 : 6);
+      m.st = wood ? S(0x5a3a22, M_WOOD, .9f, 0, .35f) : S(0x7c8084, M_METAL, .5f);
+      m.box({0, up + h * .5f, r + .025f}, {w * .5f, h * .5f, .022f});
+      Kit::decal(m, {-w * .5f + .02f, up + .02f, r + .050f}, {w - .04f, 0, 0}, {0, h - .04f, 0}, board[b]);
+      if (both) Kit::decal(m, {w * .5f - .02f, up + .02f, r + .001f}, {-w + .04f, 0, 0}, {0, h - .04f, 0}, board[b]);
+      k.solid(SOL_BOX, p, {std::max(.06f, w * .5f), 0, .08f}, yaw - PI / 2, p.y, p.y + up + h, p.y + up + h, wood ? SF_WOOD : SF_METAL, true);
+    }
+    // The same beside a road or trail: s metres along, off to the right (left below 0), its face to whoever comes; back: from the far end.
+    void by(int l, float s, float off, float w, float h, int b, float up, bool wood = true, bool back = false) {
+      vec3 q, d;
+      H.line[l].at(back ? H.line[l].d.back() - s : s, q, d);
+      if (back) d = d * -1.f;
+      const vec3 p = q + vec3{-d.z, 0, d.x} * off;
+      sign(p.x, p.z, atan2f(-d.z, -d.x), w, h, b, up, wood);
+    }
+    void guard(const std::vector<vec3> &p, float s) {  // steel rail on posts, its broad face to the road; s: which side of the road it is on
+      if (p.size() < 4) return;
+      MB m = k.mb();
+      std::vector<vec3> top;
+      for (size_t i = 0; i < p.size(); i++) {
+        const vec3 d = norm(flat(p[std::min(p.size() - 1, i + 1)] - p[i ? i - 1 : 0])), in = vec3{-d.z, 0, d.x} * -s;
+        m.st = timber(0x6a5a48);
+        if (i % 2 == 0) m.box(p[i] + vec3{0, .02f, 0}, {.075f, .70f, .075f}, 4);
+        top.push_back(p[i] + vec3{0, .79f, 0});
+        if (!i) continue;
+        const vec3 a = p[i - 1] + in * .10f, b = p[i] + in * .10f;
+        m.st = S(0xa4a8a8, M_METAL, .45f, 0, .7f);
+        static const float Y_[] = {.44f, .50f, .56f, .62f, .68f, .74f}, O_[] = {0, .045f, .045f, .0f, .045f, .045f};
+        for (int j = 0; j < 5; j++) {
+          const vec3 u0 = in * O_[j] + vec3{0, Y_[j], 0}, u1 = in * O_[j + 1] + vec3{0, Y_[j + 1], 0};
+          s > 0 ? m.quad(b + u0, a + u0, a + u1, b + u1) : m.quad(a + u0, b + u0, b + u1, a + u1);
+        }
+        k.slope(p[i - 1], p[i], .10f, .5f, .76f, SF_METAL, true, .05f);
+      }
+      k.rail(top, SF_METAL, "Guard Rail");
+    }
+    // Rails where the land falls away beside the road, arrows in the sharp bends, signs.
+    void roadside() {
+      for (int l = 0; l <= HR_LANDING; l++) {
+        const HillLine &q = H.line[l];
+        const int n = (int)q.p.size();
+        for (int e = 0; e < 2; e++) {
+          const float s = e ? 1.f : -1.f;
+          std::vector<vec3> run;
+          for (int i = 1; i + 1 < n; i++) {
+            const vec3 c = q.p[i], d = norm(flat(q.p[i + 1] - q.p[i - 1])), r{-d.z, 0, d.x}, g = c + r * (s * (q.hw[i] + 1.05f)), o = c + r * (s * (q.hw[i] + 6.5f));
+            const vec2 rim{c.x - LEAP.x, c.z - LEAP.y};
+            const bool in = here(c.x, c.z), drop = H.y(o.x, o.z) < c.y - 1.7f, open_ = len(rim) < 9 || H.toRoad(g.x, g.z) < .5f || H.toDirt(g.x, g.z) < 1.2f || q.d[i] < 9 || g.x > HILL_X;  // where one can drive on, or off
+            if (in && drop && !open_) run.push_back({g.x, H.y(g.x, g.z), g.z});
+            if (i + 2 == n || !(in && drop && !open_)) guard(run, s), run.clear();
+            if (e || !in || i % 3 || i < 6 || i + 6 >= n || l == HR_LANDING) continue;
+            const vec3 a = norm(flat(c - q.p[i - 5])), b = norm(flat(q.p[i + 5] - c));
+            const float turn = cross(a, b).y;
+            if (fabsf(turn) < .62f || dot(a, b) < -.5f) continue;
+            const vec3 p = c + r * ((turn > 0 ? 1.f : -1.f) * (q.hw[i] + 1.9f)), in_ = norm(flat(c - p));  // on the outside of the bend
+            if (H.toRoad(p.x, p.z) > .6f) sign(p.x, p.z, atan2f(in_.z, in_.x), .55f, .68f, B_BEND, .9f, false, true);
+          }
+        }
+      }
+      by(HR_UP, 66, 7.4f, 3.4f, 1.55f, B_PARK, .9f);
+      by(HR_UP, 128, 6.8f, 1.0f, 1.0f, B_DEER, 1.5f, false);
+      by(HR_UP, 140, 6.9f, 2.2f, .55f, B_LAKE, 1.7f, false);
+      by(HR_LAKE, 700, 6.8f, 1.0f, 1.0f, B_DEER, 1.5f, false);
+      by(HR_LANDING, 40, 6.2f, 1.8f, 1.2f, B_RULES, .9f);
+      by(HR_LANDING, 96, 6.4f, 1.5f, 1.3f, B_LANDING, .9f);
+      by(HR_UP, 4238 - 60, 7, 1.9f, .52f, B_VIEW, 1.2f);
+      for (int i = 0; i < 6; i++)
+        for (int e = 0; e < 2; e++) by(HR_FALLS + i, 5, 1.9f, 1.25f, .24f, B_TRAIL + i, 1.25f, true, e);
+    }
+    void viewer(float x, float z, float yaw, float up = 0) {
+      if (here(x, z)) k.prop(PR_VIEWER, on(x, z, up), yaw);
+    }
+    void picnic(float x, float z, float yaw) {
+      if (!here(x, z)) return;
+      const vec3 p = on(x, z);
+      const Finish w = planks(0x8a6a44);
+      auto at = [&](float a, float y, float b) { return p + yawDir(yaw) * a + vec3{-sinf(yaw), 0, cosf(yaw)} * b + vec3{0, y, 0}; };
+      box(at(0, .74f, 0), {.95f, .03f, .38f}, yaw, w, SF_WOOD, true);
+      for (float s : {-1.f, 1.f}) {
+        box(at(0, .44f, s * .72f), {.95f, .025f, .14f}, yaw, w, SF_WOOD, true);
+        box(at(s * .65f, .30f, 0), {.05f, .42f, .07f}, yaw, w), box(at(s * .65f, .40f, 0), {.04f, .04f, .80f}, yaw, w);
+        k.rail({at(-.95f, .47f, s * .86f), at(.95f, .47f, s * .86f)}, SF_WOOD, "Picnic Bench");
+      }
+      k.rail({at(-.95f, .77f, .38f), at(.95f, .77f, .38f)}, SF_WOOD, "Picnic Table");
+    }
+    // Straight down the hill, over the road and off a deck of planks that stands out over the edge: three hundred and seventy feet below lies the lake.
+    void leap(bool fine) {
+      const vec3 d{LEAP_WAY.x, 0, LEAP_WAY.y}, r{-d.z, 0, d.x};
+      const float yaw = atan2f(d.z, d.x), from = 8.6f, L0 = 4.6f, L = 12, H0 = .72f, H1 = 3.25f, w = 2.6f, y0 = H.y(LEAP.x + d.x * from, LEAP.y + d.z * from);  // clear of the road; gently at first, then steeply
+      const vec3 a{LEAP.x + d.x * from, y0 - .02f, LEAP.y + d.z * from}, c = a + d * L0 + vec3{0, H0, 0}, b = a + d * L + vec3{0, H1, 0};
+      auto at = [&](float u) { return u * L < L0 ? lerp(a, c, u * L / L0) : lerp(c, b, (u * L - L0) / (L - L0)); };
+      if (!here(a.x, a.z)) return;
+      MB m = k.mb();
+      m.st = planks(0x97815f);
+      for (int i = 0, n = fine ? 24 : 2; i < n; i++) {
+        const vec3 p = at((float)i / n), q = at((i + (fine ? .93f : 1.f)) / n);
+        m.quad(p + r * w, q + r * w, q - r * w, p - r * w), m.quad(p - r * w, q - r * w, q + r * w, p + r * w);
+      }
+      m.st = timber();
+      for (float s : {-1.f, 0.f, 1.f}) {
+        const vec3 o = r * (s * (w - .2f)) - vec3{0, .16f, 0};
+        Kit::strut(m, a + o, c + o, .07f, .13f), Kit::strut(m, c + o, b + o, .07f, .13f);
+      }
+      for (float u : {.35f, .68f, .97f})
+        for (float s : {-1.f, 1.f}) {
+          const vec3 p = at(u) + r * (s * (w - .2f));
+          m.cyl({p.x, H.y(p.x, p.z) - .8f, p.z}, p - vec3{0, .2f, 0}, .11f, .11f, 8);
+          if (fine && u > .5f) Kit::strut(m, {p.x, H.y(p.x, p.z) + .3f, p.z}, at(u) - r * (s * (w - .2f)) - vec3{0, .3f, 0}, .04f, .09f);
+        }
+      if (!fine) return;
+      k.solid(SOL_WEDGE, (a + c) * .5f, {L0 * .5f, 0, w}, yaw, y0 - 1.5f, y0, y0 + H0, SF_WOOD);
+      k.solid(SOL_WEDGE, (c + b) * .5f, {(L - L0) * .5f, 0, w}, yaw, y0 - 1.5f, y0 + H0, y0 + H1, SF_WOOD);
+      k.rail({b + r * w, b - r * w}, SF_WOOD, "The Leap");
+      sign(a.x - r.x * 5.4f, a.z - r.z * 5.4f, yaw + PI, 1.7f, .68f, B_LEAP, 1.0f);
+      sign(a.x + r.x * 6, a.z + r.z * 6, yaw + PI, 1.9f, .52f, B_VIEW, 1.2f);
+      viewer(a.x + r.x * 8.5f, a.z + r.z * 8.5f, yaw), viewer(a.x + r.x * 11, a.z + r.z * 11, yaw);
+    }
+    void lot() {  // where the road ends below the top
+      if (!here(-2984, -436)) return;
+      static const struct { float x, z, yaw; int kind; unsigned c; } CARS[] = {{-3006, -440, .35f, VK_SUV, 0x2c4a34}, {-3009, -436.6f, .35f, VK_COMPACT, 0xd8c8a0}, {-2979, -451.5f, 1.25f, VK_SEDAN, 0x7a2a24}};
+      for (auto &c : CARS) k.lotCar(on(c.x, c.z), c.yaw, c.kind, c.c);
+      picnic(-2988, -423.5f, .32f), picnic(-2981, -420.8f, .30f);
+      k.prop(PR_BENCH, on(-2955.6f, -434), 0);
+      k.prop(PR_TRASH, on(-2974, -427)), k.prop(PR_PHONE, on(-2994, -444.8f), -PI / 2), k.prop(PR_LAMP, on(-2985, -449.5f), PI / 2);
+      viewer(-2953.6f, -438, 0), viewer(-2953.4f, -442, 0);
+      sign(-2968, -428.6f, -PI / 2, 1.9f, 1.2f, B_TOP, 1.0f);
+    }
+    void deck(bool fine) {  // the lookout on the top: a deck on posts over the rock, a roof, a flight of stairs
+      if (!here(LOOKOUT.x, LOOKOUT.y)) return;
+      float y = -1e9f;
+      for (float a : {-3.f, 3.f})
+        for (float b : {-3.f, 3.f}) y = std::max(y, H.y(LOOKOUT.x + a, LOOKOUT.y + b));
+      const float D = y + 2.9f;
+      const vec3 c{LOOKOUT.x, D, LOOKOUT.y};
+      const Finish w = planks(0x7e6244), post = timber();
+      MB m = k.mb();
+      m.st = w;
+      m.bbox({c.x - 3.2f, D - .14f, c.z - 3.2f}, {c.x + 3.2f, D, c.z + 3.2f});
+      m.st = post;
+      for (float a : {-3.f, 0.f, 3.f})
+        for (float b : {-3.f, 0.f, 3.f}) {
+          if (a == 0 && b == 0) continue;
+          const bool roof_ = a != 0 && b != 0;
+          m.cyl({c.x + a, H.y(c.x + a, c.z + b) - .5f, c.z + b}, {c.x + a, D + (roof_ ? 2.6f : 1.05f), c.z + b}, .10f, .09f, fine ? 8 : 4);
+          if (fine) k.solid(SOL_CYL, {c.x + a, 0, c.z + b}, {.12f, 0, .12f}, 0, y - 3, D + 1, D + 1, SF_WOOD, true);
+        }
+      m.st = S(0x5a4632, M_ROOF, .95f);
+      for (int i = 0; i < 4; i++) {
+        const float a = i * PI / 2;
+        const vec3 u{cosf(a), 0, sinf(a)}, v{-u.z, 0, u.x}, A = c + vec3{0, 2.5f, 0} + u * 3.7f - v * 3.7f, B = c + vec3{0, 2.5f, 0} + u * 3.7f + v * 3.7f, T = c + vec3{0, 4.2f, 0};
+        const uint32_t q = m.vert(A, u + vec3{0, 2, 0}, {0, 0});
+        m.vert(B, u + vec3{0, 2, 0}, {7.4f, 0}), m.vert(T, u + vec3{0, 2, 0}, {3.7f, 4}), m.tri(q, q + 1, q + 2);
+        const uint32_t e = m.vert(A, vec3{0, -1, 0}, {0, 0});
+        m.vert(B, {0, -1, 0}, {7.4f, 0}), m.vert(T, {0, -1, 0}, {3.7f, 4}), m.tri(e, e + 2, e + 1);
+      }
+      if (!fine) return;
+      {  // the level rock beside it: a circle and an H, long since pale
+        MB q = k.mb();
+        q.st = S(0xd8d2c0, M_PAINT, .7f);
+        const vec3 o{PAD.x, PAD_Y + .014f, PAD.y};
+        for (int i = 0; i < 40; i++) {
+          const float a = TAU * i / 40, b = TAU * (i + 1) / 40;
+          q.quad(o + vec3{cosf(b) * 6.6f, 0, sinf(b) * 6.6f}, o + vec3{cosf(b) * 7, 0, sinf(b) * 7}, o + vec3{cosf(a) * 7, 0, sinf(a) * 7}, o + vec3{cosf(a) * 6.6f, 0, sinf(a) * 6.6f});
+        }
+        auto bar = [&](float x0, float x1, float z0, float z1) { q.quad(o + vec3{x0, 0, z1}, o + vec3{x1, 0, z1}, o + vec3{x1, 0, z0}, o + vec3{x0, 0, z0}); };
+        bar(-2.2f, 2.2f, -1.7f, -1.1f), bar(-2.2f, 2.2f, 1.1f, 1.7f), bar(-.3f, .3f, -1.1f, 1.1f);
+      }
+      k.solidBox({c.x - 3.2f, D - .16f, c.z - 3.2f}, {c.x + 3.2f, D, c.z + 3.2f}, SF_WOOD);
+      struct Bar { vec3 a, b; };  // open where the stairs arrive, at the south west corner
+      for (const Bar &q : {Bar{{-3.1f, 0, -3.1f}, {3.1f, 0, -3.1f}}, Bar{{3.1f, 0, -3.1f}, {3.1f, 0, 3.1f}}, Bar{{-3.1f, 0, -3.1f}, {-3.1f, 0, 1.4f}}, Bar{{-3.1f, 0, 3.1f}, {3.1f, 0, 3.1f}}}) {
+        const vec3 a = c + q.a, b = c + q.b, d = norm(b - a);
+        const bool x = fabsf(d.x) > .5f;
+        m.st = post;
+        for (float u : {.45f, .75f, 1.05f}) m.box((a + b) * .5f + vec3{0, u, 0}, {x ? len(b - a) * .5f : .035f, .045f, x ? .035f : len(b - a) * .5f});
+        k.solid(SOL_BOX, (a + b) * .5f, {len(b - a) * .5f, 0, .06f}, atan2f(d.z, d.x), D, D + 1.1f, D + 1.1f, SF_WOOD, true);
+        k.rail({a + vec3{0, 1.12f, 0}, b + vec3{0, 1.12f, 0}}, SF_WOOD, "Lookout Railing");
+      }
+      viewer(c.x + 2.5f, c.z - .9f, 0, D - H.y(c.x + 2.5f, c.z - .9f)), viewer(c.x + 2.5f, c.z + 1.3f, 0, D - H.y(c.x + 2.5f, c.z + 1.3f));
+      // one straight flight along the west side down to the south, where the path comes up
+      const float zt = c.z + 3.2f, x = c.x - 3.95f;
+      float zb = zt, yb = D;
+      while (yb > H.y(x, zb) + .05f && zb < zt + 30) zb += .25f, yb = D - (zb - zt) * .60f;
+      const int n = std::max(2, (int)((D - yb) / .19f));
+      m.st = w;
+      m.bbox({c.x - 4.7f, D - .12f, c.z + 1.4f}, {c.x - 3.2f, D, zt});
+      k.solidBox({c.x - 4.7f, D - .14f, c.z + 1.4f}, {c.x - 3.2f, D, zt}, SF_WOOD);
+      for (int i = 0; i < n; i++) m.box({x, D - (D - yb) * (i + 1.f) / n, lerp(zt, zb, (i + .5f) / n)}, {.72f, .025f, (zb - zt) / n * .55f});
+      for (float s : {-.74f, .74f}) {
+        m.st = post;
+        Kit::strut(m, {x + s, D - .12f, zt}, {x + s, yb - .12f, zb}, .06f, .26f), Kit::strut(m, {x + s, D + .95f, zt}, {x + s, yb + .95f, zb}, .06f, .07f);
+        for (float u : {0.f, .5f, 1.f}) m.cyl({x + s, lerp(D, yb, u) - .4f, lerp(zt, zb, u)}, {x + s, lerp(D, yb, u) + .95f, lerp(zt, zb, u)}, .05f, .05f, 6);
+        k.slope({x + s, D, zt}, {x + s, yb, zb}, .05f, .3f, .95f, SF_WOOD, true);
+        k.rail({vec3{x + s, D + 1.0f, zt}, vec3{x + s, yb + 1.0f, zb}}, SF_WOOD, "Lookout Stairs");
+      }
+      k.solid(SOL_WEDGE, {x, 0, (zt + zb) * .5f}, {(zb - zt) * .5f, 0, .74f}, -PI / 2, yb - 1, yb, D, SF_WOOD);
+    }
+    void mast(bool fine) {  // of the radio station, with its red lamps
+      if (!here(MAST.x, MAST.y)) return;
+      const vec3 b = on(MAST.x, MAST.y);
+      MB m = k.mb();
+      const float hh = 46;
+      for (int i = 0; i < 3; i++) {
+        const float a = i * TAU / 3 + .3f, a2 = (i + 1) * TAU / 3 + .3f;
+        auto leg = [&](float ang, float y) { return b + vec3{cosf(ang), 0, sinf(ang)} * lerp(1.5f, .45f, y / hh) + vec3{0, y, 0}; };
+        for (int s = 0; s < 8; s++) {
+          const float y0 = hh * s / 8, y1 = hh * (s + 1) / 8;
+          m.st = S(s & 1 ? 0xe8e4da : 0xc8321f, M_METAL, .6f);
+          m.cyl(leg(a, y0) - vec3{0, s ? 0.f : 1.5f, 0}, leg(a, y1), .09f, .08f, fine ? 6 : 3, false);
+          for (int d = 0; d < (fine ? 2 : 1); d++) m.cyl(leg(a, lerp(y0, y1, d * .5f)), leg(a2, lerp(y0, y1, d * .5f + (fine ? .5f : 1.f))), .035f, .035f, 3, false);
+        }
+        if (fine) k.solid(SOL_CYL, leg(a, 0), {.12f, 0, .12f}, 0, b.y - 2, b.y + hh, b.y + hh, SF_METAL, true);
+      }
+      m.st = S(0xe8e4da, M_METAL, .5f);
+      m.cyl(b + vec3{0, hh, 0}, b + vec3{0, hh + 7, 0}, .06f, .03f, 5, false);
+      for (float y : {30.f, 38.f}) m.cyl(b + vec3{.9f, y, 0}, b + vec3{1.35f, y, .1f}, .75f, .75f, fine ? 14 : 7);
+      m.st = S(0xff3020, M_GLOW, .5f, 1);
+      for (float y : {hh + 7.1f, 24.f}) m.ball(b + vec3{0, y, 0}, {.30f, .36f, .30f}, 8, 6);
+      box(on(b.x - 4.5f, b.z + 1.5f, 1), {1.6f, 1.6f, 1.2f}, .2f, S(0xa8a698, M_CORRUGATE, .7f), fine ? SF_METAL : -1);
+    }
+    // A cabin of logs with a porch towards the lake, its base in the slope.
+    void cabin(bool fine) {
+      if (!here(CABIN.x, CABIN.y)) return;
+      const float yaw = atan2f(LAKE.y - CABIN.y, LAKE.x - CABIN.x), L = 4.4f, W_ = 3.2f, h = 2.7f;
+      float y = -1e9f;
+      for (float a : {-L, L + 2})
+        for (float b : {-W_, W_}) {
+          const vec3 q = vec3{CABIN.x, 0, CABIN.y} + yawDir(yaw) * a + vec3{-sinf(yaw), 0, cosf(yaw)} * b;
+          y = std::max(y, H.y(q.x, q.z));
+        }
+      const vec3 o{CABIN.x, y + .25f, CABIN.y};
+      MB m = k.mb();
+      m.X = mAt(o, yaw);
+      const Finish log = timber(0x6e4e32), cut = S(0xb08e60, M_WOOD, .9f, 0, .35f), tin = S(0x4e5a52, M_CORRUGATE, .6f), base = S(0x7c766c, M_STONE, .95f);
+      m.st = base;
+      m.bbox({-L, -2.2f, -W_}, {L + 2.2f, 0, W_});
+      m.st = planks(0x7a5c3c);
+      m.bbox({-L, 0, -W_}, {L + 2.2f, .03f, W_});
+      const int n = fine ? 9 : 1;
+      for (int i = 0; i < n; i++) {  // the logs, crossing at the corners
+        const float a = h * (i + .5f) / n, r = h / n * .54f;
+        m.st = log;
+        if (!fine) {
+          m.bbox({-L, 0, -W_}, {L, h, W_}, 4);
+          break;
+        }
+        for (float s : {-1.f, 1.f}) {
+          m.cyl({-L - .35f, a, s * W_}, {L + .35f, a, s * W_}, r, r, 8);
+          const float z = s * L;
+          if (s > 0 && a < 2.1f) m.cyl({z, a, -W_ - .35f}, {z, a, -.55f}, r, r, 8), m.cyl({z, a, .55f}, {z, a, W_ + .35f}, r, r, 8);
+          else m.cyl({z, a, -W_ - .35f}, {z, a, W_ + .35f}, r, r, 8);
+        }
+      }
+      m.st = S(0x3e2c1c, M_WOOD, .8f, 0, .35f);
+      m.box({L + .02f, 1.05f, 0}, {.05f, 1.05f, .52f});
+      for (float s : {-1.f, 1.f})
+        for (float x : {-1.9f, 1.5f}) {
+          m.st = S(0x8a6a44, M_WOOD, .85f, 0, .35f), m.box({x, 1.55f, s * (W_ + .18f)}, {.52f, .48f, .05f});
+          m.st = S(0xffc070, M_GLOW, .4f, .22f), m.box({x, 1.55f, s * (W_ + .22f)}, {.42f, .38f, .03f});
+        }
+      m.st = log;
+      const float R1 = h + 2.1f, e = W_ + .7f, drop = (R1 - h) / W_ * .7f;
+      for (float x : {-L, L}) {
+        const vec3 g{x > 0 ? 1.f : -1.f, 0, 0};
+        const uint32_t v = m.vert({x, h, -W_}, g, {-W_, 0});
+        m.vert({x, h, W_}, g, {W_, 0}), m.vert({x, R1 - .1f, 0}, g, {0, 2}), m.tri(v, v + 1, v + 2);
+      }
+      m.st = tin;
+      for (float s : {-1.f, 1.f}) {
+        const vec3 a{-L - .6f, h - drop, s * e}, b{L + 2.5f, h - drop, s * e}, c{L + 2.5f, R1, 0}, d{-L - .6f, R1, 0};
+        m.quad(a, b, c, d), m.quad(b, a, d, c);
+      }
+      m.st = log;
+      for (float z : {-W_ + .1f, W_ - .1f}) m.cyl({L + 2.1f, 0, z}, {L + 2.1f, h - .1f, z}, .09f, .09f, 8);
+      m.cyl({L + 2.1f, h - .1f, -W_ - .3f}, {L + 2.1f, h - .1f, W_ + .3f}, .09f, .09f, 8);
+      m.st = base;
+      m.bbox({-L - 1.0f, -2, -.7f}, {-L - .05f, R1 + .9f, .7f});  // the chimney
+      if (!fine) return;
+      k.solid(SOL_BOX, o + yawDir(yaw) * 1.1f, {L + 1.1f, 0, W_}, yaw, o.y - 3, o.y, o.y, SF_WOOD);
+      for (float s : {-1.f, 1.f}) {
+        k.solid(SOL_BOX, xform(m.X, {0, 0, s * W_}), {L + .1f, 0, .16f}, yaw, o.y, o.y + h, o.y + h, SF_WOOD), k.solid(SOL_BOX, xform(m.X, {s * L, 0, 0}), {.16f, 0, W_}, yaw, o.y, o.y + h, o.y + h, SF_WOOD);
+        k.solid(SOL_WEDGE, xform(m.X, {.95f, 0, s * e * .5f}), {e * .5f, 0, L + 1.5f}, yaw + (s > 0 ? -PI / 2 : PI / 2), o.y + h - drop - .1f, o.y + h - drop, o.y + R1, SF_METAL);
+      }
+      k.solid(SOL_BOX, xform(m.X, {-L - .5f, 0, 0}), {.5f, 0, .7f}, yaw, o.y - 2, o.y + R1 + .9f, o.y + R1 + .9f, SF_BRICK);
+      k.emit.push_back({3, xform(m.X, {-L - .5f, R1 + 1.1f, 0})});
+      k.lights.push_back({xform(m.X, {L + 1.2f, 2.3f, 0}), vec3{1.6f, 1.05f, .55f}, 9, {0, 0, 0}, 0});
+      for (int i = 0; i < 4; i++) {  // steps down from the porch
+        const vec3 q = xform(m.X, {L + 2.35f + i * .32f, 0, 0});
+        box({q.x, o.y - .10f - i * .22f, q.z}, {.18f, .10f, .8f}, yaw, planks(0x7a5c3c));
+      }
+      k.solid(SOL_WEDGE, xform(m.X, {L + 2.9f, 0, 0}), {.75f, 0, .8f}, yaw + PI, o.y - 2.5f, o.y - 1.0f, o.y, SF_WOOD, true);
+      box(xform(m.X, {L + .55f, .42f, -1.8f}), {.18f, .03f, .9f}, yaw, cut, SF_WOOD, true);  // a bench and a pile of firewood
+      for (int i = 0; i < 14; i++) {
+        m.st = i & 1 ? log : cut;
+        const float yy = .10f + (i / 5) * .17f, zz = 1.3f + (i % 5) * .19f + (i / 5 & 1) * .09f;
+        m.cyl({L + .3f, yy, zz}, {L + .85f, yy, zz}, .088f, .088f, 7);
+      }
+      Kit::decal(m, {L + .09f, 1.35f, .42f}, {0, 0, -.84f}, {0, .36f, 0}, board[B_CABIN]);
+    }
+    void rowboat(vec3 p, float yaw, unsigned c) {
+      MB b = k.mb();
+      b.X = mAt(p, yaw);
+      const Finish hull = S(c, M_PLAIN, .5f), in = S(0x9a7c54, M_WOOD, .8f, 0, .35f);
+      static const float X_[] = {-1.7f, -1.3f, 0, 1.0f, 1.7f, 2.05f}, W2[] = {.46f, .56f, .64f, .54f, .26f, .02f}, K_[] = {-.10f, -.14f, -.16f, -.14f, -.06f, .16f}, T2[] = {.42f, .40f, .38f, .42f, .50f, .56f};
+      const vec3 g{0, .03f, 0}, n{1, 1, .94f};
+      for (int j = 0; j < 5; j++)
+        for (float s : {-1.f, 1.f}) {
+          const vec3 k0{X_[j], K_[j], 0}, k1{X_[j + 1], K_[j + 1], 0}, t0{X_[j], T2[j], s * W2[j]}, t1{X_[j + 1], T2[j + 1], s * W2[j + 1]}, u0{X_[j], K_[j] * .5f + .02f, s * W2[j] * .78f}, u1{X_[j + 1], K_[j + 1] * .5f + .02f, s * W2[j + 1] * .78f};
+          b.st = hull;
+          s > 0 ? (b.quad(k0, k1, u1, u0), b.quad(u0, u1, t1, t0)) : (b.quad(k1, k0, u0, u1), b.quad(u1, u0, t0, t1));
+          b.st = in;
+          s > 0 ? (b.quad(k1 + g, k0 + g, u0 * n + g, u1 * n + g), b.quad(u1 * n + g, u0 * n + g, t0 * n, t1 * n)) : (b.quad(k0 + g, k1 + g, u1 * n + g, u0 * n + g), b.quad(u0 * n + g, u1 * n + g, t1 * n, t0 * n));
+        }
+      b.st = hull;
+      b.quad({-1.7f, -.10f, 0}, {-1.7f, .42f, -.46f}, {-1.7f, .42f, .46f}, {-1.7f, -.10f, 0});
+      b.st = in;
+      for (float x : {-1.0f, .1f, 1.1f}) b.box({x, .27f, 0}, {.12f, .02f, x > 1 ? .46f : .56f});
+      k.solid(SOL_BOX, p, {1.8f, 0, .6f}, yaw, p.y - .3f, p.y + .28f, p.y + .28f, SF_WOOD, true);
+    }
+    void dock() {  // planks on posts out into the lake, and boats
+      const vec3 a{-2289, LAKE_Y + .8f, 243}, d = norm(vec3{-1, 0, -.10f});
+      if (!here(a.x - 8, a.z)) return;
+      const float yaw = atan2f(d.z, d.x), L = 26;
+      const vec3 c = a + d * (L * .5f), r{-d.z, 0, d.x};
+      MB m = k.mb();
+      m.X = mAt(c, yaw + PI / 2);
+      m.st = planks();
+      m.bbox({-1.1f, -.10f, -L * .5f}, {1.1f, 0, L * .5f});
+      k.solid(SOL_BOX, c, {1.1f, 0, L * .5f}, yaw + PI / 2, a.y - .15f, a.y, a.y, SF_WOOD);
+      for (float s : {-1.f, 1.f}) k.rail({a + r * (s * 1.1f) + d * .3f, a + r * (s * 1.1f) + d * (L - .1f)}, SF_WOOD, "Boat Dock");
+      m.st = timber();
+      for (float z = -L * .5f + .6f; z < L * .5f; z += 3.1f)
+        for (float s : {-1.f, 1.f}) m.cyl({s * 1.18f, -7, z}, {s * 1.18f, .55f, z}, .10f, .10f, 8);
+      static const unsigned hue[] = {0xb03a2a, 0x3a6a4a, 0x3a5a8a};
+      for (int i = 0; i < 3; i++) {
+        const vec3 p = a + d * (L - 3.f - i * 5.2f) + r * (i & 1 ? -2.0f : 2.0f);
+        rowboat({p.x, LAKE_Y, p.z}, yaw + (i & 1 ? .12f : -.08f), hue[i]);
+      }
+    }
+    void hearth(vec2 at) {  // stones round old embers, and logs to sit on
+      const vec3 p = on(at.x, at.y);
+      MB m = k.mb();
+      m.st = S(0x1c1a18, M_ROOF, .95f);
+      m.cyl(p + vec3{0, -.05f, 0}, p + vec3{0, .04f, 0}, .55f, .55f, 12);
+      for (int i = 0; i < 9; i++) {
+        const float a = i * TAU / 9;
+        m.st = S(rgb(0x5c574e) * (.8f + .05f * (i % 5)), M_ROCK, .95f, 0, 1);
+        m.ball(p + vec3{cosf(a) * .62f, .06f, sinf(a) * .62f}, {.16f, .12f, .14f}, 7, 5);
+      }
+      m.st = S(0x2a201a, M_WOOD, .95f, 0, 1);
+      for (int i = 0; i < 4; i++) m.cyl(p + vec3{cosf(i * 1.7f) * .32f, .06f, sinf(i * 1.7f) * .32f}, p + vec3{-cosf(i * 1.7f) * .1f, .24f, -sinf(i * 1.7f) * .1f}, .05f, .04f, 6);
+      for (int i = 0; i < 3; i++) {
+        const float a = i * 2.1f + .5f;
+        const vec3 c = on(p.x + cosf(a) * 2.1f, p.z + sinf(a) * 2.1f, .18f), d{-sinf(a) * .85f, 0, cosf(a) * .85f};
+        m.st = S(0x574c40, M_WOOD, .95f, 0, 1);
+        m.cyl(c - d, c + d, .19f, .18f, 9);
+        k.solid(SOL_BOX, c, {.85f, 0, .17f}, atan2f(d.z, d.x), c.y - .3f, c.y + .18f, c.y + .18f, SF_WOOD, true);
+      }
+    }
+    void tent(vec2 at, float yaw, unsigned c) {
+      const vec3 p = on(at.x, at.y);
+      MB m = k.mb();
+      m.X = mAt(p, yaw);
+      const float L = 1.35f, w = 1.05f, h = 1.25f;
+      m.st = S(c, M_CLOTH, .9f);
+      for (float s : {-1.f, 1.f}) {
+        const vec3 a{-L, -.05f, s * w}, b{L, -.05f, s * w}, t0{L, h, 0}, t1{-L, h, 0};
+        m.quad(a, b, t0, t1), m.quad(b, a, t1, t0);
+      }
+      m.st = S(rgb(c) * .55f, M_CLOTH, .9f);
+      for (float x : {-L, L}) {
+        const vec3 g{x > 0 ? 1.f : -1.f, 0, 0};
+        const uint32_t v = m.vert({x * .97f, -.05f, -w}, g, {0, 0});
+        m.vert({x * .97f, -.05f, w}, g, {1, 0}), m.vert({x * .97f, h * .98f, 0}, g, {.5f, 1}), m.tri(v, v + 1, v + 2), m.tri(v, v + 2, v + 1);
+      }
+      m.st = timber();
+      for (float x : {-L - .05f, L + .05f}) m.cyl({x, -.2f, 0}, {x, h + .10f, 0}, .025f, .025f, 6);
+      k.solid(SOL_BOX, p, {L, 0, w * .8f}, yaw, p.y - .3f, p.y + .8f, p.y + .8f, SF_WOOD, true);
+    }
+    void camp() {
+      if (!here(CAMP.x, CAMP.y)) return;
+      hearth(CAMP), tent({CAMP.x - 3.6f, CAMP.y - 1.8f}, .4f, 0x5a6a3a), tent({CAMP.x + 1.2f, CAMP.y - 4.2f}, 1.5f, 0xb86a2c);
+      box(on(CAMP.x + 3.4f, CAMP.y + 1.6f, .22f), {.42f, .22f, .26f}, .6f, S(0x2c6a8a, M_PLAIN, .5f), SF_METAL, true);  // a cooler
+      sign(CAMP.x + 6.5f, CAMP.y + 3, .5f, 1.4f, .60f, B_CAMP, 1.0f);
+      for (int i = 0; i < 12; i++) box(on(CAMP.x - 1.4f + (i % 4) * .22f, CAMP.y + 4.3f, .10f + (i / 4) * .17f), {.08f, .08f, .4f}, 0, S(i & 1 ? 0x6e5238 : 0xa58560, M_WOOD, .9f, 0, .35f));
+    }
+    void landing() {
+      if (!here(-2259, 247)) return;
+      k.lotCar(on(-2250.5f, 262.5f), -1.9f, VK_TRUCK, 0x4a6a4c), k.lotCar(on(-2248.8f, 236), PI, VK_SEDAN, 0x8a8f94);
+      picnic(-2273, 251, .4f), picnic(-2274.5f, 243.5f, -.2f), hearth({-2279, 258});
+      k.prop(PR_TRASH, on(-2271.4f, 247.4f)), k.prop(PR_DUMPSTER, on(-2247.5f, 249), PI), k.prop(PR_LAMP, on(-2268.8f, 239), 0), k.prop(PR_PHONE, on(-2264, 233.6f), PI / 2);
+      viewer(-2271.5f, 238, PI);
+    }
+    // The land of the waterworks begins where the map ends: a fence all the way round.
+    static constexpr float FX = Hills::X0 + 54, FZ0 = Hills::Z0 + 54, FZ1 = Hills::Z1 - 54;
+    void border() {
+      auto run = [&](vec2 a, vec2 b, float yaw) {
+        const float L = len(b - a);
+        const int n = (int)(L / 10);
+        for (int i = 0; i < n; i++) {
+          const vec2 u = a + (b - a) * ((float)i / n), v = a + (b - a) * ((i + 1.f) / n), c = (u + v) * .5f;
+          if (!here(c.x, c.y)) continue;
+          const vec3 p = on(u.x, u.y, -.15f), q = on(v.x, v.y, -.15f);
+          k.fence(p, q, 2.3f);
+          k.slope(p, q, .5f, 2, 9, SF_METAL, true);  // nobody gets over it, not even with a run-up
+          if (i % 9 == 4) sign(c.x + cosf(yaw) * .25f, c.y + sinf(yaw) * .25f, yaw, 1.1f, .72f, B_KEEP, 1.0f, false);
+        }
+      };
+      run({FX, FZ1}, {FX, FZ0}, 0), run({FX, FZ0}, {HILL_X - 2, FZ0}, PI / 2), run({HILL_X - 2, FZ1}, {FX, FZ1}, -PI / 2);
+    }
+    void places(bool fine) {
+      leap(fine), deck(fine), mast(fine), cabin(fine);
+      if (fine) roadside(), lot(), dock(), camp(), landing(), border();
     }
 
     // ---- beyond the map ----
@@ -30582,6 +31129,7 @@ struct World {
       k.paintWest();
       k.paintEast();
       k.paintJersey();
+      Kit::Highlands::paint();
     }
     CarSigns::paint();
     LawSigns::paint();
@@ -50918,7 +51466,7 @@ static void resolve(std::vector<Hit> &hits, float dt) {
 // Speed at which each kind of street furniture gives way to a 1700 kg car; a lighter thing needs more.
 static bool gives(int kind, float v, float m, float *lim = nullptr) {
   static const float need[] = {5,  6,    4,    3,   1.4f, .7f, 3, 1.6f, 0,    .8f,  2.5f, 99, 99, 99,   99, 5.5f,
-                               99, 2.6f, 2.2f, .4f, .2f,  2,   6, 4.5f, 1.4f, 1.4f, 1.4f, 6,  99, 2.4f, 3,  .3f};
+                               99, 2.6f, 2.2f, .4f, .2f,  2,   6, 4.5f, 1.4f, 1.4f, 1.4f, 6,  99, 2.4f, 3,  .3f, 2.6f};
   static_assert(sizeof need / sizeof *need == PR_COUNT, "one per kind of prop");
   float l = need[kind] * sqrtf(1700 / m);
   if (lim) *lim = l;
@@ -61340,6 +61888,10 @@ struct Fires {
   long ticks = 0;
 
   static Stuff ground(vec3 p, int surf) {
+    if (p.x < HILL_X && surf == SF_GRASS && lakeEdge(p.x, p.z) > 1.1f) {  // the floor of the woods: what has fallen this year is dry, the moss below it is not
+      const float w = hillSpot(p.x, p.z).wood, m = landNoise(p.x * .13f, p.z * .13f);
+      return {.30f + (.55f + .75f * w) * smooth(.22f, .62f, m), .13f, .45f + .25f * m};
+    }
     const float n = landNoise(p.x * .31f, p.z * .31f), m = landNoise(p.x * .07f + 9, p.z * .07f);
     switch (surf) {
       case SF_GRASS: return {.25f + 1.1f * n * (.5f + m), .15f, .50f + .4f * (1 - m)};  // dry in patches
@@ -62913,6 +63465,7 @@ struct Player {
   vec2 rise, owed, wheelV;  // rise: how far the last shots still have to lift the view, up and to the right. owed: what will sink back by itself
   vec3 camDir{1, 0, 0};     // where the middle of the picture looks
   float lens = .22f;        // the angle the telescope shows
+  bool peep = false;        // he looks through one of those that take coins
   bool steady = false;      // he holds his breath
   vec3 chestOf(int i) const {
     const auto &n = life.npc[i];
@@ -63302,7 +63855,7 @@ struct Player {
     const bool fire = gunOut() && (s.automatic ? down : pullT > 0);
     if (in.down[K_MANUAL] && !mouse && !q && !fire) holdT = 0;  // whoever wants to run runs
     aiming = free && (q || mouse || (gunOut() && (holdT > 0 || fire)));
-    scope = damp(scope, w == WP_SNIPER && aiming && in.down[K_AIM] && loadT < 0 && !wheelOn && ground ? 1 : 0, 16, dt);
+    scope = damp(scope, (peep && ground && hero.mode == PM_FOOT) || (w == WP_SNIPER && aiming && in.down[K_AIM] && loadT < 0 && !wheelOn && ground) ? 1 : 0, 16, dt);
     over = -1;
     if (aiming) {
       vec3 at;
@@ -73703,6 +74256,15 @@ static const Pick PICKS[] = {
     {PU_ARM + WP_SHOTGUN, {1900, 1, -1000}, 0},
     {PU_BRIBE, {-870, 43, -748.6f}, 0},
     {PU_BRIBE, {440, 1, 200}, 0},
+    // in the hills: what a hunter leaves at his camp, what a fisherman keeps on his porch, a reason to climb
+    {PU_ARM + WP_SNIPER, {-3464.2f, 112, -307.6f}, 0},
+    {PU_FOOD, {-3459.6f, 112, -313.4f}, 0},
+    {PU_ARM + WP_SHOTGUN, {-2584.6f, 56, 152.4f}, 0},
+    {PU_FOOD, {-2269.5f, 53, 255}, 0},
+    {PU_ARM + WP_BAT, {-2984, 334, -418}, 0},
+    {PU_ARMOR, {-3021, 381, -309}, 0},
+    {PU_BRIBE, {-3006, 384, -305}, 0},
+    {PU_BRIBE, {-2320, 52, 238}, 0},
     // on the counters of the surplus stalls
     {PU_ARM + WP_SHOTGUN, {-78.45f, 1, 40.7f}, 1},
     {PU_ARM + WP_SMG, {-78.6f, 1, 41.35f}, 1},
@@ -73825,6 +74387,7 @@ static const Jump JUMPS[] = {
     {"PICNIC TABLE", {-47, 1, .8f}, 3, 0, 4.5f, false},
     {"HEIGHTS FUNBOX", {-1510.5f, 42, 170.5f}, 3, 0, 5, false},
     {"EIGHT CARS, ONE DEX", {-1258, 5, 590}, 8, 0, 19, false},
+    {"LAKE WANNAGO LEAP", {-2589, 162.2f, -16.6f}, 9, 1.007f, 200, true},
 };
 static const int JUMP_N = sizeof JUMPS / sizeof *JUMPS;
 
@@ -73836,6 +74399,7 @@ struct Places {
   int tapes = 0;
   bool jump[JUMP_N] = {};
   int jumps = 0;
+  vec3 peepAt;  // where he stands while he looks through a coin viewer
   float clock = 0;
   struct Coin {
     vec3 p, v;
@@ -74520,6 +75084,16 @@ struct Places {
         }
       }
     }
+    if (player.peep && (!up || hero.veh >= 0 || gKeys.act || len(flat(hero.p - peepAt)) > .7f)) player.peep = gKeys.act = false;
+    if (up && hero.veh < 0 && !player.peep)
+      for (auto &tl : W.tile)
+        if (tl->state == Tile::LIVE && tl->dist(hero.p) < 2)
+          for (int i = tl->prop0; i < tl->prop0 + tl->nprop; i++) {
+            const Prop &q = W.props[i];
+            if (q.kind != PR_VIEWER || q.broken || !near2(q.p, hero.p, 1.25f, 1.5f)) continue;
+            gDash.hint("E: the view, closer. One dollar, no refunds.", .2f);
+            if (gKeys.act && spend(1)) gKeys.act = false, player.peep = true, player.lens = .30f, peepAt = hero.p, gDash.hint("The wheel zooms. Walk away or press E when you have seen enough.", 5);
+          }
     if (up && hero.veh < 0 && (hero.hp < .99f || len(flat(hero.v)) < 1)) {
       int near_ = -1;
       for (auto &tl : W.tile)
@@ -79853,16 +80427,19 @@ struct Hud {
       ink.ring(x, y, R - 3, 14, C(0, .55f));
       ink.ring(x, y, R + 1, 5, C(0x2a2c30));
       const vec4 c = C(player.over >= 0 ? 0xd8281c : 0x0a0a0a, .92f);
-      for (float s : {-1.f, 1.f}) {
+      if (player.peep) ink.text(FN_DIN, 19, x, y + R * .84f, C(0xf4f1e8, .85f), fmt("%.0fX", .85f / v.fov));
+      else for (float s : {-1.f, 1.f}) {
         ink.box(x + s * (R * .56f) - R * .40f, y - 1.6f, R * .80f, 3.2f, 0, c);
         ink.box(x - 1.6f, y + s * (R * .56f) - R * .40f, 3.2f, R * .80f, 0, c);
         ink.box(x + s * R * .09f - R * .07f, y - .6f, R * .14f, 1.2f, 0, c);
         ink.box(x - .6f, y + s * R * .09f - R * .07f, 1.2f, R * .14f, 0, c);
         for (int k = 1; k < 5; k++) ink.box(x - 4, y + s * k * R * .035f - .6f, 8, 1.2f, 0, c), ink.box(x + s * k * R * .035f - .6f, y - 4, 1.2f, 8, 0, c);
       }
-      ink.disc(x, y, 1.7f, C(0xe03020));
-      ink.text(FN_DIN, 19, x + R * .16f, y + R * .20f, c, fmt("%.0f FT", len(player.aimAt - v.eye) * 3.28f));
-      ink.text(FN_DIN, 19, x + R * .16f, y + R * .26f, c, fmt("%.0fX", .85f / v.fov));
+      if (!player.peep) {
+        ink.disc(x, y, 1.7f, C(0xe03020));
+        ink.text(FN_DIN, 19, x + R * .16f, y + R * .20f, c, fmt("%.0f FT", len(player.aimAt - v.eye) * 3.28f));
+        ink.text(FN_DIN, 19, x + R * .16f, y + R * .26f, c, fmt("%.0fX", .85f / v.fov));
+      }
     }
     if (player.charge >= 0 && player.aimW > .3f) {  // where the throw will go
       static std::vector<vec3> way;
@@ -81278,6 +81855,7 @@ struct Chart {
       band(t, 3.4f, 1, C(0x4e4130));
     }
     rect(-1310, -1240, RIVER_RD + 8, -1000, C(0x4f5146));
+    hillPlan();
     // roads over it all, so that none is thinner than a line can be
     for (int pass = 0; pass < 2; pass++)
       for (auto &r : gMap.road) {
@@ -81297,12 +81875,52 @@ struct Chart {
              r.kind == RK_AVENUE || r.kind == RK_BROADWAY ? 1.1f
              : high                                       ? 1.2f
                                                           : .7f,
-             r.kind == RK_BROADWAY ? C(HOT)
+             r.kind == RK_TRACK    ? C(0xa08a66)
+             : r.kind == RK_BROADWAY ? C(HOT)
              : high                ? C(0xc8bba2)
                                    : road);
       }
     for (float x : {BR_TOWER_E, BR_TOWER_W})
       for (float s : {-1.f, 1.f}) rect(x - 5, BR_Z + s * 15 - 4, x + 5, BR_Z + s * 15 + 4, C(0xb0563a));
+  }
+  // The hills: every point as light as the land there lies towards the north west, woods, meadows and rock each in their own tone; the lake; dirt roads and trails.
+  void hillPlan() {
+    const Hills &H = ::hills();
+    const float g = 40;
+    const int NX = (int)((HILL_X + 5 - Hills::X0) / g) + 1, NZ = (int)((Hills::Z1 - Hills::Z0) / g);
+    std::vector<vec4> c((size_t)(NX + 1) * (NZ + 1));
+    parallel(NZ + 1, [&](int j) {
+      for (int i = 0; i <= NX; i++) {
+        const float x = std::min(HILL_X + 1.f, Hills::X0 + i * g), z = Hills::Z0 + j * g, e = 14;
+        const HillSpot s = hillSpot(x, z);
+        const float lit = clampf(1 + 1.15f * ((H.y(x + e, z) - H.y(x - e, z)) + (H.y(x, z + e) - H.y(x, z - e))) / (2.8f * e), .55f, 1.6f), high = smooth(60, 380, H.y(x, z)), out_ = smooth(Hills::X0 + 160, Hills::X0 + 40, x);
+        vec3 q = lerp(lerp(rgb(0x5a5c3c), rgb(0x3c5834), sat(s.wood * 1.3f)), rgb(0x77736a), s.rock);
+        q = lerp(q * (lit * lerp(.86f, 1.16f, high)), rgb(LAND), std::max(out_, smooth(HILL_X - 60, HILL_X, x)));
+        c[(size_t)j * (NX + 1) + i] = {q.x, q.y, q.z, 1};
+      }
+    });
+    for (int j = 0; j < NZ; j++)
+      for (int i = 0; i < NX; i++) {
+        auto at = [&](int a, int b) { put({std::min(HILL_X + 1.f, Hills::X0 + a * g), Hills::Z0 + b * g}, {0, 0}, 0, 0, 0, c[(size_t)b * (NX + 1) + a]); };
+        at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i, j + 1);
+      }
+    Poly shore, deep;
+    for (int k = 0; k < 40; k++) {
+      const vec2 d{cosf(TAU * k / 40), sinf(TAU * k / 40)};
+      float R = 60;
+      while (R < 260 && lakeEdge(LAKE.x + d.x * R, LAKE.y + d.y * R) < 1) R += 2;
+      shore.push_back(LAKE + d * R), deep.push_back(LAKE + d * (R - 16));
+    }
+    fill(shore, Ink::C(0x2b5a70)), fill(deep, Ink::C(WATER));
+    for (int l = HR_FALLS; l < HR_PAD; l++) {  // trails as dashes
+      const HillLine &q = H.line[l];
+      for (size_t i = 0; i + 4 < q.p.size(); i += 7) band({{q.p[i].x, q.p[i].z}, {q.p[i + 2].x, q.p[i + 2].z}, {q.p[i + 4].x, q.p[i + 4].z}}, 1.1f, .55f, Ink::C(0xb59a70, .9f));
+    }
+    for (int l : {HR_LOT, HR_SHORE}) {
+      const HillLine &q = H.line[l];
+      band({{q.p.front().x, q.p.front().z}, {q.p.back().x, q.p.back().z}}, q.hw[0], 1, Ink::C(ROAD));
+    }
+    cut({(Hills::X0 + HILL_X) * .5f, (Hills::Z0 + Hills::Z1) * .5f}, 1600);
   }
   // Outlines of the great buildings, each in a warmer tone than the rows around it.
   void special(const Block &b) {
@@ -81404,7 +82022,9 @@ struct Chart {
              {"HELIPORT", {-522, 946}, 1},           {"GREEN PIER", {-566, 191}, 1},          {"FERRIES", {-510, 495}, 1},
              {"QUARRY MOTOCROSS", {-1696, 606}, 0},  {"EXPORT TERMINAL", {-1208, 585}, 0},    {"CLIFF ROAD", {-1352, 110}, 1},
              {"MARINA", {-1222, -399}, 1},           {"COFFEE WORKS", {-1240, -165}, 1},      {"TANK FARM", {-1291, 830}, 1},
-             {"SLANT TOWER", mid(ALEX, 53), 1}};
+             {"SLANT TOWER", mid(ALEX, 53), 1},      {"KNUCKLE MOUNTAIN", LOOKOUT, 0},        {"LAKE WANNAGO", LAKE, 0},
+             {"BOAT LANDING", {-2262, 262}, 1},      {"THE LEAP", LEAP, 1},                   {"CABIN", CABIN, 1},
+             {"CAMP", CAMP, 1},                      {"FIRE ROAD 9", {-2853, -1034}, 1}};
     for (int law = 0; law < 2; law++) {
       std::vector<const void *> seen;
       for (auto &j : gMap.node) {

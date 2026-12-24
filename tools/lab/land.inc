@@ -75,7 +75,61 @@ static Climb climb(int road, bool back, int kind, float grip, float cap = 60) {
   hands(0, 0);
   return o;
 }
+// Down the hill, over the road and off the deck: how far, and does he get wet?
+struct Dive {
+  float lip = 0, far = 0, secs = 0;  // speed at the lip, metres and seconds through the air
+  bool wet = false;
+};
+static Dive dive(int kind) {
+  quiet();
+  alone = true;
+  const HillLine &l = hills().line[HR_LEAP];
+  vec3 q, d;
+  l.at(3, q, d);
+  W.stream(q, {0, 0, 0}, true);
+  Vehicle &c = cars.v[seat(kind, q, atan2f(d.z, d.x))];
+  Dive o;
+  vec3 from = c.p;
+  float air = 0;
+  for (float t = 0; t < 40; t += DT) {
+    const vec3 aim{LEAP.x + LEAP_WAY.x * 60 - c.p.x, 0, LEAP.y + LEAP_WAY.y * 60 - c.p.z}, f = c.fwd();
+    const float e = atan2f(f.x * aim.z - f.z * aim.x, f.x * aim.x + f.z * aim.z), s = dot(vec2{c.p.x, c.p.z} - LEAP, LEAP_WAY);
+    hands(s > 12 ? 0 : e > .02f ? 1 : e < -.02f ? -1 : 0, 1);
+    tick();
+    W.stream(c.p, c.v);
+    if (c.contact[0] | c.contact[1] | c.contact[2] | c.contact[3]) {
+      if (air > 2) break;
+      if (s < 17) from = c.p, o.lip = len(c.v) * KMH;
+      air = 0;
+    } else
+      air += DT;
+    o.far = len(flat(c.p - from)), o.secs = air;
+    if (o.wet = waterY(c.p.x, c.p.z) > c.p.y; o.wet) break;
+  }
+  hands(0, 0);
+  return o;
+}
+// What the tiles keep with the graphics card, and what the program itself holds, in megabytes.
+static void holds(const char *where) {
+  double far = 0, hills_ = 0, near_ = 0, rss = 0;
+  for (auto &t : W.tile) {
+    (t->kind == TK_HILL || t->kind == TK_MASSIF || t->kind == TK_RIDGE ? hills_ : far) += t->far.bytes;
+    near_ += t->mesh.bytes + t->glass.bytes;
+  }
+  if (FILE *f = fopen("/proc/self/statm", "r")) {
+    long a = 0, b = 0;
+    if (fscanf(f, "%ld %ld", &a, &b) == 2) rss = b * 4096.0;
+    fclose(f);
+  }
+  printf("%-12s far looks of the city %.1f MB, of the hills %.1f, tiles in full %.1f; the program itself %.0f\n", where, far / 1e6, hills_ / 1e6, near_ / 1e6, rss / 1e6);
+}
 static void land() {
+  holds("at the start");
+  for (vec3 p : {vec3{611, 0, 330}, vec3{-2700, 0, -900}, vec3{-2996, 0, -300}}) W.stream(p, {0, 0, 0}, true), holds(p.x > 0 ? "midtown" : p.z < -500 ? "in the wood" : "on the top");
+  for (int k : {VK_SPORT, VK_SEDAN, VK_VAN, VK_SPORTBIKE}) {
+    const Dive o = dive(k);
+    printf("the leap, %-10s %3.0f km/h at the lip, %3.0f m in %.1f s, %s\n", VEH[k].name, o.lip, o.far, o.secs, o.wet ? "into the lake" : "not into the lake");
+  }
   static const struct { int road; bool back; int kind; const char *name; float grip; } GO[] = {
       {HR_UP, false, VK_SPORT, "up in a sports car", 9}, {HR_UP, true, VK_SPORT, "down in a sports car", 8}, {HR_UP, false, VK_SEDAN, "up in a sedan", 7}, {HR_UP, true, VK_VAN, "down in a van", 5},
       {HR_LAKE, false, VK_MUSCLE, "to the lake", 9}, {HR_FIRE, false, VK_SUV, "round on the fire road", 3}, {HR_FIRE, true, VK_SUV, "and back", 3}};
