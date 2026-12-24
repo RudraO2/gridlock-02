@@ -53,6 +53,7 @@ static const struct Test {
     {"chase", "[stars] [goes] [kind]", false, [](const Args &q) { return chase(q.whole(2, 3), q.whole(3, 4), q.whole(4, VK_SEDAN)), 0; }},
     // the story and the way into it
     {"story", "[job]", false, [](const Args &q) { const int m = q.whole(2, -1); return story(m < 0 ? 0 : m, m < 0 ? DEF_N : m + 1), 0; }},
+    {"film", "job", true, [](const Args &q) { return film(q.whole(2, 1)), 0; }},
     {"first", "", true, [](const Args &) { return first(), 0; }},
     // looks
     {"see", "[places]", true, [](const Args &q) { return see(q.n - 2, q.a + 2), 0; }},
@@ -109,6 +110,7 @@ int main(int n, char **a) {
   game.init();
   front.title = false;
   missions.done = missions.told = (1u << DEF_N) - 1;  // nobody rings while something else is being tried. A test of the story, or a new game, begins at the beginning again
+  missions.call.clear(), gDash.clearJob(), gDash.line.clear();
   const int result = test->run({n, a});
   fflush(stdout);
   W.shut();

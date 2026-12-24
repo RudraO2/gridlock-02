@@ -143,6 +143,7 @@ static void partStory() {
   for (int m = 0; m < DEF_N; m++) {
     const Told o = job(m);
     court.must(o.done, fmt("%s leads to its end (got to stage %d after %.0f s: \"%s\")", DEF[m].name, o.st, o.secs, o.task.c_str()));
+    if (!o.mouse.empty()) court.must(false, fmt("%s has words of its own for a gamepad and for fingers: \"%s\"", DEF[m].name, o.mouse.c_str()));
   }
 }
 static void partKerb() {

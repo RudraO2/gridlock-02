@@ -22,6 +22,9 @@ static const char *padKey(const std::string &k) {
 static std::string padWords(const std::string &s) {
   static const std::pair<const char *, const char *> W[] = {
       {"The right mouse button aims, the left one fires. Hold [T] for all you carry", "[LT] aims, [RT] fires. Hold [LB] for all you carry"},
+      {"The right mouse button aims, the left one fires, [R] loads", "[LT] aims, [RT] fires, [B] loads"},
+      {"At the wheel: the right mouse button aims out of the window, the left one fires", "At the wheel: [LB] aims out of the window, [X] fires"},
+      {"The right mouse button looks through the scope, the wheel zooms, [SHIFT] holds your breath", "[LT] looks through the scope, [DOWN] zooms, [A] holds your breath"},
       {"Right button looks through the glass. SHIFT holds your breath.", "LT looks through the glass. A holds your breath."},
       {"In the air: [S] [W] flip the bike, [J] [K] [L] are tricks", "In the air the stick flips the bike, [X] [B] are tricks"},
       {"[A] [D] Swing, [SPACE] jump, [E] let go", "The stick swings, [A] jumps, [RIGHT] lets go"},
