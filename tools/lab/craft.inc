@@ -266,10 +266,179 @@ static bool leapOut() {
   run(.5f);
   return hero.veh != i && hero.p.y > 40 && !hero.riding();
 }
+// Out of the helicopter 330 metres above the park, down with the parachute, and once without.
+struct Fallen {
+  bool flies = false, opens = false, stands = false, dead = false;
+  float fall = 0, jerk = 0, sink = 0, speed = 0, dive = 0, brake = 0, turn = 0, land = 0;  // m/s after five seconds; seconds until it carries him; m/s down and ahead, hands off; down with W, ahead with S; degrees a second; m/s down when he touches
+};
+static bool outOf(vec3 at) {
+  quiet();
+  alone = true;
+  W.stream(at, {0, 0, 0}, true);
+  aboard(VK_HELI, at, PI / 2);
+  run(.5f);
+  key(K_ENTER, true), run(.1f), key(K_ENTER, false);
+  run(.2f);
+  return hero.mode == PM_CHUTE;
+}
+static Fallen parachute() {
+  Fallen o;
+  const vec3 at{500, 330, -1000};
+  if (!(o.flies = outOf(at))) return o;
+  run(5);
+  o.fall = -hero.v.y;
+  key(K_OLLIE, true), run(.1f), key(K_OLLIE, false);
+  o.jerk = run(4, [] { return -hero.v.y < 7; });
+  o.opens = player.wing.open > .9f;
+  auto over = [](float sec, float *down, float *ahead) {
+    float d = 0, a = 0;
+    int n = 0;
+    run(2);
+    run(sec, [&] { return d -= hero.v.y, a += len(flat(hero.v)), n++, false; });
+    if (down) *down = d / n;
+    if (ahead) *ahead = a / n;
+  };
+  over(2, &o.sink, &o.speed);
+  key(K_UP, true), over(2, &o.dive, nullptr), key(K_UP, false);
+  key(K_DOWN, true), over(1, nullptr, &o.brake), key(K_DOWN, false);
+  key(K_RIGHT, true);
+  run(1);
+  float yaw = hero.yaw, sum = 0;
+  run(2, [&] { return sum += wrapPi(hero.yaw - yaw), yaw = hero.yaw, false; });
+  key(K_RIGHT, false);
+  o.turn = sum / 2 / RAD;
+  float vy = 0;
+  run(90, [&] {
+    key(K_DOWN, Player::above(hero.p) < 5);  // brakes just before the ground
+    if (hero.mode == PM_CHUTE) vy = -hero.v.y;
+    return hero.mode != PM_CHUTE;
+  });
+  key(K_DOWN, false);
+  o.land = vy;
+  run(3);
+  o.stands = hero.mode == PM_FOOT && hero.hp > .99f && player.wing.open == 0;
+  if (getenv("LAB_SAY")) printf("mode %d, health %.2f at %.1f %.1f %.1f, wing %.2f fold %.2f\n", (int)hero.mode, hero.hp, hero.p.x, hero.p.y, hero.p.z, player.wing.open, player.wing.fold);
+  outOf({500, 120, -1000});
+  run(14, [] { return hero.dead; });
+  o.dead = hero.dead;
+  return o;
+}
+// lab crafthands: the boat, the helicopter and the parachute played with fingers and with a gamepad.
+static void craftHands() {
+  const float W = ink.W, H = 720;
+  auto tap = [&](float x, float y) { touch.down(9, x, y, 1), play(.1f), touch.up(9, 1); };
+  quiet();
+  alone = true;
+  gTouch = touch.on = true;
+  ::W.stream(OPEN_WATER, {0, 0, 0}, true);
+  int i = aboard(VK_RUNABOUT, OPEN_WATER, PI / 2);
+  play(.5f);
+  touch.used = 0;
+  touch.down(1, W - 108, H - 132, 1), touch.down(2, 220, 540, 1), touch.move(2, 262, 540, 1);
+  play(4);
+  shot("touch_boat", 2);
+  printf("fingers: the boat makes %.0f km/h and turns %.0f degrees a second\n", len(cars.v[i].v) * KMH, -cars.v[i].w.y / RAD);
+  touch.up(1, 1), touch.up(2, 1);
+  const vec3 up{505, 90, -1000};
+  ::W.stream(up, {0, 0, 0}, true);
+  i = aboard(VK_HELI, up, 0);
+  play(.5f);
+  float y0 = cars.v[i].p.y;
+  touch.used = 0;
+  touch.down(1, W - 108, H - 176, 1), touch.down(2, 220, 540, 1), touch.move(2, 220, 460, 1);
+  play(4);
+  shot("touch_heli", 2);
+  printf("the helicopter climbs %.0f m in 4 s and flies %.0f km/h\n", cars.v[i].p.y - y0, len(flat(cars.v[i].v)) * KMH);
+  touch.up(1, 1), touch.up(2, 1);
+  play(1);
+  tap(W - 372, H - 84);
+  play(.9f);
+  shot("touch_fall", 2);
+  printf("OUT: mode %d (%d is falling)\n", (int)hero.mode, (int)PM_CHUTE);
+  tap(W - 118, H - 140);
+  play(2);
+  touch.down(2, 220, 540, 1), touch.move(2, 300, 540, 1);
+  float yaw = hero.yaw;
+  play(1);
+  shot("touch_glide", 2);
+  printf("OPEN: the wing is at %.2f, the stick turns it by %.0f degrees in a second\n", player.wing.open, wrapPi(hero.yaw - yaw) / RAD);
+  touch.up(2, 1);
+  touch.none(), touch.on = gTouch = false;
+  // the same with a gamepad
+  gwPad = GwPad(), gwPad.on = true, gPad = true;
+  auto wait = [&](float t) {
+    for (int k = (int)lroundf(t * 60); k-- > 0;) gamepad.frame(game.in, 1 / 60.f, game.mode), play(1 / 60.f);
+  };
+  auto press = [&](int b) { gwPad.buttons |= 1u << b, gwPad.hits |= 1u << b, wait(.1f), gwPad.buttons &= ~(1u << b); };
+  i = aboard(VK_HELI, up, 0);
+  wait(.5f);
+  y0 = cars.v[i].p.y;
+  gwPad.rt = 1, gwPad.ly = .9f;
+  wait(4);
+  shot("pad_heli", 2);
+  printf("gamepad: climbs %.0f m in 4 s and flies %.0f km/h", cars.v[i].p.y - y0, len(flat(cars.v[i].v)) * KMH);
+  gwPad.rt = 0, gwPad.ly = 0, gwPad.lt = 1;
+  y0 = cars.v[i].p.y;
+  wait(2);
+  printf(", sinks %.0f m in 2 s with the other trigger", y0 - cars.v[i].p.y);
+  gwPad.lt = 0;
+  press(Gamepad::Y);
+  wait(1.2f);
+  const bool falls = hero.mode == PM_CHUTE;
+  press(Gamepad::A);
+  wait(2);
+  shot("pad_glide", 2);
+  printf("; Y: %s, A: the wing is at %.2f\n", falls ? "he jumps" : "NOTHING", player.wing.open);
+  gwPad = GwPad(), gPad = false;
+}
+// lab jump [hour]: the same over the middle of the city, in pictures.
+static void jumpShow(float hour) {
+  quiet();
+  alone = false;
+  gEnv.hour = hour;
+  const vec3 at{430, 330, 520};
+  W.stream(at, {0, 0, 0}, true);
+  const int i = aboard(VK_HELI, at, -PI / 2);
+  own(i);
+  play(1.5f);
+  gEnv.hour = hour;
+  shot("jump_0_helicopter", 4);
+  key(K_ENTER, true), play(.1f), key(K_ENTER, false);
+  play(2.2f);
+  shot("jump_1_falling", 4);
+  const vec3 f = yawDir(hero.yaw), rt{-f.z, 0, f.x};
+  seen = from(hero.p + f * 2.4f + rt * 1.4f + vec3{0, .2f, 0}, hero.p + vec3{0, 1.0f, 0}, .9f);
+  shot("jump_2_face", 3);
+  play(1.2f);
+  key(K_OLLIE, true), play(.1f), key(K_OLLIE, false);
+  play(.42f);
+  shot("jump_3_opens", 4);
+  play(2.5f);
+  shot("jump_4_glides", 4);
+  key(K_RIGHT, true), play(1.6f);
+  shot("jump_5_turns", 4);
+  key(K_RIGHT, false);
+  for (int k = 0; k < 2; k++) {
+    const vec3 g = yawDir(hero.yaw), r{-g.z, 0, g.x}, m = hero.p + vec3{0, 4, 0};
+    seen = k ? from(hero.p + g * 3.4f + r * 1.2f + vec3{0, 1.6f, 0}, hero.p + vec3{0, 1.5f, 0}, .9f) : from(m + g * 7 + r * 9.f + vec3{0, -1, 0}, m, 1);
+    shot(k ? "jump_7_close" : "jump_6_wing", 3);
+  }
+  for (int n = 0; n < 60 * 90 && hero.mode == PM_CHUTE; n++) {
+    key(K_DOWN, Player::above(hero.p) < 5);
+    play(1 / 60.f);
+    if (Player::above(hero.p) < 7 && Player::above(hero.p) > 6.8f) shot("jump_8_ground", 3);
+  }
+  key(K_DOWN, false);
+  play(.5f);
+  shot("jump_9_down", 3);
+}
 static void flight() {
   const Flown o = fly();
   printf("off the ground after %.1f s, climbs %.1f m/s, %.0f km/h, stops within %.0f m, turns %.0f degrees a second; hands off for ten seconds: %.1f m away, %.1f degrees askew at most\n", o.start, o.climb, o.top * KMH, o.stop, o.turn, o.drift, o.sway);
   printf("from 25 m down in %.1f s, touches at %.1f m/s, health %.2f; he gets out: %s; out of it at 60 m: %s\n", o.land, o.bump, o.whole, o.out ? "yes" : "NO", leapOut() ? "yes" : "NO");
+  const Fallen f = parachute();
+  printf("he falls: %s, %.0f m/s after 5 s; it opens: %s, carries him after %.1f s, sinks %.1f and flies %.1f m/s, W: down %.1f, S: ahead %.1f, turns %.0f degrees a second; touches at %.1f m/s, stands: %s; without it: %s\n", f.flies ? "yes" : "NO", f.fall,
+         f.opens ? "yes" : "NO", f.jerk, f.sink, f.speed, f.dive, f.brake, f.turn, f.land, f.stands ? "yes" : "NO", f.dead ? "dead" : "ALIVE");
 }
 // From the dock into a boat and away, overboard, back in out of the water, and with the police behind him: all of it by the keys a player has.
 struct Voyage {

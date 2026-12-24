@@ -37694,8 +37694,9 @@ enum PMode {
   PM_BIKE,
   PM_RAGDOLL,
   PM_SWIM,
-  PM_ENTER
-};  // PM_BIKE: motorcycles and bicycles. PM_ENTER: climbing in or out, nobody steers
+  PM_ENTER,
+  PM_CHUTE
+};  // PM_BIKE: motorcycles and bicycles. PM_ENTER: climbing in or out, nobody steers. PM_CHUTE: falling with a parachute on his back, or hanging under it
 struct NpcS {
   vec3 p;
   float yaw = 0, phase = 0, speed = 0, react = 0, cheer = 0, phone = 0, talk = 0, clap = 0, gaze = 0;
@@ -37767,6 +37768,9 @@ struct Snap {
   vec3 aim;  // item: what is in the player's hand (a Weapon and IT_ bits); from bit 8 on, how far its moving part is back, 0..255. aim: where he points a gun, 0 when he does not
   vec3 grip;  // where that gun is held; the hands may be somewhere else for a moment, at the magazine or the bolt
   int fire = 0;  // how much of him is in flames, 0..100
+  vec3 wingP;
+  quat wingQ;
+  float wing = 0, fold = 0;  // the parachute: where its lines meet and how it hangs there, how far it has opened and how far it has come down
   NpcS npc[NPC_ALL];
   BirdS bird[BIRD_N];
   VehS veh_[VEH_MAX];
@@ -37795,6 +37799,9 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
   o.veh = n.veh;
   o.item = n.item;
   o.fire = n.fire;
+  o.wingP = lerp(a.wingP, b.wingP, len(a.wingP - b.wingP) > 6 ? 1 : t);
+  o.wingQ = qlerp(a.wingQ, b.wingQ, t);
+  o.wing = lerp(a.wing, b.wing, t), o.fold = lerp(a.fold, b.fold, t);
   o.aim = lerp(a.aim, b.aim, t);
   o.grip = lerp(a.grip, b.grip, len(a.grip - b.grip) > 1 ? 1 : t);
   for (int i = 0; i < NPC_ALL; i++) {
@@ -43285,6 +43292,7 @@ enum Sfx {
   SX_BLOWER,
   SX_BLOWOUT,
   SX_CHATTER,
+  SX_CANOPY,
   SX_SHUTTER,
   SX_PHONE,
   SX_HANDBRAKE,
@@ -44653,6 +44661,16 @@ struct Noises : Foley {
           add(w, .55f);
         }
         break;
+      case SX_CANOPY: {  // cloth that runs out of its bag, cracks open and shivers
+        Wave w = len(1.5f);
+        whoosh(w, 0, .55f, 420, 2600, .8f);
+        burst(w, .50f, 210, .5f, 26, 1.8f, .003f);
+        burst(w, .505f, 1500, .7f, 60, .7f, .001f);
+        for (int i = 0; i < 9; i++) burst(w, .60f + i * .075f, 520 - 22.f * i, .7f, 46, .5f * expf(-i * .28f), .002f);
+        whoosh(w, .55f, .8f, 700, 300, .35f);
+        add(w, .8f);
+        break;
+      }
       case SX_DOOR:
         for (int v = 0; v < 3; v++) {
           Wave w = len(.5f);
@@ -49962,7 +49980,7 @@ struct Ears {
       o.air = !(s.flags & (SNF_GROUND | SNF_GRIND | SNF_BAIL)) ? sat(sp / 8) : 0;
     }
     // wind in the ears: falling, flying off a ramp, or a motorcycle at speed
-    dive = damp(dive, s.mode == PM_FOOT || s.mode == PM_RAGDOLL || (own && s.mode == PM_BIKE) ? sat((-s.vel.y - 5) / 22) : 0, 6, dt);
+    dive = damp(dive, s.mode == PM_CHUTE && s.wing > .3f ? .12f + .010f * len(s.vel) : s.mode == PM_FOOT || s.mode == PM_RAGDOLL || s.mode == PM_CHUTE || (own && s.mode == PM_BIKE) ? sat((-s.vel.y - 5) / 22) : 0, 6, dt);
     o.fall = (dive + (own && s.mode == PM_BIKE ? .35f * sat((sp - 9) / 40) * sat((sp - 9) / 40) : 0)) * cold;
     if (s.mode == PM_SWIM && !paused) {
       strokeT -= dt * (.55f + sp * .5f);
@@ -55604,7 +55622,7 @@ static void heliStep(Shell &b, float dt) {
   if (vy < 0) vy = std::max(vy, -(1.1f + high * .75f));
   if (dead) vy = -14;
   if (power > .02f) {
-    float ay = clampf((vy - c.v.y) * 2.1f, -7, 7.5f);
+    float ay = clampf((vy - c.v.y) * 2.6f, -9, 9);
     const float T = sits && k.asked[1] < .05f ? CAR_G * .30f * power : (CAR_G + ay) * power / std::max(.5f, b.Y.y);
     c.v += b.Y * (T * dt);
   }
@@ -63709,6 +63727,7 @@ struct Player {
     mode(c.s().two() ? PM_BIKE : PM_CAR);
     wire = c.engine || c.s().cls == VC_BICYCLE ? 0 : .5f;
     c.engine = c.s().cls != VC_BICYCLE;
+    chute |= c.s().heli();
     if (wire > 0) snd.play(SX_START, .7f);
     act = A_MOVE;
     aiming = false;
@@ -64292,6 +64311,7 @@ struct Player {
     float gait = len(hv);
     walkOn(dt);
     if (hero.mode != PM_FOOT || meetCars()) return;
+    if (chute && !ground && vy < -7 && above(hero.p) > 14) return dive(hv + vec3{0, vy, 0});
     phase += gait * dt * TAU / strideOf(gait);
     step_(gait);
     float wy = waterY(hero.p.x, hero.p.z);
@@ -64324,6 +64344,171 @@ struct Player {
       if (wet > 0) fx.splash({hero.p.x, waterY(hero.p.x, hero.p.z), hero.p.z}, .4f);
     }
   }  // a footfall every half cycle
+
+  // ---- falling, and under the parachute ----
+  // Whoever flies a helicopter has one on his back, and keeps it until he has used it. He falls flat on the air and steers with his body; SPACE opens it. Such a wing
+  // always flies ahead and always sinks: it can dive, turn and, for a moment before the ground, trade its speed for height.
+  struct Wing {
+    float open = 0, fold = 0, t = 0, bank = 0, nose = 0, turn = 0, top = 0, low = 0;  // open: 0 packed .. 1 full. fold: it comes down behind him, 0..1. bank, nose: how it hangs. top: where the jump began, low: how far above the ground it was opened
+    vec3 at;                                                                         // where its lines meet
+    quat q;
+  } wing;
+  bool chute = false;  // he has one that is still packed
+  static float above(vec3 p) { return p.y - std::max(W.ground(p.x, p.z, p.y + .5f).y, waterY(p.x, p.z)); }  // the height of a fall from there
+  void dive(vec3 v) {
+    hero.veh = -1;
+    mode(PM_CHUTE);
+    act = A_MOVE;
+    ground = aiming = false;
+    plat = -1;
+    aimW = 0;
+    hv = flat(v), vy = v.y;
+    wing = Wing();
+    wing.top = hero.p.y;
+    blend(.5f);
+  }
+  void gliding(const Input &in, float dt) {
+    vec3 p = hero.p, n;
+    const float high = above(p);
+    wing.t += dt;
+    if (wing.open <= 0) {
+      const vec3 w = wish(in);
+      const float l = len(w), ahead = dot(w, yawDir(hero.yaw)), most = 46 + 18 * std::max(0.f, ahead);  // head down he falls faster and gets farther
+      vy -= CAR_G * (1 - std::min(1.6f, vy * vy / (most * most)) * (vy < 0)) * dt;
+      hv = damp(hv, w * (12 + 10 * std::max(0.f, ahead)), .7f, dt);
+      if (l > .1f) hero.yaw = lerpAng(hero.yaw, atan2f(w.z, w.x), 1 - expf(-1.8f * dt));
+      wing.nose = damp(wing.nose, ahead, 3, dt);
+      wing.bank = damp(wing.bank, l > .1f ? clampf(wrapPi(atan2f(w.z, w.x) - hero.yaw), -.5f, .5f) : 0, 3, dt);
+      gDash.hint("[SPACE] opens the parachute", .2f);
+      if (in.hit[K_OLLIE] && wing.t > .3f) {
+        wing.open = .001f, wing.t = 0, wing.turn = 0, wing.low = high;
+        chute = false;
+        shake = std::max(shake, .3f);
+        snd.play(SX_CANOPY, .9f);
+        blend(.6f);
+      }
+    } else {
+      wing.open = std::min(1.f, wing.open + dt / .95f);
+      const float full = smooth(.25f, 1, wing.open), go_ = in.ahead(), sp = len(hv);
+      wing.turn = damp(wing.turn, in.side() * 1.25f * full, 2.6f, dt);
+      hero.yaw = wrapPi(hero.yaw + wing.turn * dt);
+      hv = damp(hv, yawDir(hero.yaw) * lerp(9.5f, go_ > 0 ? 14.5f : 4.6f, fabsf(go_)), lerp(.5f, 1.05f, full), dt);
+      const float sink = lerp(4.6f, go_ > 0 ? 8.6f : 2.2f, fabsf(go_)) + 1.5f * fabsf(wing.turn) + .55f * std::max(0.f, 7.5f - sp);  // slower than it wants to fly it stalls
+      vy = damp(vy, -sink, lerp(.9f, 3.0f, full), dt) - CAR_G * (1 - full) * .5f * dt;
+      wing.bank = damp(wing.bank, wing.turn * .44f, 3, dt);
+      wing.nose = damp(wing.nose, go_ * .17f + .10f * sinf(wing.t * 2.1f) * expf(-wing.t * .7f), 3, dt);
+      mounted(in, dt);
+      if (in.hit[K_ENTER] && wing.t > .5f) {  // out of the harness
+        drop_();
+        toAir();
+        return;
+      }
+    }
+    p += (hv + vec3{0, vy, 0}) * dt;
+    if (W.collide(p, .34f, .3f, 1.7f, n)) {
+      const float in_ = -dot(hv, n);
+      if (in_ > 0) hv += n * in_;
+      if (in_ > 8) return crash_(n * (in_ * .3f) + vec3{0, vy * .5f, 0});
+    }
+    if (wing.open > .4f) {  // the wing itself needs room as well
+      vec3 c = p + vec3{0, WING_UP - .9f, 0};
+      const vec3 c0 = c;
+      if (W.collide(c, 2.7f, .1f, 1.5f, n)) {
+        p += flat(c - c0);
+        if (const float in_ = -dot(hv, n); in_ > 0) hv += n * (in_ * 1.3f);
+      }
+    }
+    if (terrainY(p.x, p.z) > hero.p.y + .7f && terrainFlat(p.x, p.z)) p.x = hero.p.x, p.z = hero.p.z, hv = {0, 0, 0};
+    p.x = clampf(p.x, MAP_X0 - 5.4f, MAP_X1 - 3);
+    p.z = clampf(p.z, MAP_Z0 - 3.4f, MAP_Z1 + 3.4f);
+    const float fl = floorAt(p, hero.p.y + .45f), wy = waterY(p.x, p.z);
+    hero.v = hv + vec3{0, vy, 0};
+    if (wy > p.y + .9f) {
+      hero.p = p;
+      if (-vy > 24) hero.hurt((-vy - 24) * .05f);
+      drop_();
+      swim0();
+      return;
+    }
+    hero.p = p;
+    if (p.y > fl + .02f) return;
+    hero.p.y = fl;
+    const float sp = len(hv);
+    const bool open = wing.open > .6f, hard = !open || -vy > 8 || sp > 13;
+    const vec3 v = hero.v;
+    drop_();
+    if (hard) return crash_({0, 0, 0}, v);
+    toFoot(hero.p, hero.yaw);
+    hv = flat(v) * .8f;
+    if (-vy > 5.6f || sp > 8.5f)
+      go(A_ROLL, CL_ROLL.len(), .10f);
+    else
+      go(A_LAND, .35f, .12f);
+    snd.play(SX_LAND, .5f);
+    blend(.2f);
+  }
+  void drop_() {  // the wing is on its own from here
+    if (wing.open > 0) wing.fold = std::max(wing.fold, .001f);
+    else wing.t = 0;
+  }
+  void toAir() {
+    const vec3 p = hero.p, v = hv;
+    const float y = vy;
+    mode(PM_FOOT);
+    act = A_AIR, airT = 0, airTop = p.y;
+    hero.p = p, hv = v, vy = y;
+    blend(.3f);
+  }
+  void crash_(vec3 more, vec3 v = {1e9f, 0, 0}) {
+    if (v.x > 1e8f) v = hv + vec3{0, vy, 0};
+    drop_();
+    rag.start(sk, v + more, {r.r(-2, 2), 0, r.r(-2, 2)}, -1);
+    mode(PM_RAGDOLL);
+    aiming = false, aimW = 0;
+    snd.play(SX_THUD, .8f);
+  }
+  BodyIn flier() const {
+    PoseKey a = {}, b = {};
+    float *q = a.v;  // flat on the air: arms out, knees bent, the back hollow
+    const float shiver = .03f * sinf(clock * 17) + .02f * sinf(clock * 11.3f);
+    q[KP_Y] = 1.0f, q[KP_TILT] = 1.34f + .30f * wing.nose, q[KP_BEND] = -.24f, q[KP_SIDE] = 0, q[KP_LOOK] = -.35f;
+    q[KP_LX] = q[KP_RX] = -.56f + .16f * wing.nose;
+    q[KP_LX + 1] = q[KP_RX + 1] = 1.30f + shiver, q[KP_LX + 2] = q[KP_RX + 2] = .27f, q[KP_LX + 3] = q[KP_RX + 3] = -2.5f;
+    for (int o : {(int)KP_AX, (int)KP_BX}) q[o] = .02f - shiver, q[o + 1] = lerp(.22f, -.30f, sat(wing.nose)), q[o + 2] = lerp(.44f, .22f, sat(wing.nose));
+    float *h = b.v;  // hanging in the harness, his hands at the brakes
+    const float swing = .05f * sinf(clock * 1.9f), brake = clampf(-wing.nose / .17f, 0, 1);
+    h[KP_Y] = .92f, h[KP_TILT] = .06f - wing.nose * .5f, h[KP_BEND] = .02f, h[KP_LOOK] = -.22f;
+    h[KP_LX] = .13f + swing, h[KP_RX] = .19f - swing, h[KP_LX + 1] = .05f, h[KP_RX + 1] = .07f, h[KP_LX + 2] = h[KP_RX + 2] = .11f, h[KP_LX + 3] = h[KP_RX + 3] = -.45f;
+    for (int s = 0; s < 2; s++) {
+      const int o = s ? KP_BX : KP_AX;
+      const float pull = std::max(brake, sat((s ? wing.turn : -wing.turn) / 1.25f) * .7f);
+      h[o] = .13f, h[o + 1] = lerp(.44f, -.20f, pull), h[o + 2] = lerp(.05f, .12f, pull);
+    }
+    PoseKey k = {};
+    const float u = smooth(.05f, .75f, wing.open);
+    for (size_t i = 0; i < std::size(k.v); i++) k.v[i] = lerp(a.v[i], b.v[i], u);
+    return poseBody(base(), hero.yaw, k, look, .8f * u);
+  }
+  // It swings with him: the body leans the way the wing pulls it.
+  Skel hanging() const {
+    Skel k = sized(solveBody(flier()), base(), look.scale);
+    const vec3 c = k.j[J_CHEST], f = yawDir(hero.yaw);
+    const quat q = qaxis(f, wing.bank * (wing.open > 0 ? .75f : .8f));
+    for (auto &j : k.j) j = c + qrot(q, j - c);
+    return k;
+  }
+  void hang(float dt) {  // where the wing is, every tick, also after he has let go of it
+    if (wing.open <= 0) return;
+    if (hero.mode == PM_CHUTE && wing.fold <= 0) {
+      wing.at = sk.j[J_CHEST] + vec3{0, .16f, 0};
+      wing.q = qmul(qaxis({0, 1, 0}, -hero.yaw), qmul(qaxis({0, 0, 1}, -wing.nose), qaxis({1, 0, 0}, wing.bank)));
+      return;
+    }
+    wing.fold += dt / 1.9f;  // it sinks to the ground, where he left it or where the wind takes it
+    const float fl = std::max(W.ground(wing.at.x, wing.at.z, wing.at.y + .5f).y, waterY(wing.at.x, wing.at.z));
+    if (wing.at.y > fl + .3f) wing.at += yawDir(hero.yaw) * (1.5f * dt), wing.at.y = std::max(fl + .2f, wing.at.y - 3.5f * dt), wing.fold = std::min(wing.fold, .35f);
+    if (wing.fold >= 1) wing = Wing();
+  }
 
   // ---- in the water ----
   bool handIn[2] = {};
@@ -65891,8 +66076,16 @@ struct Player {
       closing = i;
       closeT = .4f;
     }
-    hero.hurt(std::max(0.f, v - 9) * .007f);
     gEvents.push(EV_EXIT, c.p, v, i, 0);
+    if (chute && above(c.p) > 14) {  // he jumps and does not fall out
+      c.driver = DR_NONE;
+      c.in = VehCtl();
+      hero.p = c.at({c.s().seat.x, -.6f, (s != 0 ? s : 1.f) * (c.s().half.z + .5f)});
+      ignoreCar = i, ignoreT = 2;
+      dive(c.v * .9f + out * 3.f);
+      return;
+    }
+    hero.hurt(std::max(0.f, v - 9) * .007f);
     thrown(c.v * .94f + out * (two ? 1.8f : 3.1f) + vec3{0, .8f, 0}, cross(vec3{0, 1, 0}, norm(flat(c.v))) * std::min(7.f, v * .45f) + vec3{0, r.r(-2, 2), 0},
            i);
   }
@@ -66010,6 +66203,10 @@ struct Player {
     if (rag.upT < 0) {
       hero.p = rag.p[J_PELVIS] - vec3{0, .13f, 0};
       hero.v = rag.vel();
+      if (chute && !hero.dead && hero.v.y < -7 && above(hero.p) > 14) {
+        loc = moved(rag.raw(), hero.p, hero.yaw, {0, 0, 0}, 0);
+        return dive(hero.v);
+      }
       if (rag.slam > 9 && shake < .3f && !hero.dead) {
         hero.hurt((rag.slam - 9) * .035f);
         rag.slam = 0;
@@ -66290,7 +66487,10 @@ struct Player {
       driving(k, dt);
     else if (hero.mode == PM_RAGDOLL)
       limp(k, dt);
+    else if (hero.mode == PM_CHUTE)
+      gliding(k, dt);
     if (hero.mode != PM_BOARD) pose(dt);
+    hang(dt);
   }
 
   // ---- the picture of him ----
@@ -66549,6 +66749,8 @@ struct Player {
       t = doorway(cars.v[target]);
     else if (hero.mode == PM_SWIM && act != A_CLIMB && act != A_FENCE)
       t = sized(solveBody(swimmer()), base(), look.scale);
+    else if (hero.mode == PM_CHUTE)
+      t = hanging();
     else {
       BodyIn b = standing(dt);
       if (board && stow < .99f) hold(b);
@@ -66632,7 +66834,63 @@ struct Player {
   }
 
   // ---- drawing, from the snapshot only ----
+  // The parachute: nine cells of cloth side by side on an arc, open in front so that the air blows them up, and the lines that run together above his shoulders.
+  static constexpr float WING_UP = 5.6f;
+  static void drawWing(const Snap &s) {
+    static GpuMesh mesh;
+    if (!mesh.n) {
+      Mesh o;
+      MB m(&o);
+      const int CELLS = 9, U = 12, V = 4;
+      const float half = .74f;
+      auto at = [&](float w, float u, float up, float puff) {  // w: along the span -1..1, u: from the front edge to the back, up: from the lower to the upper cloth
+        const float a = w * half, chord = lerp(2.9f, 2.2f, w * w), thick = .40f * (1.35f * sqrtf(std::max(0.f, u)) * (1 - u) * 1.9f + .16f * (1 - u)) * (.75f + .25f * puff), R = WING_UP + (up - .5f) * thick * (1 + .10f * puff) + .05f * puff * (up * 2 - 1);
+        return vec3{(.42f - u) * chord + .1f, R * cosf(a) - .12f * (.42f - u) * chord, R * sinf(a)};
+      };
+      static const uint32_t C[] = {0x1b6d78, 0xf0581c, 0xf0581c, 0xf6e9cf, 0xf6e9cf, 0xf6e9cf, 0xf0581c, 0xf0581c, 0x1b6d78};
+      for (int c = 0; c < CELLS; c++)
+        for (int side = 0; side < 2; side++) {
+          const vec3 k = rgb(C[c]) * (side ? 1.f : .92f);
+          m.st = S(k, M_CLOTH, .7f);
+          for (int i = 0; i < U; i++)
+            for (int j = 0; j < V; j++) {
+              vec3 q[4], nn[4];
+              for (int e = 0; e < 4; e++) {
+                const float u = (i + (e == 1 || e == 2)) / (float)U, v = (j + (e > 1)) / (float)V, w = ((c + v) / CELLS) * 2 - 1, d = .01f;
+                auto P = [&](float a, float b) { return at(((c + b) / CELLS) * 2 - 1, a, (float)side, sinf(PI * clampf(b, 0, 1))); };
+                q[e] = at(w, u, (float)side, sinf(PI * v));
+                nn[e] = norm(cross(P(u, v + d) - P(u, v - d), P(std::min(1.f, u + d), v) - P(std::max(0.f, u - d), v))) * (side ? 1.f : -1.f);
+              }
+              const uint32_t b = m.vert(q[0], nn[0], {0, 0});
+              for (int e = 1; e < 4; e++) m.vert(q[e], nn[e], {0, 0});
+              if (side) m.tri(b, b + 2, b + 1), m.tri(b, b + 3, b + 2);
+              else m.tri(b, b + 1, b + 2), m.tri(b, b + 2, b + 3);
+            }
+        }
+      m.st = S(0x101216, M_CLOTH, .9f);  // the mouths of the cells
+      for (int c = 0; c < CELLS; c++) {
+        const float a = (c + .04f) / CELLS * 2 - 1, b = (c + .96f) / CELLS * 2 - 1;
+        m.quad(at(a, .015f, 0, 0), at(b, .015f, 0, 0), at(b, .015f, 1, 0), at(a, .015f, 1, 0));
+        m.quad(at(b, .015f, 0, 0), at(a, .015f, 0, 0), at(a, .015f, 1, 0), at(b, .015f, 1, 0));
+      }
+      m.st = S(0xd8d4c8, M_PLAIN, .6f);
+      for (int c = 0; c <= CELLS; c++) {
+        const float w = (float)c / CELLS * 2 - 1, z = w < 0 ? -.19f : .19f;
+        for (float u : {.10f, .42f, .74f}) m.cyl({.05f - .10f * u, .02f, z}, at(w, u, 0, 0), .0045f, .0045f, 3, false);
+      }
+      m.st = S(0x202226, M_CLOTH, .8f);
+      for (float z : {-.19f, .19f})
+        for (float x : {-.05f, .05f}) m.cyl({x * .4f, -.22f, z * .9f}, {x, .06f, z}, .013f, .013f, 5, false);
+      mesh.upload(o);
+    }
+    const float k = s.wing, f = s.fold, flap = sinf(s.t * 21) * (1 - smooth(.5f, 1, k)) * .05f;
+    mat4 sc;
+    sc.m[0] = lerp(.30f, 1.f, smooth(.05f, .65f, k)) + flap, sc.m[5] = lerp(.50f, 1.f, smooth(0, .35f, k)) * lerp(1.f, .05f, smooth(.25f, .85f, f)), sc.m[10] = lerp(.07f, 1.f, smooth(.15f, .85f, k)) + .07f * sinf(k * 9) * (1 - k) - .25f * f;
+    if (f > .9f) sc.m[0] *= (1 - f) * 10, sc.m[10] *= (1 - f) * 10;
+    R.inst(&mesh, mTrans(s.wingP - vec3{0, .15f * f, 0}) * mQuat(qmul(s.wingQ, qaxis({0, 0, 1}, .9f * smooth(0, .8f, f)))) * sc);
+  }
   void draw(MB &b, const Snap &s, const View &v) {
+    if (s.wing > 0 && s.fold < 1) drawWing(s);
     if (s.flags & SNF_HIDE) return;
     bool hide = false;
     if (hide || len(v.eye - s.sk.j[J_HEAD]) < .42f) return;
@@ -66694,6 +66952,7 @@ struct Player {
     s.mode = hero.mode;
     s.veh = hero.veh;
     s.shake = shake;
+    s.wing = wing.open, s.fold = wing.fold, s.wingP = wing.at, s.wingQ = wing.q;
     // the arm that shoots, over whatever the body is doing
     auto gunArm = [&] {
       if (armW < .02f || !fits(hero.weapon) || (ARMS[hero.weapon].kind == WK_THROW && charge < 0)) return;
@@ -66722,6 +66981,7 @@ struct Player {
     s.grip = gripAt;
     s.boardP = hero.p;
     if (carried(s.boardP, s.boardQ)) s.flags |= SNF_BOARD;
+    if (hero.mode == PM_CHUTE && wing.open > .6f) gunArm();
     if (hero.mode == PM_CAR && hero.veh >= 0) {
       s.sk = seated(cars.v[hero.veh], look);
       gunArm();
@@ -72172,6 +72432,7 @@ struct ModeCam {
     vec3 o = vs                     ? vs->p + vec3{0, VEH[vs->kind].cy + tall * .55f + (bike ? .55f : .25f), 0}
              : s.mode == PM_RAGDOLL ? lerp(s.sk.j[J_PELVIS] + vec3{0, .55f, 0}, s.sk.j[J_HEAD] + vec3{0, .1f, 0}, .5f)
              : s.mode == PM_SWIM    ? s.pos + vec3{0, 1.75f, 0}
+             : s.mode == PM_CHUTE   ? s.pos + vec3{0, 1.2f + 1.6f * smooth(.2f, 1, s.wing), 0}
                                     : s.pos + vec3{0, 1.52f, 0};
     const int kind = (vs ? 1 + mode : s.mode == PM_ENTER ? 0 : 10 + mode) + (ended ? 100 : 0);
     const float gap = gTime - seen;
@@ -72270,6 +72531,13 @@ struct ModeCam {
         D = std::max(D, 4.2f);
         wantSide = 0;
       }
+      if (s.mode == PM_CHUTE) {  // down past him at the city, then from behind and above the wing's pilot
+        const bool open = s.wing > .25f;
+        D = (open ? 9.5f : 5.2f) * (mode == 1 ? 1.5f : mode == 2 ? .75f : 1);
+        wantSide = 0;
+        wantFov = 1.08f + .14f * sat(-s.vel.y / 50);
+        if (freeT < 0 && !ended) yaw = wrapPi(yaw + wrapPi(s.heading - yaw) * (1 - expf(-1.5f * dt))), pitch = damp(pitch, open ? .34f : .80f, 1.3f, dt);
+      }
       if (s.mode == PM_ENTER) {
         D = 4.6f;
         wantSide = 0;
@@ -72286,7 +72554,7 @@ struct ModeCam {
           pitch = damp(pitch, clampf(.10f - d.y / std::max(1.f, len(flat(d))), -.5f, .7f), 6, dt);
           freeT = -1;
         }
-      } else if (freeT < 0 && !ended && sp > .5f && s.mode != PM_RAGDOLL) {
+      } else if (freeT < 0 && !ended && sp > .5f && s.mode != PM_RAGDOLL && s.mode != PM_CHUTE) {
         float d = wrapPi(atan2f(s.vel.z, s.vel.x) - yaw);
         yaw = wrapPi(yaw + sinf(d) * smooth(-.97f, -.3f, cosf(d)) * 1.45f * sat(sp / 3.5f) * dt);
         pitch = damp(pitch, .15f, .8f, dt);
@@ -73028,9 +73296,28 @@ struct Moments {
       beat({BT_MISS, q.t, q.t, q.t + 60, 5 + q.rel * .2f, o.p, -1, o.id}, w, misses > 2 ? fmt("%d NEAR MISSES", misses) : n);
     }
   }
+  // A jump with the parachute: paid by its height, and well paid when he waited until the last moment.
+  bool under = false;
+  float from_ = 0, low_ = 0;
+  void jumped() {
+    if (hero.mode == PM_CHUTE) {
+      under = true, from_ = player.wing.top;
+      if (player.wing.open > 0) low_ = player.wing.low;
+      else low_ = -1;
+      return;
+    }
+    if (!under) return;
+    under = false;
+    const float h = from_ - hero.p.y;
+    if (low_ < 0 || h < 25 || hero.dead || hero.mode == PM_RAGDOLL) return;
+    const bool late = low_ < 32;
+    const long cash = std::min(400L, (long)h) + (late ? 250 : 0);
+    pay(cash, late ? "LAST SECOND" : "PARACHUTE JUMP", fmt("%.0f ft, opened at %.0f ft", h * 3.28f, low_ * 3.28f));
+  }
   // Falls on his own two feet, or without them.
   void drop() {
     const long t = recd.count - 1;
+    jumped();
     if (hero.mode != PM_FOOT && hero.mode != PM_RAGDOLL && hero.mode != PM_SWIM) {
       fall.on = false;
       return;
@@ -80183,6 +80470,7 @@ enum Icon {
   IC_SWIM,
   IC_BOAT,
   IC_HELI,
+  IC_CHUTE,
   IC_MAP,
   IC_KEY,
   IC_KNIFE,
@@ -80818,6 +81106,16 @@ struct Ink {
         bar(28, 28, 25, 12, 5);
         bar(47, 30, 50, 12, 5);
         break;
+      case IC_CHUTE:
+        p.poly(W_, {{4, 56}, {12, 76}, {30, 90}, {48, 94}, {66, 90}, {84, 76}, {92, 56}, {76, 62}, {62, 56}, {48, 62}, {34, 56}, {20, 62}});
+        bar(8, 56, 44, 24, 3.5f);
+        bar(34, 56, 47, 24, 3.5f);
+        bar(62, 56, 49, 24, 3.5f);
+        bar(88, 56, 52, 24, 3.5f);
+        p.disc(W_, 48, 21, 8);
+        bar(48, 16, 42, 2, 8);
+        bar(48, 16, 55, 3, 8);
+        break;
       case IC_MAP:
         p.poly(W_, {{4, 16}, {32, 6}, {32, 80}, {4, 90}});
         p.poly(W_, {{36, 6}, {60, 16}, {60, 90}, {36, 80}});
@@ -81161,7 +81459,7 @@ static Ink ink;
 // ============================================================================
 
 // ---- what every key does, by what the player is doing ----
-enum Guide { GU_FOOT, GU_BOARD, GU_BMX, GU_MOTO, GU_CAR, GU_BOAT, GU_HELI, GU_SWIM, GU_TAPE, GU_N };
+enum Guide { GU_FOOT, GU_BOARD, GU_BMX, GU_MOTO, GU_CAR, GU_BOAT, GU_HELI, GU_CHUTE, GU_SWIM, GU_TAPE, GU_N };
 struct KeyRow {
   const char *k, *d;
 };
@@ -81309,6 +81607,12 @@ static const KeySheet &keySheet(int g) {
         {"HELICOPTER", {{"F", "Get out. In the air: jump"}, {"C", "Chase, far, cockpit view"}}},
         {"SHOOT", {{"CLICK", "Fire, right: aim"}, {"WHEEL", "Next weapon"}, {"R", "Reload"}}},
         DIAL}},
+      {"PARACHUTE",
+       IC_CHUTE,
+       {{"SPACE", "Open it"}, {"A D", "Turn"}, {"W", "Dive"}, {"S", "Brake"}, {"F", "Let go"}, {"M", "Map"}},
+       {{"IN FREE FALL", {{"W A S D", "Steer with your body"}, {"W", "Head down: faster, farther"}, {"SPACE", "Open the parachute"}}},
+        {"UNDER IT", {{"A D", "Turn"}, {"W", "Dive"}, {"S", "Brake, just before the ground"}, {"F", "Let go of it"}, {"CLICK", "Fire, right: aim"}}},
+        GAME}},
       {"IN THE WATER",
        IC_SWIM,
        {{"W A S D", "Swim"}, {"SHIFT", "Faster"}, {"SPACE", "Climb out"}, {"M", "Map"}},
@@ -81359,6 +81663,7 @@ struct Hud {
     return mode == PM_BOARD  ? GU_BOARD
            : mode == PM_CAR  ? (veh < 0 ? GU_CAR : cars.v[veh].s().boat() ? GU_BOAT : cars.v[veh].s().heli() ? GU_HELI : GU_CAR)
            : mode == PM_SWIM ? GU_SWIM
+           : mode == PM_CHUTE ? GU_CHUTE
            : mode == PM_BIKE ? (veh >= 0 && cars.v[veh].s().cls == VC_BICYCLE ? GU_BMX : GU_MOTO)
                              : GU_FOOT;
   }
@@ -81946,6 +82251,20 @@ struct Hud {
                ol(2));
     take(cx - r - 8, cy - r - 8, 2 * r + 40, 2 * r + 40);
     if (q.cls == VC_CAR) take(cx - r - 60, cy, 60, 100);
+  }
+  // How high he still is while he falls or hangs under the parachute, where a vehicle has its dial.
+  float highA = 0;
+  void altitude(const Snap &s, float dt) {
+    highA = damp(highA, s.mode == PM_CHUTE ? 1.f : 0.f, 8, dt);
+    if (highA < .02f) return;
+    const float ft = std::max(0.f, Player::above(s.pos)) * 3.28f, x = ink.W - 112, y = ink.H - 74 - (gTouch ? ink.H - 250.f : 0.f);
+    const bool late = s.mode == PM_CHUTE && s.wing <= 0 && ft < 420;
+    Ink::Dim d(ink, highA);
+    ink.shade(x - 84, y - 38, 168, 82, 12, 8, C(0, .4f));
+    ink.box(x - 80, y - 36, 160, 78, 10, C(Ink::NIGHT, .86f));
+    ink.text(FN_STEN, 40, x, y - 4, C(late && fmodf(t, .3f) < .15f ? Ink::STOP : 0xffffff), fmt("%.0f", ft), 0, ol(2.4f, 0x1b1920));
+    ink.text(FN_CAPS, 12, x, y + 27, C(Ink::CAB), "FEET", 0);
+    take(x - 84, y - 38, 168, 82);
   }
   // The car from above: each part takes the colour of its state.
   void shape(const Vehicle &c, float cx, float cy) {
@@ -82704,6 +83023,7 @@ struct Hud {
     Ink::Dim all(ink, over ? sat(1 - hero.deadT * 2.5f) : 1);
     corner(dt);
     dial(s, dt);
+    altitude(s, dt);
     float yc;
     {
       Ink::Dim calm(ink, 1 - helpA);
@@ -82768,6 +83088,8 @@ struct Hud {
             if (gun()) row.insert(row.begin() + (long)i + 1, {{"R", "Reload"}, {"T", "Weapons"}});
             break;
           }
+      if (g == GU_CHUTE)  // packed it can only be opened, open it can do all the rest
+        row.erase(std::remove_if(row.begin(), row.end(), [&](const KeyRow &q) { return s.wing > 0 ? !strcmp(q.d, "Open it") : !strcmp(q.d, "Brake") || !strcmp(q.d, "Let go"); }), row.end());
       if ((g == GU_CAR || g == GU_BOAT) && s.veh >= 0 && patrol(cars.v[s.veh].kind))
         for (auto &r : row)
           if (!strcmp(r.d, "Horn")) r.d = "Siren";

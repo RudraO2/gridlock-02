@@ -25,8 +25,13 @@ W and S ask for a speed over the ground, A and D turn, SPACE and SHIFT climb and
 From two stars on, launches come when he is where no car can follow (`atSea`): one, two or three of them. They steer by looking along a fan of headings (`fairway`), search the place where he was last seen, run up his wake or come alongside; from three stars on the officer on the foredeck fires. Whoever drifts with the engine off, or swims, is pulled out after a few seconds. Patrol cars are cut to two while he is on the water: they stand on the quay.
 
 ## How to test it
-`lab boats` and `lab flight` measure, `lab voyage` plays from the dock to the arrest by the keys a player has, `lab crafts [hour] [name]`, `lab wakes [hour]` and `lab riverlaw [hour]` take pictures; the suite part is `craft` (45 limits). None of it can judge how it feels in the hand, how it sounds, or what it costs on a graphics card.
+`lab boats` and `lab flight` measure, `lab voyage` plays from the dock to the arrest by the keys a player has, `lab crafts [hour] [name]`, `lab wakes [hour]` and `lab riverlaw [hour]` take pictures; the suite part is `craft` (59 limits). None of it can judge how it feels in the hand, how it sounds, or what it costs on a graphics card.
 
 ## Not there yet
 - Other boats on the river that one can take while they sail, a race, tours by helicopter.
 - The city from 100 to 300 m up was looked at, but its cost there was not measured.
+
+## The parachute
+Whoever takes the helicopter has a parachute on his back from then on, until he has used it. Any fall from more than 14 m with it, out of the helicopter, off a roof or off a cliff, becomes free fall (`PM_CHUTE`, `Player::dive`, `Player::gliding`): he lies on the air and steers with his body, W head down. SPACE opens the wing (`Player::Wing`, `drawWing`). It always flies ahead and always sinks; W dives, S brakes, and braking a moment before the ground trades its speed for height, so that he lands on his feet. F lets go of it. He can shoot with one hand under it. The wing needs room of its own and is pushed off walls. A jump is paid by its height, and with 250 dollars more if he opened it below 32 m.
+Numbers that the suite holds: some 40 m/s in free fall, carried within 1.5 s, 4.6 m/s down and 9.4 ahead, 71 degrees a second in a turn, touching at 2.9 m/s when braked; dead without opening it.
+`lab jump [hour]` shows a jump over midtown, `lab crafthands` plays boat, helicopter and parachute with fingers and with a gamepad.

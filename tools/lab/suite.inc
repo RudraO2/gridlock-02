@@ -746,6 +746,18 @@ static void partCraft() {
   court.least("and is as good as new", f.whole, .99f);
   court.must(f.out, "he gets out of it on the ground");
   court.must(leapOut(), "he gets out of it at sixty metres as well");
+  const Fallen j = parachute();
+  court.must(j.flies && j.opens, "above fourteen metres he jumps with a parachute, and it opens");
+  court.want("before that he falls at", j.fall, 30, 48, " m/s");
+  court.most("it carries him after", j.jerk, 1.6f, " s");
+  court.want("it sinks at", j.sink, 3.5f, 6, " m/s");
+  court.want("and flies at", j.speed, 7, 12, " m/s");
+  court.want("W: down at", j.dive, 6.5f, 11, " m/s");
+  court.most("S: ahead at", j.brake, 7, " m/s");
+  court.want("it turns by", j.turn, 45, 100, " degrees a second");
+  court.most("braked he touches at", j.land, 4.2f, " m/s");
+  court.must(j.stands, "and stands there unhurt, without it");
+  court.must(j.dead, "without opening it he dies");
   const Voyage v = voyage();
   court.must(v.offered, "from the dock a boat can be taken (" + v.where + ")");
   court.must(v.taken && v.dock, "he steps in, and out onto the dock again");

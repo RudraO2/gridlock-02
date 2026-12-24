@@ -69,6 +69,8 @@ static const struct Test {
     {"boats", "", false, [](const Args &) { return boats(), 0; }},
     {"riverlaw", "[hour]", true, [](const Args &q) { return riverLaw(q.num(2, 21)), 0; }},
     {"voyage", "", false, [](const Args &) { return voyageShow(), 0; }},
+    {"crafthands", "", true, [](const Args &) { return craftHands(), 0; }},
+    {"jump", "[hour]", true, [](const Args &q) { return jumpShow(q.num(2, 15)), 0; }},
     {"flight", "", false, [](const Args &) { return flight(), 0; }},
     {"tour", "[hour] [rain] [names]", true, [](const Args &q) { return tour(q.num(2, 15), q.num(3, 0), std::max(0, q.n - 4), q.a + 4), 0; }},
     {"see", "[places]", true, [](const Args &q) { return see(q.n - 2, q.a + 2), 0; }},
