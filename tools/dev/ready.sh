@@ -13,5 +13,6 @@ bash tools/setup.sh >/dev/null 2>&1 || echo "MISSING: the Windows compiler (tool
 for c in clang++ glslc python3 gh; do command -v $c >/dev/null || echo "MISSING: $c"; done
 bash tools/check.sh 2>&1 | tail -1
 b=$(git rev-parse --abbrev-ref HEAD); echo "on $b at $(git log -1 --format='%h %s' | cut -c1-90)"
-[ -f docs/reports/craft.md ] || echo "THIS IS AN OLD STATE. All work is on ccr-6219c4dc-81r04n: git fetch origin ccr-6219c4dc-81r04n && git switch ccr-6219c4dc-81r04n"
+[ -f docs/reports/craft.md ] || { echo "THIS IS AN OLD STATE. All work is on ccr-6219c4dc-81r04n; the first lines of AGENTS.md there say how to get it"; exit 1; }
+git merge-base --is-ancestor FETCH_HEAD HEAD 2>/dev/null || echo "behind what is on GitHub? git fetch origin $b && git merge --ff-only FETCH_HEAD"
 echo "ready. Next: LAB_B=1 bash tools/lab/lab.sh (3 to 5 minutes, in the background), then docs/STATUS.md"

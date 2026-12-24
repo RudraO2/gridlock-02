@@ -5,7 +5,7 @@ An open-world crime, driving and skating game set in New York in 2002, in one C+
 ## The first minutes
 **All work is on the branch `ccr-6219c4dc-81r04n`.** `main` is an older state with older instructions.
 ```sh
-git fetch origin ccr-6219c4dc-81r04n && git switch ccr-6219c4dc-81r04n
+B=ccr-6219c4dc-81r04n; git fetch origin $B && (git switch $B 2>/dev/null || git switch -c $B FETCH_HEAD)
 bash tools/dev/ready.sh                               # a new machine: compiler, Mesa, shader compiler; two minutes
 LAB_B=1 bash tools/lab/lab.sh > work/build.log 2>&1 & # the lab, 3 to 5 minutes; meanwhile read
 ```
