@@ -552,3 +552,31 @@ static void icon() {
   printf("icon.rgba, %d square, alpha premultiplied\n", N);
 }
 }  // namespace lab
+namespace lab {
+// Cars from close by in low sun, for the shadows they throw on themselves and on the road. LAB_FULL=1: every mesh casts its own shadow, as it once was.
+static void park() {
+  stage({796, 0, 640}, -PI / 2);
+  if (getenv("LAB_FULL"))
+    for (int k = 0; k < VK_N; k++)
+      for (int a = 0; a < 3; a++) {
+        carArt.lod[k][0].whole.caster = nullptr;
+        for (int l = 0; l < 3; l++) carArt.wheel[k][a][l].caster = nullptr;
+      }
+  const int K[] = {VK_CAB, VK_SEDAN, VK_SPORT, VK_MUSCLE, VK_SUV, VK_POLICE};
+  for (int i = 0; i < 6; i++) {
+    const vec3 p{790.f + (i % 3) * 5.f, 0, 630.f - (i / 3) * 9.f};
+    own(cars.spawn(K[i], {p.x, W.ground(p.x, p.z, 5).y, p.z}, (i & 1 ? .5f : -.4f) + PI / 2, VM_PARKED));
+  }
+  const std::string x = getenv("LAB_FULL") ? "full" : "lean";
+  for (float h : {11.4f, 12.3f, 13.2f}) {
+    gEnv.hour = h;
+    play(.3f);
+    player.toFoot({800, W.ground(800, 632, 5).y, 636}, -PI / 2);
+    play(.3f);
+    for (int q = 0; q < 2; q++) {
+      seen = from(q ? vec3{802, 2.2f, 624} : vec3{787, 1.9f, 635}, q ? vec3{794, .6f, 629} : vec3{796, .5f, 628}, .85f);
+      shot(fmt("park_%s_%02d%c", x.c_str(), (int)h, 'a' + q), 3);
+    }
+  }
+}
+}  // namespace lab

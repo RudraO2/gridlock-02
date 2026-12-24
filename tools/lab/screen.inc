@@ -7,6 +7,7 @@ static struct Screen {
   GLuint fb = 0;
   void(APIENTRY *read)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *) = nullptr;
   GLenum(APIENTRY *error)() = nullptr;
+  void(APIENTRY *finish)() = nullptr;
 } scr;
 // Before game.init(): everything the game uploads goes to this context.
 static void screen(int w, int h) {
@@ -35,6 +36,7 @@ static void screen(int w, int h) {
   gwLoadGL(get, es);
   scr.read = (decltype(scr.read))get("glReadPixels");
   scr.error = (decltype(scr.error))get("glGetError");
+  scr.finish = (decltype(scr.finish))get("glFinish");
   scr.w = w, scr.h = h;
   GLuint t[2];
   glGenTextures(2, t);

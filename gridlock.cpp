@@ -1786,9 +1786,12 @@ struct Veil {
   }
   bool hides(vec3 c, vec3 h) const {
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, zn = 0;
+    const vec4 o = clip(c);
+    const float *m = M.m, X[3] = {m[0] * h.x, m[1] * h.x, m[3] * h.x}, Y[3] = {m[4] * h.y, m[5] * h.y, m[7] * h.y}, Z[3] = {m[8] * h.z, m[9] * h.z, m[11] * h.z};
+    if (o.w - fabsf(X[2]) - fabsf(Y[2]) - fabsf(Z[2]) < .3f) return false;
     for (int i = 0; i < 8; i++) {
-      vec4 q = clip({c.x + (i & 1 ? h.x : -h.x), c.y + (i & 2 ? h.y : -h.y), c.z + (i & 4 ? h.z : -h.z)});
-      if (q.w < .3f) return false;
+      const float a = i & 1 ? 1.f : -1.f, b = i & 2 ? 1.f : -1.f, e = i & 4 ? 1.f : -1.f;
+      const vec4 q{o.x + a * X[0] + b * Y[0] + e * Z[0], o.y + a * X[1] + b * Y[1] + e * Z[1], 0, o.w + a * X[2] + b * Y[2] + e * Z[2]};
       vec3 s = pixel(q);
       x0 = std::min(x0, s.x);
       x1 = std::max(x1, s.x);
@@ -1996,6 +1999,15 @@ static Cooked cook(const Mesh &m, float grain, bool lod = true) {
     const Vtx &a = m.v[o.i[t * 3]], &b = m.v[o.i[t * 3 + 1]], &c = m.v[o.i[t * 3 + 2]];
     if ((famOf(a.m[0]) == FM_WALL || a.m[0] == M_ROOF) && len(cross(b.p - a.p, c.p - a.p)) > 20)
       for (vec3 p : {a.p, b.p, c.p}) o.wall.push_back(p);
+  }
+  if (o.wall.size() > 3) {  // the biggest first: whoever looks through them may stop at the first one that is too small
+    std::vector<std::pair<float, uint32_t>> k;
+    for (size_t t = 0; t < o.wall.size(); t += 3) k.push_back({-len(cross(o.wall[t + 1] - o.wall[t], o.wall[t + 2] - o.wall[t])), (uint32_t)t});
+    std::sort(k.begin(), k.end());
+    std::vector<vec3> w;
+    w.reserve(o.wall.size());
+    for (auto &q : k) w.insert(w.end(), o.wall.begin() + q.second, o.wall.begin() + q.second + 3);
+    o.wall.swap(w);
   }
   if (!lod || nt < 60) return o;
   auto lev = partLevels(m);
@@ -3449,13 +3461,17 @@ struct Renderer {
     veil.begin(vp);
     for (const GpuMesh *m : statics) {
       if (m->wall.empty() || cu.out(m->c, m->h)) continue;
+      const float gap = len(vec3{std::max(0.f, fabsf(m->c.x - eye.x) - m->h.x), std::max(0.f, fabsf(m->c.y - eye.y) - m->h.y), std::max(0.f, fabsf(m->c.z - eye.z) - m->h.z)});
       for (size_t i = 0; i < m->wall.size(); i += 3) {
         const vec3 *p = &m->wall[i];
-        vec3 n = cross(p[1] - p[0], p[2] - p[0]), e = eye - p[0];
+        const vec3 n = cross(p[1] - p[0], p[2] - p[0]);
+        const float a = len(n), near = std::max(4.f, gap - .5f * sqrtf(a));
+        if (a <= .003f * near * near) break;  // even at the nearest point of the tile this one is too small, and the rest are smaller
+        vec3 e = eye - p[0];
         float f = dot(n, e);
         if (f <= 0) continue;
         vec3 c = (p[0] + p[1] + p[2]) / 3;
-        float d = std::max(4.f, len(c - eye) - .5f * sqrtf(len(n))), k = len(n) / (d * d);
+        float d = std::max(4.f, len(c - eye) - .5f * sqrtf(a)), k = a / (d * d);
         if (k > .003f) w.push_back({k, p});
       }
     }

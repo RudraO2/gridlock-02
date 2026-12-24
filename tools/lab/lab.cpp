@@ -5,12 +5,14 @@
 #include "screen.inc"
 #include "tests.inc"
 #include "looks.inc"
+#include "cost.inc"
+#include "cut.inc"
 
 int main(int n, char **a) {
   const std::string what = n > 1 ? a[1] : "";
   auto num = [&](int i, float o) { return n > i ? (float)atof(a[i]) : o; };
-  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad"};
-  bool look = getenv("LAB_SEE");
+  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad", "park"};
+  bool look = getenv("LAB_SEE") || what == "passes";
   for (auto q : LOOK) look |= what == q;
   if (look) {
     int w = 1280, h = 720;
@@ -19,6 +21,8 @@ int main(int n, char **a) {
   } else
     gwLoadGL(nullptr, false);
   snd.begun = true;  // no sound is made
+  if (const char *t = getenv("LAB_TIER")) R.tier = atoi(t);
+  lab::cutShaders();
   game.init();
   front.title = false;
   const int one = (int)num(2, -1);
@@ -43,7 +47,9 @@ int main(int n, char **a) {
   else if (what == "touch") lab::fingers();
   else if (what == "pad") lab::padHands();
   else if (what == "icon") lab::icon();
-  else printf("lab drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon\n");
+  else if (what == "park") lab::park();
+  else if (what == "cost" || what == "passes") lab::cost(n > 2 ? a[2] : nullptr);
+  else printf("lab drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | cost [place] | passes [place]\n");
   fflush(stdout);
   W.shut();
   _exit(0);
