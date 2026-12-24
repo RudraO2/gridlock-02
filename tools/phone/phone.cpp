@@ -140,16 +140,10 @@ static void live() {
   if (!ok(until([] { return game.mode == Game::PLAY; }, 60), "a tap starts the game")) picture("phone_stuck");
   frames(20);
   picture("phone_street");
-  // a new game begins on the skateboard: push, step off, walk, look
+  // a new game begins on foot: walk, look round, then onto the board, push and step off
   auto pad = [&](float dx, float dy) { tap((ink.W - dx) / ink.W, (ink.H - dy) / ink.H); };
   until([] { return !missions.talking(); }, 20);
-  const vec3 start = hero.p;
-  for (int i = 0; i < 3; i++) pad(266, 104), frames(8);
-  ok(hero.mode == PM_BOARD && len(hero.p - start) > .5f, "rolled %.1f m on the board", len(hero.p - start));
-  picture("phone_board");
-  pad(372, 184);
-  ok(until([] { return hero.mode == PM_FOOT; }, 20), "stepped off");
-  frames(12);
+  ok(hero.mode == PM_FOOT, "a new game begins on foot");
   const vec3 at = hero.p;
   finger(0, 0, .14f, .72f);
   finger(1, 0, .14f, .52f);
@@ -162,6 +156,16 @@ static void live() {
   finger(2, 0, 0, 0);
   ok(len(hero.p - at) > .5f, "walked %.1f m with the stick", len(hero.p - at));
   ok(fabsf(mcam.yaw - yaw) > .1f, "looked round by %.0f degrees", (mcam.yaw - yaw) * 57.3f);
+  pad(player.nearVeh >= 0 ? 436 : 336, 92);
+  ok(until([] { return hero.mode == PM_BOARD; }, 20), "onto the board");
+  frames(12);
+  const vec3 start = hero.p;
+  for (int i = 0; i < 3; i++) pad(266, 104), frames(8);
+  ok(hero.mode == PM_BOARD && len(hero.p - start) > .5f, "rolled %.1f m on the board", len(hero.p - start));
+  picture("phone_board");
+  pad(372, 184);
+  ok(until([] { return hero.mode == PM_FOOT; }, 20), "stepped off");
+  frames(12);
   // back button
   key(AKEYCODE_BACK);
   ok(until([] { return game.mode == Game::PAUSE; }, 10), "BACK pauses");

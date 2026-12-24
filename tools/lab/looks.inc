@@ -38,6 +38,52 @@ static void wreck(int kind, float only) {
     if (only > 0) break;
   }
 }
+// lab first: a new game as somebody meets it who presses PLAY, looks about, answers the call, walks to the man on the corner and does as he is told.
+static void walkTo(vec3 p, float R, float most, bool sprint = false) {
+  float t = 0;
+  while (len(flat(p - hero.p)) > R && t < most) {
+    const vec3 d = p - hero.p;
+    mcam.yaw = atan2f(d.z, d.x);
+    key(K_UP, true);
+    key(K_MANUAL, sprint);
+    play(1 / 60.f);
+    t += 1 / 60.f;
+  }
+  key(K_UP, false);
+  key(K_MANUAL, false);
+}
+static void first() {
+  alone = false;
+  game.in = Input();
+  front.title = true;
+  front.go(Front::HOME);
+  game.mode = Game::TITLE;
+  play(2.5f);
+  shot("first_00_title");
+  key(K_OK, true);
+  play(.05f);
+  key(K_OK, false);
+  int n = 1;
+  auto look = [&](float sec, const char *what) {
+    play(sec);
+    shot(fmt("first_%02d_%s", n++, what));
+    printf("  %s: mode %d, job %d.%d, \"%s\"%s%s\n", what, (int)hero.mode, missions.cur, missions.st, gDash.task.c_str(), gDash.line.empty() ? "" : ", says: ", gDash.line.empty() ? "" : gDash.line.front().text.c_str());
+    gDash.lineT += sec;  // the lines run on while nobody draws them
+    if (!gDash.line.empty() && gDash.lineT > gDash.line.front().dur) gDash.line.pop_front(), gDash.lineT = 0;
+  };
+  look(1, "start");
+  look(3, "the_phone");
+  look(6, "stands");
+  walkTo({-58, 0, 8}, 2, 60);
+  look(1, "on_his_way");
+  walkTo({-77, 0, 9}, 2, 60);
+  walkTo(DEF[1].at + yawDir(DEF[1].yaw) * 1.5f, .8f, 60);
+  look(1, "murray");
+  for (int i = 0; i < 4; i++) look(3.5f, "talks");
+  look(2, "the_job");
+  for (const vec3 p : {vec3{-90, 0, 40}, vec3{-96, 0, 72}, vec3{-96, 0, 108}, vec3{-150, 0, 143}, vec3{-184, 0, 140}}) walkTo(p, 3, 60, true);
+  look(1, "the_lot");
+}
 static void menus() {
   quiet();
   alone = false;

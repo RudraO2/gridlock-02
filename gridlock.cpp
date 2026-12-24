@@ -70268,13 +70268,21 @@ struct Def {
   const char *call;
 };
 // ---- the jobs: who gives them, where he stands, what must be done before ----
+// The story begins with Murray and his towed cab (1). The first one is for whoever likes to skate: nothing else waits for it.
 static const Def DEF[] = {
-    {"BLOCK PARTY", C_MINA, {-38, 1, 8.4f}, -PI / 2, {-1, -1, -1}, 100, true, nullptr},
+    {"BLOCK PARTY",
+     C_MINA,
+     {-38, 1, 8.4f},
+     -PI / 2,
+     {1, -1, -1},
+     600,
+     false,
+     "Dex, it's Mina. The man from Permits says a block party needs a 'cultural component'. You are the cultural component. Bring the board."},
     {"MURRAY'S BIG YELLOW HEART",
      C_MURRAY,
      {-77.2f, 1, 20},
      PI,
-     {0, -1, -1},
+     {-1, -1, -1},
      400,
      false,
      "Dex, a cabbie named Murray is crying on Tenth Avenue. It is scaring the pigeons. Go see what he wants."},
@@ -70773,7 +70781,6 @@ struct Missions {
     }
   }
   bool open(int m) const {
-    if (m && !(done & 1)) return false;
     for (int n : DEF[m].need)
       if (n >= 0 && !(done >> n & 1)) return false;
     return true;
@@ -71084,7 +71091,6 @@ struct Missions {
   }
 };
 static Missions missions;
-static bool gStory = true;  // gStory: the first call comes by itself
 // ---- the twelve jobs, stage by stage ----
 // Each case runs every tick while its stage lasts; `fresh` is true on the first one.
 void Missions::script(float dt) {
@@ -71112,8 +71118,7 @@ void Missions::script(float dt) {
       }
       if (st == 0) {
         if (fresh) {
-          phone(C_MINA, "Dex! Behind you! No, phone. The man from Permits is here with a clipboard.");
-          phone(C_MINA, "He says a block party needs a 'cultural component'. You are the cultural component.", 5);
+          say(C_MINA, "There he is! That's the man with the clipboard. Do NOT make eye contact. Do a trick.");
           cnt = (int)sk8.recent.size();
           num[0] = (float)sk8.score;
         }
@@ -71161,6 +71166,7 @@ void Missions::script(float dt) {
       } else if (st == 1) {
         need(0, VK_CAB, AT_POUND, 0, rgb(0xf2b21a));
         goal(AT_POUND, "Get Murray's cab out of the Lott lot on 45th St", 2);
+        if (fresh) hint_("Too far to walk? Stand next to any car and press [F]", 7);
         const vec3 guard = AT_POUND + vec3{3.4f, 0, 5.5f};
         if (goons.empty() && near2(guard, hero.p, 90, 20) && Driver::loaded(guard)) goon(guard, PI / 2);
         if (!goons.empty() && near2(guard, hero.p, 9, 3) && num[6] == 0) {
@@ -72681,13 +72687,14 @@ void Missions::side(float dt) {
 
 // Nothing is running: people who have work stand about, phones ring, and whatever he sits in may be worth a living.
 void Missions::offers(float dt) {
-  for (int m = 0; m < DEF_N; m++) {
+  for (int k = 1; k <= DEF_N; k++) {
+    const int m = k % DEF_N;  // the story rings first, then Mina
     if (!open(m) || (done >> m & 1)) {
       if (host[m].on && !(cur == m)) host[m].on = false;
       continue;
     }
     const Def &d = DEF[m];
-    if (m && !(told >> m & 1)) {
+    if (!(told >> m & 1)) {
       if (callT <= 0 && restT <= 0 && gDash.line.empty()) {
         told |= 1u << m;
         phone(m == 1 ? C_MINA : d.who, d.call);
@@ -72696,6 +72703,7 @@ void Missions::offers(float dt) {
       continue;
     }
     gDash.blip(d.at, 0xffd040, BI_MISSION, true, d.name);
+    if (!done && cur < 0 && !hero.dead && !hero.busted) goal(d.at, "See what Murray wants. He stands on the corner of 10th Av", 3, false);  // the very first steps: later on he knows what the marks on the map are
     float D = len(flat(d.at - hero.p));
     if (D > 150) {
       host[m].on = false;
@@ -72705,7 +72713,7 @@ void Missions::offers(float dt) {
     vec3 p = onLand(d.at);
     if (d.phone) {
       beacons.add(p, .9f, 0xffc030);
-      if (m && D < 60 && (bell += dt) > 3.2f) {
+      if (D < 60 && (bell += dt) > 3.2f) {
         bell = 0;
         noiseAt(SX_PHONE, p + vec3{0, 1.4f, 0}, .7f);
       }
@@ -72720,7 +72728,7 @@ void Missions::offers(float dt) {
     vec3 spot = d.phone ? p : p + yawDir(d.yaw) * 1.5f;
     if (!free_ || restT > 0) continue;
     if (near2(spot, hero.p, hero.riding() ? 5.f : 1.7f) && len(hero.v) < (hero.riding() ? 1.5f : 6.f)) {
-      if (d.phone && m) {
+      if (d.phone) {
         gDash.hint("E: answer the phone", .2f);
         if (!gKeys.act || hero.veh >= 0) continue;
         gKeys.act = false;
@@ -72737,11 +72745,6 @@ void Missions::offers(float dt) {
 void Missions::idle(float dt) {
   offers(dt);
   if (cur >= 0) return;
-  if (gStory && awake > 2.2f && !(done & 1) && !(told & 1)) {
-    told |= 1;
-    begin(0, false);
-    return;
-  }
   yard();
   auto spot = [&](vec3 p, unsigned col, int icon, const char *name, const std::string &what, bool ok, const char *need_, float R = 3.2f) {
     gDash.blip(p, col, icon, false, name);
@@ -76917,10 +76920,10 @@ struct Saves {
 
   // ---- what the player sees of it ----
   static std::string line(const SaveData &d) {
-    int m = 0;
-    while (m < DEF_N && d.jobs >> m & 1) m++;
+    int m = 1;
+    while (m <= DEF_N && d.jobs >> m % DEF_N & 1) m++;
     const int s = (int)d.secs, n = __builtin_popcountll(d.jobs);
-    return (m == DEF_N ? std::string("All jobs done") : fmt("Job %d of %d: ", n + 1, DEF_N) + DEF[m].name) + ",  $" + commas(d.cash) +
+    return (m > DEF_N ? std::string("All jobs done") : fmt("Job %d of %d: ", n + 1, DEF_N) + DEF[m % DEF_N].name) + ",  $" + commas(d.cash) +
            (s < 3600 ? fmt(",  %d min", std::max(1, s / 60)) : fmt(",  %d h %d min", s / 3600, s / 60 % 60));
   }
   void mark() const {  // a small tape under the bars at the upper right
@@ -77245,6 +77248,7 @@ struct Front {
         snd.play(SX_TAPE, .35f, 0, 1.5f);
         switch (it[sel].second) {
           case 0:
+            if (title) saves.anew();
             act = RESUME;
             break;
           case 1:
@@ -77675,7 +77679,7 @@ static void touchDraw(const Snap &) {}
 #endif
 // ---- between the running game and the file ------------------------------------
 // take() reads everything SaveData knows out of the modules, apply() puts it back: he stands outside home, healthy and unknown to the police, and the phone is
-// about to ring. What a job was in the middle of is not kept.
+// about to ring. A new game begins on foot in the middle of his street. What a job was in the middle of is not kept.
 void Saves::keep(SaveData &d) const {
   d.music = snd.music;
   d.shake = front.shake;
@@ -77707,6 +77711,7 @@ void Saves::options() const {
 }
 void Saves::anew() {
   if (front.startHour == held.hour) front.startHour = SaveData().hour;
+  apply(SaveData());
   start(false);
 }
 std::array<long, 10> Saves::marks() const {
@@ -77876,10 +77881,11 @@ void Saves::apply(const SaveData &d) {
   hud.weapWas = d.weapon;
   hud.starsWas = 0;
   hud.seeded = false;
-  const vec3 p = SAFE.p + yawDir(SAFE.yaw) * 2.6f;
+  const bool first = !d.begun();
+  const vec3 p = first ? vec3{-9, 1, 9} : SAFE.p + yawDir(SAFE.yaw) * 2.6f;
   W.stream(p, {0, 0, 0}, true);
   player.fadeT = 0;
-  player.toFoot(Player::freeNear(onLand(p), p.y + .5f), 0);
+  player.toFoot(Player::freeNear(onLand(p), p.y + .5f), first ? PI : 0);
   player.board = true;
   mcam.yaw = cam.yaw = hero.yaw;
 }
