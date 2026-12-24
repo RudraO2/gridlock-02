@@ -44,6 +44,8 @@ extern PFNGLDELETERENDERBUFFERSPROC gw_glDeleteRenderbuffers;
 #define glDeleteRenderbuffers gw_glDeleteRenderbuffers
 extern PFNGLDELETESHADERPROC gw_glDeleteShader;
 #define glDeleteShader gw_glDeleteShader
+extern PFNGLDELETEPROGRAMPROC gw_glDeleteProgram;
+#define glDeleteProgram gw_glDeleteProgram
 extern PFNGLDELETETEXTURESPROC gw_glDeleteTextures;
 #define glDeleteTextures gw_glDeleteTextures
 extern PFNGLDELETEVERTEXARRAYSPROC gw_glDeleteVertexArrays;

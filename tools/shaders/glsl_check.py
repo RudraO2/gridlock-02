@@ -58,13 +58,14 @@ def cexpr(e, src, env):
 def programs(text, src):
     fam = ["P_BASE", "P_GROUND", "P_WALL", "P_RICH", "P_CUT", "P_PANE"]
     body = text[text.index("struct Renderer {"):]
-    extra = re.search(r'std::string d = std::string\("#define COLOUR\\n#define "\) \+ fam\[f\] \+ "\\n" \+ \(f == FM_CUT \? LEAF_GLSL : ""\);', body)
+    extra = re.search(r'std::string\("#define COLOUR\\n#define "\) \+ fam\[f\] \+ "\\n" \+ \(f == FM_CUT \? LEAF_GLSL : ""\) \+ defs\);', body)
     if not extra:
         print("note: the defines of the scene families are written differently now; the checker's copy may be out of date")
     progs = []
     for k, f in enumerate(fam):
         d = "#define COLOUR\n#define " + f + "\n" + (src["LEAF_GLSL"] if f == "P_CUT" else "")
         progs.append((f, src["VS_SCENE"], src["FS_SCENE"], d, False, True))
+        progs.append((f + " lean", src["VS_SCENE"], src["FS_SCENE"], d + "#define LOW\n", False, True))  # the quality Low
         if f != "P_PANE":
             progs.append((f + " low", src["VS_SCENE"], src["FS_SCENE"], d + "#define LOW\n#define MIRROR\n", False, True))
     for m in re.finditer(r"=\s*makeProg\(", text):

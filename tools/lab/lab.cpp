@@ -11,7 +11,7 @@
 int main(int n, char **a) {
   const std::string what = n > 1 ? a[1] : "";
   auto num = [&](int i, float o) { return n > i ? (float)atof(a[i]) : o; };
-  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad", "park"};
+  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad", "park", "tiers"};
   bool look = getenv("LAB_SEE") || what == "passes";
   for (auto q : LOOK) look |= what == q;
   if (look) {
@@ -48,8 +48,9 @@ int main(int n, char **a) {
   else if (what == "pad") lab::padHands();
   else if (what == "icon") lab::icon();
   else if (what == "park") lab::park();
+  else if (what == "tiers") lab::tiers();
   else if (what == "cost" || what == "passes") lab::cost(n > 2 ? a[2] : nullptr);
-  else printf("lab drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | cost [place] | passes [place]\n");
+  else printf("lab drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | cost [place] | passes [place]\n");
   fflush(stdout);
   W.shut();
   _exit(0);

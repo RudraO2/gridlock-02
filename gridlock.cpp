@@ -811,6 +811,11 @@ layout(std140) uniform Frame{ mat4 uSh[4]; vec4 uPal[18],uPud[16],uRip[8]; vec4 
 #define uCloud uEnvB.z
 #define uNPud int(uEnvB.w)
 uniform vec3 uCam; uniform vec2 uRes; uniform sampler2D uNoise,uLDat; uniform usampler2D uLIdx;
+#ifdef LOW
+#define LAMPS 7
+#else
+#define LAMPS 16
+#endif
 const float PI=3.14159265;
 float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -852,7 +857,7 @@ vec3 fogged(vec3 c,vec3 p){ return mix(c,hazeCol(p-uCam),min(hazeAmt(p),.97)); }
 // coat: roughness of a layer of lacquer on top, 0 for none; what it throws back goes into cs.
 void lampsOn(vec3 p,vec3 n,vec3 v,float rough,float wrap,float coat,inout vec3 dif,inout vec3 spe,inout vec3 cs){
   if(p.y>uGridP.w) return; ivec2 c=ivec2(floor((p.xz-uGridP.xy)*uGridP.z)); if(min(c.x,c.y)<0||max(c.x,c.y)>=96) return; float a=max(rough*rough,.02),a2=a*a,b=max(coat*coat,.02),b2=b*b; uvec4 four=uvec4(0u);
-  for(int k=0;k<16;k++){ if((k&3)==0) four=texelFetch(uLIdx,ivec2(c.x*4+(k>>2),c.y),0); uint q=four.x; four=four.yzwx; if(q==0u) return; int i=int(q)-1;
+  for(int k=0;k<LAMPS;k++){ if((k&3)==0) four=texelFetch(uLIdx,ivec2(c.x*4+(k>>2),c.y),0); uint q=four.x; four=four.yzwx; if(q==0u) return; int i=int(q)-1;
     vec4 A=texelFetch(uLDat,ivec2(0,i),0); vec3 L=A.xyz-p; float d2=dot(L,L),w=1.-d2*A.w; L*=inversesqrt(d2+1e-4); float nl=dot(n,L); if(w<=0.||nl<=-wrap) continue; vec4 B=texelFetch(uLDat,ivec2(1,i),0);      // out of reach, or behind the surface
     float at=w*w/(1.+d2*A.w*7.),gz=.22,hi=24.; if(B.w>0.){ vec4 D=texelFetch(uLDat,ivec2(2,i),0); float c=clamp((-dot(L,D.xyz)-B.w)/(1.-B.w),0.,1.); at*=D.w>.5?c*c*(1.8-.8*c)*mix(1.,.16,smoothstep(-.015,.07,-L.y)):smoothstep(0.,.45,c); if(D.w>.5){ gz=.12; hi=7.; at*=min(1.,.2+d2*.02)*mix(.36,1.,abs(n.y)); } } if(at<.002) continue;      // a headlight is brightest in its middle, fades out sideways and is cut off above the lamp, so that it lights the road and not the faces
     if(B.w>0.) nl=mix(nl,1.,gz*step(0.,nl)); dif+=B.rgb*(at*(nl+wrap)/(1.+wrap));
@@ -955,15 +960,15 @@ float ns(vec2 p){return texture(uNoise,p).r;}
 float broad(vec2 p){ p=p*32.+.5; vec2 i=floor(p),f=p-i; return textureLod(uNoise,(i+f*f*(3.-2.*f)-.5)/32.,4.).r-.5; }      // only the broad shapes of the noise, eight to a unit, without kinks from one texel to the next. -.5 .. .5
 
 float shadowTap(vec3 t,float c){                   // near the eye eight turned points, soft; elsewhere, and by moonlight, a tent three texels wide from four reads, smooth and without grain
-  const vec2 K[8]=vec2[8](vec2(-.32,-.94),vec2(.52,-.68),vec2(.96,-.1),vec2(.46,.52),vec2(-.15,.95),vec2(-.72,.45),vec2(-.85,-.32),vec2(.08,-.12)); const float px=1./2048.;
-  if(c<.5&&uNight<.5){ float an=h21(gl_FragCoord.xy)*6.283,r=0.; vec2 k=vec2(cos(an),sin(an))*1.8*px; for(int i=0;i<8;i++) r+=texture(uShadow,vec4(t.xy+vec2(k.x*K[i].x-k.y*K[i].y,k.y*K[i].x+k.x*K[i].y),c,t.z)); return r/8.; }
+  const vec2 K[8]=vec2[8](vec2(-.32,-.94),vec2(.52,-.68),vec2(.96,-.1),vec2(.46,.52),vec2(-.15,.95),vec2(-.72,.45),vec2(-.85,-.32),vec2(.08,-.12)); float px=1./float(textureSize(uShadow,0).x);
+  if(hi&&c<.5&&uNight<.5){ float an=h21(gl_FragCoord.xy)*6.283,r=0.; vec2 k=vec2(cos(an),sin(an))*1.8*px; for(int i=0;i<8;i++) r+=texture(uShadow,vec4(t.xy+vec2(k.x*K[i].x-k.y*K[i].y,k.y*K[i].x+k.x*K[i].y),c,t.z)); return r/8.; }
   vec2 u=t.xy/px,b=floor(u+.5),f=u+.5-b,w=3.-2.*f,v=1.+2.*f,g=(b-1.5+(2.-f)/w)*px,h=(b+.5+f/v)*px;
   return (w.x*w.y*texture(uShadow,vec4(g,c,t.z))+v.x*w.y*texture(uShadow,vec4(h.x,g.y,c,t.z))+w.x*v.y*texture(uShadow,vec4(g.x,h.y,c,t.z))+v.x*v.y*texture(uShadow,vec4(h,c,t.z)))/16.;
 }
 float shadowAt(vec3 p,vec3 n){                     // four cascades, each fading into the next near its edge
   float r=1.,k=1.;
   for(int c=0;c<4;c++){
-    vec3 q=p+n*(c==0?.025:c==1?.06:c==2?.20:.80),t=(uSh[c]*vec4(q,1.)).xyz*.5+.5; vec2 e=abs(t.xy-.5); float m=max(e.x,e.y); if(m>.49||t.z<=0.||t.z>=1.) continue;
+    vec3 q=p+n*((c==0?.025:c==1?.06:c==2?.20:.80)*(hi?1.:1.7)),t=(uSh[c]*vec4(q,1.)).xyz*.5+.5; vec2 e=abs(t.xy-.5); float m=max(e.x,e.y); if(m>.49||t.z<=0.||t.z>=1.) continue;
     // held off by 5 cm, 11 cm, 32 cm and .9 m: small enough for a shadow to begin at the foot
     float s=shadowTap(vec3(t.xy,t.z-(c==0?.00028:c==1?.00030:c==2?.00036:.0002)),float(c)); r=k<1.?mix(s,r,k):s; if(k<1.||m<.44) return r; k=1.-smoothstep(.44,.49,m);
   }
@@ -1454,7 +1459,7 @@ void main(){
   if(film.x>0.&&Ng.y>.6){ mw=(.04+.96*pow(1.-clamp(dot(normalize(mix(N,vec3(0,1,0),film.y)),V),0.,1.),mix(3.6,5.,film.y)))*mix(film.x*.95,1.,film.y)*(1.-wet.y); c*=1.-.35*film.y*film.z; } else if(hi&&uNight>.01&&Ng.y>.6) mw=uNight*(id==2||id==19?.36:.14)*pow(1.-max(V.y,0.),3.)*(1.-wet.y)*(.55+.9*ns(vP.xz*.05));      // the reflection itself is added by the screen-space pass
   if(!hi||mw==0.||film.x<=0.)
 #endif
-  if(rough<.86||metal>.3) c+=ENV(R,rough)*Fe*(mix(.55,1.,metal)*(1.-rough*.55)*mix(.3,1.,ao));
+  if(rough<(hi?.86:.62)||metal>.3) c+=ENV(R,rough)*Fe*(mix(.55,1.,metal)*(1.-rough*.55)*mix(.3,1.,ao));
 #ifdef P_BASE
   if(clear>0.){ float Fc=pow(1.-nv,5.),gr=mix(.05,.20,uNight),e=420.,g=5.; vec3 r=R;
     if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.10+.90*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min(b*4.,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
@@ -1545,7 +1550,6 @@ void main(){ float r=length(vQ),a,k=vK.x,sd=vK.y; vec3 c=vC.rgb;
 )GLSL";
 
 // Falling rain: streaks in a box that travels with the camera, placed from their number alone. They catch the light of lamps they fall past.
-static const int RAIN_VERTS = 6 * 14000;
 static const char *VS_RAIN = R"GLSL(
 uniform mat4 uVP; uniform sampler2D uRoof; out vec2 vQ; out vec3 vC; 
 void main(){ int i=gl_VertexID/6,c=gl_VertexID%6; vec2 q=vec2(c==1||c==2||c==4?1.:-1.,c>1&&c!=3?1.:0.); float s=float(i); vec3 h=vec3(h11(s*.717+1.),h11(s*1.313+7.),h11(s*.531+3.)); const vec3 B=vec3(30.,16.,30.); vec3 v=vec3(-1.1,-8.6-1.6*h.x,.7);
@@ -2534,10 +2538,26 @@ struct FrameU {
 };  // the shaders' Frame block, std140
 
 static void peopleMeshes();  // makes what all people share; it comes with them, further down
+// What a step of the option "Graphics" stands for. Low is for built-in graphics and phones, and it is still the whole game; Medium is what the pictures were made
+// for; High spends what a big card has to spare.
+struct Quality {
+  int map;                    // points along each side of a shadow map
+  float small, crude;         // parts up to this many pixels, or points of a shadow map, may be simplified
+  int ao, ssr;                // steps of the occlusion and of reflections on the screen
+  bool mirror, beams, shine;  // puddles mirror the street itself; light in the air; dry asphalt mirrors after dark
+  float near;                 // how far from the eye cars and people keep their best shape, 1: as they were made
+  int rain;                   // falling drops
+  float crowd;                // share of the people and of the cars far off
+};
+static const Quality QUALITY[3] = {{1024, 2.6f, 6, 2, 14, false, false, false, .60f, 5000, .62f},
+                                   {2048, 1.6f, 3, 3, 22, true, true, true, 1, 14000, 1},
+                                   {3072, 1.1f, 3, 4, 28, true, true, true, 1.6f, 14000, 1}};
 struct Renderer {
-  static const int SM = 2048, CASC = 4, GRID = 96, LMAX = 480, DMAX = 80;
+  static const int CASC = 4, GRID = 96, LMAX = 480, DMAX = 80;
   static constexpr float CELL = 7;  // shadow map size and cascades, light grid cells and their size in metres, lights and bent vehicles per frame
-  int tier = 1;                     // quality: 0 low, 1 medium, 2 high
+  int tier = 1;                     // see QUALITY
+  inline static int SM = 2048;
+  const Quality &q() const { return QUALITY[tier]; }
   Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, linz, half, ssr, ssrAvg, ssrMix, air, haloP, resolve, meter, ao, blur, down, up, post, ui;
   GpuMesh dyn;
   std::vector<const Mesh *> moving;  // what dyn is made of in this picture
@@ -2615,17 +2635,56 @@ struct Renderer {
     bulbs.clear();
   }  // farther away lampGlow in the shaders takes over
 
+  static Prog material(int f, const char *defs) {
+    static const char *fam[FM_N] = {"P_BASE", "P_GROUND", "P_WALL", "P_RICH", "P_CUT", "P_PANE"};
+    return makeProg(fam[f], VS_SCENE, FS_SCENE, std::string("#define COLOUR\n#define ") + fam[f] + "\n" + (f == FM_CUT ? LEAF_GLSL : "") + defs);
+  }
+  static void depthArray(GLuint &t, GLuint *fb, int n, bool cmp) {
+    if (t) glDeleteFramebuffers(n, fb), glDeleteTextures(1, &t);
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT16, SM, SM, n, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT, nullptr);
+    GLenum f = cmp ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, f);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, f);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    if (cmp) {
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    }
+    glGenFramebuffers(n, fb);
+    for (int i = 0; i < n; i++) {
+      glBindFramebuffer(GL_FRAMEBUFFER, fb[i]);
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, t, 0, i);
+      glDrawBuffer(GL_NONE);
+      glReadBuffer(GL_NONE);
+      glClear(GL_DEPTH_BUFFER_BIT);
+    }
+  }
+  void shadowMaps() {
+    SM = q().map;
+    depthArray(smTex, smFb, CASC, true);
+    depthArray(keepTex, keepFb, 2, false);
+    for (auto &c : cs) c = Casc();
+  }
+  void choose(int t) {  // another quality in the middle of the game: a moment's work
+    if (t == tier) return;
+    const bool other = !t != !tier;
+    tier = t;
+    for (int f = 0; f < FM_N && other; f++) glDeleteProgram(scene[f].id), scene[f] = material(f, tier ? "" : "#define LOW\n");
+    shadowMaps();
+    scale = 1, lite = false, gpuMs = 0, calm = 0;
+  }
   void init(const std::function<void(float)> &show) {  // show: told now and then how far it has come, 0 .. 1 of the whole start
     std::vector<uint8_t> folds;
     std::thread fold([&] {  // while the shaders are made
       clothFolds(folds);
       peopleMeshes();
     });
-    static const char *fam[FM_N] = {"P_BASE", "P_GROUND", "P_WALL", "P_RICH", "P_CUT", "P_PANE"};
     for (int f = 0; f < FM_N; f++) {
-      std::string d = std::string("#define COLOUR\n#define ") + fam[f] + "\n" + (f == FM_CUT ? LEAF_GLSL : "");
-      scene[f] = makeProg(fam[f], VS_SCENE, FS_SCENE, d);
-      if (f != FM_PANE) low[f] = makeProg(fam[f], VS_SCENE, FS_SCENE, d + "#define LOW\n#define MIRROR\n");
+      scene[f] = material(f, tier ? "" : "#define LOW\n");
+      if (f != FM_PANE) low[f] = material(f, "#define LOW\n#define MIRROR\n");
       show(.1f + .05f * (f + 1));
     }
     depth = makeProg("depth", VS_SCENE, "void main(){}", "", false, false);
@@ -2656,30 +2715,7 @@ struct Renderer {
     makeCloth(folds);
     glGenBuffers(1, &ubo);
     glGenBuffers(1, &ivb);
-    auto depthArray = [&](GLuint &t, GLuint *fb, int n, bool cmp) {
-      glGenTextures(1, &t);
-      glBindTexture(GL_TEXTURE_2D_ARRAY, t);
-      glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT16, SM, SM, n, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT, nullptr);
-      GLenum f = cmp ? GL_LINEAR : GL_NEAREST;
-      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, f);
-      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, f);
-      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-      if (cmp) {
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-      }
-      glGenFramebuffers(n, fb);
-      for (int i = 0; i < n; i++) {
-        glBindFramebuffer(GL_FRAMEBUFFER, fb[i]);
-        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, t, 0, i);
-        glDrawBuffer(GL_NONE);
-        glReadBuffer(GL_NONE);
-        glClear(GL_DEPTH_BUFFER_BIT);
-      }
-    };
-    depthArray(smTex, smFb, CASC, true);
-    depthArray(keepTex, keepFb, 2, false);
+    shadowMaps();
     roofTex = makeTex(512, 512, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr, false);
     glGenFramebuffers(1, &roofFb);
     glBindFramebuffer(GL_FRAMEBUFFER, roofFb);
@@ -3777,13 +3813,13 @@ struct Renderer {
     fr.rainP = {fr.envA.x * smooth(.2f, .45f, v.vhs) * .9f, 0, 0, 0};
     const float plane = mirrorPlane(v.eye, fwd);
     int rc[4];
-    const bool mirror = !lite && mirrorRect(VP, v.eye, rc) && rc[2] * rc[3] > refl.w * refl.h / 400;  // a puddle far off makes do with the sky and the fronts
+    const bool mirror = q().mirror && !lite && mirrorRect(VP, v.eye, rc) && rc[2] * rc[3] > refl.w * refl.h / 400;  // a puddle far off makes do with the sky and the fronts
     mat4 M;
     M.m[5] = -1;
     M.m[13] = 2 * plane;
     mat4 RVP = P * Vm * M;
     vec3 rcam{v.eye.x, 2 * plane - v.eye.y, v.eye.z};
-    const float px = 2 * tanf(v.fov * .5f) / H * (lite ? 2.8f : 1.6f), crude = lite ? 6.f : 3.f;
+    const float px = 2 * tanf(v.fov * .5f) / H * std::max(q().small, lite ? 2.8f : 0.f) * (lite && !tier ? 1.3f : 1), crude = std::max(q().crude, lite ? 6.f : 0.f);
     auto TX = [crude](int c) { return R[c] / SM * crude; };
     const Cull view(VP, true);
     hang(view, VP, v.eye);
@@ -3794,7 +3830,7 @@ struct Renderer {
       for (int k = 0; k < 3; k++) inThin[k] = pick(view, v.eye, px, 0, 1e9f, nullptr, k + 1);
     if (mirror) inMirror = pick(Cull(RVP, true), rcam, px * 6, 0, 90);
     if (lit)
-      for (int c = 0; c < 3; c++) inSh[c] = pick(Cull(fr.sh[c], false), v.eye, c ? .004f : 0.f, TX(c), 1e9f, nullptr, -1, true);
+      for (int c = 0; c < (tier ? 3 : 2); c++) inSh[c] = pick(Cull(fr.sh[c], false), v.eye, c ? .004f : 0.f, TX(c), 1e9f, nullptr, -1, true);
     glBindBuffer(GL_ARRAY_BUFFER, ivb);
     if (!iv.empty()) glBufferData(GL_ARRAY_BUFFER, iv.size() * sizeof(InstV), iv.data(), GL_STREAM_DRAW);
     tex(TU_DEF, GL_TEXTURE_2D, defTex);
@@ -3827,7 +3863,7 @@ struct Renderer {
     if (lit)
       for (int c = 0; c < CASC; c++) {
         const mat4 &M_ = fr.sh[c];
-        if (c == 0 || c == 3) {
+        if (c == 0 || c == 3 || (c == 2 && !tier)) {  // on Low nothing that moves casts a shadow farther away than some fifty metres
           if (!redo[c]) continue;
           glBindFramebuffer(GL_FRAMEBUFFER, smFb[c]);
           glClear(GL_DEPTH_BUFFER_BIT);
@@ -4008,7 +4044,7 @@ struct Renderer {
       common(rainP, v.eye, fw, fh);
       rainP.m("uVP", VP);
       glBindVertexArray(emptyVao);
-      glDrawArrays(GL_TRIANGLES, 0, RAIN_VERTS);
+      glDrawArrays(GL_TRIANGLES, 0, 6 * q().rain);
     }
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
@@ -4033,14 +4069,14 @@ struct Renderer {
     full(aoT);
     common(ao, v.eye, (float)aoT.w, (float)aoT.h);
     ao.m("uP", P);
-    ao.i("uSteps", 2 + tier);
+    ao.i("uSteps", q().ao);
     tri();
     full(aoB);
     common(blur, v.eye, (float)aoT.w, (float)aoT.h);
     tex(TU_A, GL_TEXTURE_2D, aoT.tex);
     blur.v3("uSunS", ss);
     tri();
-    const bool beams = !air_.empty() && !lite, mist = beams || !halos.empty();
+    const bool beams = !air_.empty() && q().beams && !lite, mist = beams || !halos.empty();
     if (mist) {  // light in the air
       full(airT);
       if (beams) {
@@ -4075,7 +4111,7 @@ struct Renderer {
     tri();
     tex(TU_C, GL_TEXTURE_2D_MULTISAMPLE, msDep);
     tex(TU_A, GL_TEXTURE_2D, hdr.tex);
-    if (raining || ((river || fr.envA.x > .05f) && !lite)) {  // wet streets, open water and, after dark, polished asphalt mirror what is on the screen
+    if (raining || (river && !lite) || (fr.envA.x > .05f && q().shine && !lite)) {  // wet streets, open water and, after dark, polished asphalt mirror what is on the screen
       full(halfT);
       half.use();
       tri();
@@ -4085,7 +4121,7 @@ struct Renderer {
       common(ssr, v.eye, (float)ssrT.w, (float)ssrT.h);
       ssr.m("uVP", VP);
       rays(ssr);
-      const int steps = tier > 1 ? 28 : tier ? 22 : 14;
+      const int steps = q().ssr;
       ssr.i("uSteps", steps);
       ssr.f("uGrow", powf(1.24f, 26.f / steps));  // fewer steps are longer ones: the reach stays
       tri();
@@ -49788,8 +49824,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
   static Hang hang[VEH_MAX + 1];
   const CarArt &A = carArt;
   const vec3 look = norm(vw.at - vw.eye);
-  const float zoom = tanf(vw.fov * .5f) / .55f, night = gEnv.night();
-  static const mat4 I;
+  const float zoom = tanf(vw.fov * .5f) / .55f / R.q().near, night = gEnv.night();
   const std::vector<VehS> &more = farTraffic(s, vw);
   static std::vector<std::pair<float, int>> near;
   near.resize(VEH_MAX + more.size());
@@ -52196,10 +52231,10 @@ struct Life {
     };
     for (rIn = 74; rIn > 34 && mass(rIn) > 58; rIn -= 4) {
     }
-    wantIn = std::min(60.f, mass(rIn));
+    wantIn = std::min(60.f, mass(rIn)) * R.q().crowd;
     for (rOut = 150; rOut > 90 && mass(rOut) - wantIn > FAR_N - 14; rOut -= 6) {
     }
-    wantFar = std::min(FAR_N - 14.f, mass(rOut) - wantIn);
+    wantFar = std::min(FAR_N - 14.f, mass(rOut) - wantIn) * R.q().crowd;
     pool.clear();
     float sum = 0;
     for (auto &u : v)
@@ -55080,7 +55115,7 @@ struct Life {
   // Everybody in view, from a snapshot. The nearest get every detail; how near counts by their size on the screen.
   void draw(MB &b, const Snap &s, const View &v) {
     const vec3 f = norm(v.at - v.eye), rt = norm(cross(f, vec3{0, 1, 0})), up = cross(rt, f);
-    const float ty = tanf(v.fov * .5f), tx = ty * R.W / std::max(1, R.H), zoom = ty / tanf(.5f);
+    const float ty = tanf(v.fov * .5f), tx = ty * R.W / std::max(1, R.H), zoom = ty / tanf(.5f) / R.q().near;
     struct D {
       float d;
       int i;
@@ -75738,6 +75773,7 @@ struct SaveData {
   double secs = 0, way[4] = {};
   bool gone = false, asked = false, pinned = false;  // gone: the Vesper at the barricade has been taken; asked: Murray has rung about his cars
   bool music = true, shake = true, invert = false, mute = false, belt = false;
+  int look = -1;
   int gain = 2, sky = 0, cars = 1, view[2] = {};  // the options, which outlive a game. cars: how much traffic. mute: car radios stay off; view: the cameras
   bool begun() const { return jobs || secs >= 1; }
   // Every line of the file: written, read and compared through this one list, what matters most first.
@@ -75784,6 +75820,7 @@ struct SaveData {
     v.num("shake", shake, 0, 1);
     v.num("invert", invert, 0, 1);
     v.num("belt", belt, 0, 1);
+    v.num("graphics", look, -1, 2);
     v.num("mouse", gain, 0, 4);
     v.num("weather", sky, 0, 3);
     v.num("traffic", cars, 0, 3);
@@ -76291,13 +76328,17 @@ struct Front {
       case 7:
         player.belt = !player.belt;
         break;
+      case 8:
+        look = ((look < 0 ? R.tier : look) + d + 3) % 3;  // takes effect when the page is left
+        break;
     }
   }
-  static const int OPT_N = 8;
+  int look = -1;  // the quality he has chosen, or -1: nobody has yet
+  static const int OPT_N = 9, OPT_H = 44;
   std::string optValue(int i) const {
     static const char *D[] = {"DAWN", "MORNING", "NOON", "AFTERNOON", "GOLDEN HOUR", "NIGHT", "MIDNIGHT"}, *S[] = {"AS IT COMES", "CLEAR", "RAIN", "FOG"},
                       *G[] = {"SLOW", "EASY", "NORMAL", "QUICK", "FAST"},
-                      *T[] = {"NEARLY NONE", "LIGHT", "BUSY", "RUSH HOUR"};
+                      *T[] = {"NEARLY NONE", "LIGHT", "BUSY", "RUSH HOUR"}, *Q[] = {"LOW", "MEDIUM", "HIGH"};
     return i == 0   ? snd.music ? "ON" : "OFF"
            : i == 1 ? shake ? "ON" : "OFF"
            : i == 2 ? invert ? "ON" : "OFF"
@@ -76305,6 +76346,7 @@ struct Front {
            : i == 4 ? D[dayPart(title ? startHour : gEnv.hour)]
            : i == 5 ? S[sky]
            : i == 6 ? T[cars]
+           : i == 8 ? Q[look < 0 ? R.tier : look]
            : player.belt ? "ON, ALWAYS"
                          : "OFF";
   }
@@ -76561,7 +76603,7 @@ struct Front {
       ink.side(0, 0, W_ * .75f, H, C(Ink::NIGHT, .72f), C(Ink::NIGHT, 0));
     }
     const float bx = 392, bw = std::min(W_ - bx - 44, 900.f), by = title ? 262 : 160,
-                bh = std::min(H - by - 74, page == OPTIONS ? 98 + OPT_N * 48 - 14.f
+                bh = std::min(H - by - 74, page == OPTIONS ? 98 + OPT_N * OPT_H - 14.f
                                            : page == STATS ? 404.f
                                                            : 999.f);
     if (title) {
@@ -76622,22 +76664,22 @@ struct Front {
     Hud::list(tab, x + 26, y + 84, w - 50, h - 92, z);
   }
   void options(float x, float y, float w) {
-    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Traffic", "Seat belt"};
-    static const int I[OPT_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_CAR, IC_HEART};
+    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Traffic", "Seat belt", "Graphics"};
+    static const int I[OPT_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_CAR, IC_HEART, IC_MAP};
     ink.text(FN_STEN, 25, x + 28, y + 32, C(Ink::CAB), "HOW YOU LIKE IT");
     ink.checkRow(x + 22, y + 56, w - 44, 3.6f, .85f);
     const float vw = 236, vx = x + w - vw - 30;
     valueX = vx + vw * .5f;
     for (int i = 0; i < OPT_N; i++) {
-      float yy = y + 98 + i * 48;
+      float yy = y + 96 + i * OPT_H;
       bool on = i == opt;
-      if (on) ink.box(x + 18, yy - 21, w - 36, 42, 8, C(0x34313b));
+      if (on) ink.box(x + 18, yy - 20, w - 36, 40, 8, C(0x34313b));
       ink.icon(I[i], x + 46, yy, 23, C(on ? Ink::CAB : Ink::PAPER));
       ink.text(FN_BODY, 21, x + 74, yy, C(Ink::PAPER), N[i]);
       ink.box(vx, yy - 15, vw, 30, 6, C(on ? Ink::CAB : 0x24222a));
       ink.text(FN_CAPS, 17, vx + vw * .5f, yy + .5f, C(on ? Ink::NIGHT : Ink::PAPER), optValue(i), 0);
       for (float s : {-1.f, 1.f}) ink.icon(IC_CHEV, vx + vw * .5f + s * (vw * .5f - 15), yy, 12, C(on ? Ink::NIGHT : Ink::DUST), Ink::Fx(), s * PI / 2);
-      spots.push_back({x + 18, yy - 23, w - 36, 46, 200 + i});
+      spots.push_back({x + 18, yy - OPT_H * .5f, w - 36, OPT_H, 200 + i});
     }
   }
   static std::string miles(double m) { return m * 6.2137e-4 < 10 ? fmt("%.2f mi", m * 6.2137e-4) : fmt("%.1f mi", m * 6.2137e-4); }
@@ -76852,6 +76894,7 @@ void Saves::keep(SaveData &d) const {
   d.shake = front.shake;
   d.invert = front.invert;
   d.belt = player.belt;
+  d.look = front.look;
   d.gain = front.gain;
   d.sky = front.sky;
   d.cars = front.cars;
@@ -76865,6 +76908,7 @@ void Saves::options() const {
   front.shake = d.shake;
   front.invert = d.invert;
   player.belt = d.belt;
+  front.look = d.look;
   front.gain = d.gain;
   front.sky = d.sky;
   front.cars = d.cars;
@@ -77071,6 +77115,7 @@ struct Game {
     voices.open();
     effects.open();
     crew.begin();
+    if (front.look >= 0) R.tier = front.look;  // chosen at some earlier time
     ink.init();
     R.makeNoise();
     show(.1f);
@@ -77163,6 +77208,7 @@ struct Game {
     R.calm = 0;
     R.scale = 1;
     R.lite = false;  // as if nothing had happened
+    judge(fb, pw, ph, scale);
   }
   // A number that is none spreads to everything it touches. A car or a passer-by who has caught one is gone; the player is put back where he was well a moment
   // ago.
@@ -77462,7 +77508,24 @@ struct Game {
     mix();
     draw(v, dt, fb, pw, ph, scale);
   }
+  // The first start on a machine: some pictures of the title's view say which quality suits it. Without a clock for the graphics chip the whole way is measured.
+  void judge(GLuint fb, int pw, int ph, float scale) {
+    if (front.look >= 0) return;
+    float ms = 0;
+    for (int k = 0; k < 7; k++) {
+      const auto t0 = std::chrono::steady_clock::now();
+      const View v = advance(1 / 60.f);
+      draw(v, 1 / 60.f, fb, pw, ph, scale);
+      glFinish();
+      const float q = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      if (k > 1) ms = ms == 0 ? q : std::min(ms, q);
+    }
+    const int t = R.tier ? ms > 17 ? 0 : ms < 6 ? 2 : 1 : ms < 5 ? 1 : 0;
+    fprintf(stderr, "a picture of the title takes %.1f ms at quality %d: %d\n", ms, R.tier, t);
+    R.choose(t);
+  }
   void draw(const View &v, float dt, GLuint fb, int pw, int ph, float scale) {
+    if (front.look >= 0 && front.look != R.tier && (mode == PLAY || front.page != Front::OPTIONS)) R.choose(front.look);
     R.resize(std::max(64, (int)(pw * scale)), std::max(64, (int)(ph * scale)));
     R.insts.clear();
     R.lights.clear();

@@ -580,3 +580,26 @@ static void park() {
   }
 }
 }  // namespace lab
+namespace lab {
+// Changes the quality in the middle of the game, there and back, and takes a picture of each: tier.
+static void tiers() {
+  stage({796, 0, 640}, -PI / 2);
+  alone = false;
+  traffic.level = 1;
+  play(1.5f);
+  game.mode = Game::PAUSE;
+  front.openPause();
+  front.go(Front::OPTIONS);
+  front.opt = 8;
+  play(.4f);
+  shot("tier_options", 2);
+  game.mode = Game::PLAY;
+  for (int t : {2, 0, 1}) {
+    front.look = t;
+    const double a = gwNow();
+    game.draw(seen, 1 / 60.f, scr.fb, scr.w, scr.h, 1);
+    printf("to quality %d in %.1f s, shadow maps of %d\n", R.tier, gwNow() - a, R.SM);
+    shot(fmt("tier_%d", t), 3);
+  }
+}
+}  // namespace lab

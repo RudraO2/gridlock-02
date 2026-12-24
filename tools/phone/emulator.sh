@@ -8,6 +8,7 @@ say() { echo "$(($(date +%s) - T0)) s: $*" | cut -c1-400 | tee -a "$O/summary.tx
 sh_() { timeout 20 adb shell "$@" 2>/dev/null | tr -d '\r'; }
 finish() { local k=error; [ "$G" = 1 ] && k=notice; echo "::$k title=emulator::$(sed 's/%/%25/g' "$O/summary.txt" | head -c 60000 | awk '{printf "%s%%0A",$0}')"; [ "$G" = 1 ]; exit $?; }
 trap finish EXIT
+export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"  # both tools have their own idea of where devices live
 [ -w /dev/kvm ] || sudo chmod 666 /dev/kvm; [ -w /dev/kvm ] || { say "no KVM on this machine"; exit; }
 yes 2>/dev/null | timeout 420 sdkmanager --install emulator platform-tools "$I" > "$O/sdk.txt" 2>&1 || { say "no emulator: $(tail -2 "$O/sdk.txt" | tr '\n' ' ')"; exit; }
 echo no | timeout 60 avdmanager create avd -f -n phone -k "$I" -d pixel_5 > "$O/avd.txt" 2>&1 || { say "no device: $(tail -2 "$O/avd.txt" | tr '\n' ' ')"; exit; }
