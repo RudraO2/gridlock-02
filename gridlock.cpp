@@ -1581,21 +1581,26 @@ uniform mat4 uVP; uniform vec4 uHole[96]; out vec4 vC; out vec2 vQ; flat out vec
 // How far the wall one sees stands in front of the wall a bullet meets, looked up where p is in the picture: the drawn one has a relief.
 float stands(vec3 p){ vec4 c=uVP*vec4(p,1.); vec2 u=c.xy/c.w*.5+.5; if(c.w<.05||any(lessThan(u,vec2(0.)))||any(greaterThan(u,vec2(1.)))) return 9.; return dot(uCam+(p-uCam)*(textureLod(uZ,u,0.).r/c.w)-vH.xyz,vN.xyz); }
 void main(){ vC=aCol; vQ=aQ; vK=aK; vS=aPS.w; vP=aPS.xyz; vL=vec3(0.); vH=vN=vec4(0.); vO=9.;
-  if(aK.x>13.5){ int i=int(aK.y+.5)*2; vH=uHole[i]; vN=uHole[i+1]; vec3 t=normalize(abs(vN.y)<.9?cross(vN.xyz,vec3(0.,1.,0.)):vec3(1.,0.,0.)),b=cross(t,vN.xyz);
+  if(aK.x>13.5&&aK.x<14.5){ int i=int(aK.y+.5)*2; vH=uHole[i]; vN=uHole[i+1]; vec3 t=normalize(abs(vN.y)<.9?cross(vN.xyz,vec3(0.,1.,0.)):vec3(1.,0.,0.)),b=cross(t,vN.xyz);
     for(int k=0;k<5&&uSoft>.5&&abs(vO)>.25;k++){ vec3 p=vH.xyz+(k==0?vec3(0.):k<3?t*(float(k)*2.-3.):b*(float(k)*2.-7.))*vH.w*.5; float h=stands(p); if(abs(h)<.25) vO=stands(p+vN.xyz*h); } }      // round the middle if somebody stands before it
-  if(aK.x<7.5||aK.x>13.5){ vL=uPal[17].rgb*lampGlow(vP); vec3 sp=vec3(0.); lamps(vP,vec3(0.,1.,0.),vec3(0.,1.,0.),1.,3.,vL,sp); vL/=max(1.,max(vL.r,vL.g)); } gl_Position=uVP*vec4(aPS.xyz,1.); }
+  if(aK.x<7.5||(aK.x>13.5&&aK.x<14.5)||aK.x>15.5){ vL=uPal[17].rgb*lampGlow(vP); vec3 sp=vec3(0.); lamps(vP,vec3(0.,1.,0.),vec3(0.,1.,0.),1.,3.,vL,sp); vL/=max(1.,max(vL.r,vL.g)); } gl_Position=uVP*vec4(aPS.xyz,1.); }
 )GLSL";
 // kinds: 0 water drop, 1 vapour or dust, 2 spark, 3 leaf, 4 water jet (q.y = seconds in flight), 5 falling water sheet, 6 flame, 7 mark on the ground, 8
 // contact shadow, 9 crumbs of glass and trim, 10 the star at the muzzle of a gun, 11 a billow of an explosion (c.r how hot it still is, c.g how pale its smoke),
 // 12 flames that stand on what burns (q.y = 0 at the foot, 1 at the top; c.r how strong, c.g how quick), 13 burnt ground (c.r how much of it still glows, c.g 0
-// the singed rim, 1 the char), 14 a bullet hole (c.a how fresh; q.y which one of uHole: middle and radius, the way the wall looks and what it is made of)
+// the singed rim, 1 the char), 14 a bullet hole (c.a how fresh; q.y which one of uHole: middle and radius, the way the wall looks and what it is made of),
+// 15 the tongue of fire from a muzzle, 16 foam on water (c.r its age, 0..1; q in shares of its radius)
 static const char *FS_PART = R"GLSL(
 in vec4 vC; in vec2 vQ; flat in vec2 vK; flat in float vS; in vec3 vP; in vec3 vL; flat in vec4 vH,vN; flat in float vO; out vec4 o; uniform sampler2DArrayShadow uShadow; uniform sampler2D uZ; uniform float uSoft;
 // How far behind this point the picture ends, along the line of sight, as a share of the way to it.
 float behind(){ return textureLod(uZ,gl_FragCoord.xy/uRes,0.).r*gl_FragCoord.w-1.; }
 float sunlit(vec3 p){ for(int i=0;i<4;i++){ vec3 t=(uSh[i]*vec4(p,1.)).xyz*.5+.5; if(all(greaterThan(t,vec3(.01)))&&all(lessThan(t,vec3(.99)))) return texture(uShadow,vec4(t.xy,float(i),t.z-.001)); } return 1.; }
 void main(){ float r=length(vQ),a,k=vK.x,sd=vK.y; vec3 c=vC.rgb;
-  if(k>13.5){                                      // 14 laid over whatever the picture shows at that place: the walls one bumps into are simpler than the ones one sees
+  if(k>15.5){                                      // 16 a sheet of bubbles that opens into threads, drifts apart and is gone. The pattern lies in the world: patches that overlap are one
+    vec2 p=vP.xz+vec2(uTime*.05,-uTime*.03); p+=(vec2(nsl(p*.21,0.),nsl(p*.21+.5,0.))-.5)*.35; float n=nsl(p*.34,0.),m=nsl(p*.83+.3,0.),f=nsl(p*2.9-.2,0.),u=c.r,th=max(1.-abs(n-.5)*11.,1.-abs(m-.5)*9.-.25);
+    a=max(smoothstep(.35,1.15,1.10-u*3.2+(m-.5)*1.7+(f-.5)*1.1)*.62,smoothstep(.10,.95,th+(f-.5)*1.3)*.50*smoothstep(1.,.2,u))*smoothstep(1.,.30,r+(n-.5)*.8)*smoothstep(1.,.82,r)*smoothstep(1.,.45,u)*vC.a; if(a<.004) discard;
+    c=vec3(.66,.73,.75)*(.75+.5*f)*(ambient(vec3(0.,1.,0.),vP.y)*.62+vL*.8+uSunCol*(sunlit(vP)*max(uSun.y,0.)*.55)); o=vec4(fogged(c,vP)*a,a); return; }
+  if(k>13.5&&k<14.5){                              // 14 laid over whatever the picture shows at that place: the walls one bumps into are simpler than the ones one sees
     if(abs(vO)>.25) discard; vec3 P=vP+(vP-uCam)*behind(),e=P-vH.xyz; float kd=floor(vN.w); if(abs(dot(e,vN.xyz)-vO)>.008+(kd>2.5&&kd<3.5?0.:.3*vH.w)+length(vP-uCam)*1.6/uRes.y) discard;      // only on this face: not over the edge of a kerb, not on the bars of a window
     vec3 t=normalize(abs(vN.y)<.9?cross(vN.xyz,vec3(0.,1.,0.)):vec3(1.,0.,0.)),b=cross(t,vN.xyz); vec2 q=vec2(dot(e,t),dot(e,b))/vH.w; r=length(q); if(r>1.) discard;
     float s=fract(vN.w)*61.,n=nsl(q*.21+s,0.),m=nsl(q*.57+s*1.7,0.),in_=smoothstep(.30,.20,r+(n-.5)*.14),up=clamp(.5-q.y*.9,0.,1.); vec3 l=ambient(vN.xyz,vH.y)+vL*.8+uSunCol*(max(dot(vN.xyz,uSun),0.)*.8*sunlit(vH.xyz+vN.xyz*(vO+.04)));
@@ -1616,7 +1621,10 @@ void main(){ float r=length(vQ),a,k=vK.x,sd=vK.y; vec3 c=vC.rgb;
     float h=pow(max(1.-x*x,0.),.75)*(.17+.74*smoothstep(.22,.78,nsl(vec2(x*.19+s*1.7,s-t*.05),0.)))*(.45+.55*c.r),u=y/max(h,.05),e=1.-u+(n-.5)*(.5+2.2*min(u,1.2));
     a=smoothstep(.05,.50,e)*smoothstep(-.02,c.b<.4?.12+.45*c.b:.42,q)*smoothstep(1.,.82,abs(vQ.x))*smoothstep(1.02,.84,vQ.y)*vC.a; if(a<.004) discard; float T=clamp(e,0.,1.4)*(1.02-.42*min(u,1.))*(.45+.55*smoothstep(-.02,.25,q));
     vec3 f=mix(vec3(1.,.16,.015),vec3(1.,.40,.06),smoothstep(.1,.5,T)); f=mix(f,vec3(1.,.70,.28),smoothstep(.50,1.0,T)); o=vec4(f*(a*mix(2.4,1.5,uNight)),a*.62); return; }
-  if(k>9.5&&k<10.5){ float an=atan(vQ.y,vQ.x),p=.30+.70*pow(abs(cos(an*1.5+sd*9.)),5.)*(.6+.4*sin(sd*40.+an)); a=max(1.-r/p,0.); a*=a; o=vec4(mix(vec3(1.,.42,.10),vec3(1.,.86,.62),smoothstep(.05,.45,a))*(a*vC.a*mix(16.,9.,uNight)),0.); return; }      // 10 muzzle flash
+  if(k>9.5&&k<10.5){ float an=atan(vQ.y,vQ.x),q=floor(c.r*10.+.5),n=nsl(vQ/max(r,1e-3)*.13+sd*.37,0.)-.5,p=q<.5?.66+1.1*n:(.36+.64*pow(abs(cos(an*q*.5+sd*9.)),4.))*(.9+.9*n); a=max(1.-r/clamp(p,.12,1.),0.); a*=a; a+=.35*exp(-r*r*18.); o=vec4(mix(vec3(1.,.42,.10),vec3(1.,.86,.62),smoothstep(.05,.45,a))*(a*smoothstep(1.,.9,r)*vC.a*mix(14.,8.,uNight)),0.); return; }      // 10 the fire at a muzzle or in the middle of a blast. c.r: spikes, tenths
+  if(k>14.5&&k<15.5){                              // 15 its tongue: narrow where it comes out, widest after a third of the way, torn at the end
+    float x=vQ.x*.5+.5,n=nsl(vec2(x*.21+sd*.37,vQ.y*.13+sd*.71),0.)-.5,m=nsl(vec2(x*.55-sd*.19,vQ.y*.31+sd*.53),0.)-.5,w=mix(.24,.92,smoothstep(0.,.36,x))*sqrt(max(1.-x*x,0.))*(1.+1.1*n),e=1.-abs(vQ.y+m*.7*x)/max(w,.02)-(m+.2)*1.1*x;
+    a=smoothstep(0.,.65,e)*smoothstep(0.,.04,x)*(1.-.55*x); o=vec4(mix(vec3(1.,.36,.07),vec3(1.,.84,.58),smoothstep(.25,.95,e*(1.15-.7*x)))*(a*vC.a*mix(9.,5.5,uNight)),0.); return; }
   float a_=1.;      // smoke thins out where it meets a wall instead of being cut off by it
   vec3 vd=normalize(vP-uCam); float mu=max(dot(vd,uSun),0.),sh=sunlit(vP);
   vec3 sky=uPal[8].rgb*vec3(.47,.53,.60)+vL*.8;
@@ -1631,7 +1639,7 @@ void main(){ float r=length(vQ),a,k=vK.x,sd=vK.y; vec3 c=vC.rgb;
     c=vec3(c.g)*(sky*(.55+.75*lt)+uSunCol*sh*(.10+.42*lt+.5*pow(mu,5.)))*(1.-.85*f); a*=vC.a; if(a<.004) discard; o=vec4(fogged(c,vP)*a+h*(a*f*f*(.45+.75*m)*mix(3.0,1.7,uNight)),a); return; }
   else if(k<1.5){ if(uSoft>.5) a_=clamp(behind()*length(vP-uCam)/(.10+vS*.45),0.,1.); float n=nsl(vQ*.085+sd*.37-vec2(0.,uTime*.012),1.)*.62+nsl(vQ*.24+sd*.71,1.)*.38; a=clamp((1.-r*r)*1.15-smoothstep(.10,1.1,vS)*(1.-n)*1.25,0.,1.); a*=a*(3.-2.*a)*max(smoothstep(-.10,.12+vS*.3,vP.y),step(vP.y,-1.)); c*=sky*1.15+uSunCol*sh*(.16+.75*pow(mu,5.)); }
   else if(k>8.5){ vec2 g=vP.xz*31.,i=floor(g); float h=h21(i+sd),z=max(fwidth(g.x),fwidth(g.y)),t=h21(i+7.7),cv=smoothstep(1.,.1,r)*vC.a; vec2 p=(fract(g)-.5)*mat2(cos(h*40.),sin(h*40.),-sin(h*40.),cos(h*40.))*vec2(1.,1.+1.6*t); a=mix(step(1.-.55*cv,h)*step(max(abs(p.x),abs(p.y)),.16+.22*t),cv*.10,smoothstep(.25,.9,z)); c=t<.55?vec3(.42,.55,.55):t<.85?vec3(.03):c; c*=sky*1.1+uSunCol*sh*(.45+1.6*step(.93,h21(i+2.))); }      // 9 crumbs of glass, plastic and paint
-  else if(k>6.5){ float e=max(abs(vQ.x),length(vQ)*step(.001,abs(vQ.y)+abs(dFdx(vQ.y))+abs(dFdy(vQ.y)))),n=nsl(vP.xz*.9+sd,0.); a=smoothstep(1.,.62,e+(n-.5)*.35)*(.72+.5*(n-.3)); c*=sky*1.1+uSunCol*sh*.5; }      // 7 tyre mark, scorch, foam
+  else if(k>6.5){ float e=max(abs(vQ.x),length(vQ)*step(.001,abs(vQ.y)+abs(dFdx(vQ.y))+abs(dFdy(vQ.y)))),n=nsl(vP.xz*.9+sd,0.); a=smoothstep(1.,.62,e+(n-.5)*.35)*(.72+.5*(n-.3)); c*=sky*1.1+uSunCol*sh*.5; }      // 7 tyre mark, scorch
   else if(k<3.5){ float w=.62*(1.-vQ.x*vQ.x)*(.85+.3*vQ.x); a=smoothstep(w,w-.12,abs(vQ.y)); c*=(.75+.35*smoothstep(.0,.12,abs(vQ.y)))*(sky*1.1+uSunCol*sh*(.42+.5*pow(mu,3.))); }
   else { float t=vQ.y,e=k<4.5?abs(vQ.x):0.; vec2 u=k<4.5?vec2(vQ.x*.035+sd,(t-uTime)*.42):vec2(vQ.x*.16,(t*.55-uTime)*.30);      // moving water: long streaks that travel with the flow and tear apart as it falls
     float n=nsl(u*vec2(1.,.55),0.)*.55+nsl(u*vec2(3.1,1.4)+.37,0.)*.45,br=k<4.5?smoothstep(.10,vK.y<0.?.6:.8,t):smoothstep(.05,.5,t)*.75; a=smoothstep(.30+br*.30,.44+br*.36,n+(1.-br)*.22)*smoothstep(1.,.35,e+(n-.5)*.9*br);
@@ -3666,7 +3674,9 @@ struct Renderer {
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, GRID * 4, GRID, GL_RGBA_INTEGER, GL_UNSIGNED_SHORT, ix.data());
   }
 
-  // Picks the twenty lights that glow most in the air in front of the camera.
+  // A lamp shows in the air by what lies between it and the eye. One that is almost in the camera, a shot or the siren of a car alongside, would fill the whole picture with milk.
+  static float nigh(const Light &l, float d) { return l.cone > .5f ? 1 : smooth(0, 9, d); }
+  // Picks the fifteen lights that glow most in the air in front of the camera.
   void airLights(vec3 eye, vec3 fwd) {
     struct Q {
       float k;
@@ -3680,14 +3690,14 @@ struct Renderer {
       vec3 e = l.p - eye;
       float d = len(e), a = dot(e, fwd);
       if (a < -l.r * .5f || d > 260) continue;
-      o.push_back({(l.c.x + l.c.y + l.c.z) * smooth(260, 150, d) * (a > d * .5f ? 1.f : .45f) / (d + 6), i});
+      o.push_back({(l.c.x + l.c.y + l.c.z) * smooth(260, 150, d) * (a > d * .5f ? 1.f : .45f) * nigh(l, d) / (d + 6), i});
     }
     size_t n = std::min<size_t>(o.size(), 15);
     std::partial_sort(o.begin(), o.begin() + n, o.end(), [](const Q &a, const Q &b) { return a.k > b.k; });
     const float last = o.size() > n && n ? o[n - 1].k : 0;
     for (size_t i = 0; i < n; i++) {
       const Light &l = lights[o[i].i];
-      vec3 c = l.c * (fr.envB.y * smooth(260, 150, len(l.p - eye)) * (last > 0 ? sat((o[i].k - last) / (last * .5f + 1e-6f)) : 1) *
+      vec3 c = l.c * (fr.envB.y * smooth(260, 150, len(l.p - eye)) * nigh(l, len(l.p - eye)) * (last > 0 ? sat((o[i].k - last) / (last * .5f + 1e-6f)) : 1) *
                       (l.cone > .5f ? .55f
                        : l.r > 24   ? .25f
                                     : sat(l.r * .09f - .15f))),
@@ -36032,22 +36042,27 @@ struct WeaponSpec {
   int cap, box;                              // the most he carries, and how many rounds a box holds
   long price, boxPrice;
   float tip, lead;                           // metres from the grip to the muzzle and to where the other hand holds it
+  struct {
+    float r;           // of the ball of fire at the muzzle, metres
+    int spikes;        // that a flash hider cuts it into; 0: a ragged ball
+    float tongue, side;  // how far it shoots out ahead, and to both sides from a muzzle brake or the gap before a revolver's drum
+  } fire;
 };
 static const WeaponSpec ARMS[WP_N] = {
     {"Fists", WK_MELEE, 1, 0, 0, .15f, 0, 0, 0, 0, 0, 1.05f, 0, 0, 1, 1.6f, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0},
     {"Bat", WK_MELEE, 2, 0, 0, .50f, 0, 0, 0, 0, 0, 1.55f, 0, 0, 1, 5.5f, 1, 1, 0, 0, 0, 1, 40, 0, 0, 0},
-    {"Pistol", WK_GUN, 3, 0, 0, .35f, .16f, .007f, .006f, .024f, .0085f, 100, 35, 90, .6f, 2.0f, 3, 1, 15, 1.25f, 300, 34, 220, 30, .23f, 0},
-    {"Submachine gun", WK_GUN, 4, 1, 1, .22f, .085f, .017f, .0030f, .028f, .0046f, 100, 25, 60, .5f, 1.5f, 2.2f, 1, 30, 1.75f, 400, 90, 900, 120, .46f, .13f},
+    {"Pistol", WK_GUN, 3, 0, 0, .35f, .16f, .007f, .006f, .024f, .0085f, 100, 35, 90, .6f, 2.0f, 3, 1, 15, 1.25f, 300, 34, 220, 30, .23f, 0, {.085f, 0, .20f, 0}},
+    {"Submachine gun", WK_GUN, 4, 1, 1, .22f, .085f, .017f, .0030f, .028f, .0046f, 100, 25, 60, .5f, 1.5f, 2.2f, 1, 30, 1.75f, 400, 90, 900, 120, .46f, .13f, {.090f, 4, .17f, 0}},
     {"Knife", WK_MELEE, 2, 0, 0, .40f, 0, 0, 0, 0, 0, 1.15f, 0, 0, 1, 1.4f, 1, 1, 0, 0, 0, 1, 30, 0, 0, 0},
     {"Tire iron", WK_MELEE, 2, 0, 0, .38f, 0, 0, 0, 0, 0, 1.35f, 0, 0, 1, 4.2f, 1, 1, 0, 0, 0, 1, 25, 0, 0, 0},
     {"Skateboard", WK_MELEE, 2, 0, 0, .45f, 0, 0, 0, 0, 0, 1.45f, 0, 0, 1, 5.2f, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0},
-    {"Revolver", WK_GUN, 3, 0, 0, 1.05f, .40f, .004f, .018f, .034f, .034f, 130, 45, 110, .7f, 4.6f, 3, 1, 6, 2.1f, 96, 18, 650, 45, .33f, 0},
-    {"Pump shotgun", WK_GUN, 4, 1, 0, .14f, .80f, .052f, .006f, .012f, .044f, 45, 8, 30, .25f, 1.6f, 1.5f, 9, 6, .46f, 64, 16, 900, 40, .76f, .35f},
-    {"Rifle", WK_GUN, 4, 1, 1, .30f, .100f, .0050f, .0022f, .016f, .0060f, 160, 70, 140, .75f, 2.2f, 2.5f, 1, 30, 2.0f, 300, 60, 3500, 150, .635f, .30f},
-    {"Scoped rifle", WK_GUN, 4, 1, 0, 1.6f, 1.25f, .0006f, 0, 0, .050f, 420, 420, 421, 1, 7, 4, 1, 5, 2.6f, 40, 10, 6000, 120, .92f, .29f},
+    {"Revolver", WK_GUN, 3, 0, 0, 1.05f, .40f, .004f, .018f, .034f, .034f, 130, 45, 110, .7f, 4.6f, 3, 1, 6, 2.1f, 96, 18, 650, 45, .33f, 0, {.130f, 0, .34f, .15f}},
+    {"Pump shotgun", WK_GUN, 4, 1, 0, .14f, .80f, .052f, .006f, .012f, .044f, 45, 8, 30, .25f, 1.6f, 1.5f, 9, 6, .46f, 64, 16, 900, 40, .76f, .35f, {.155f, 0, .55f, 0}},
+    {"Rifle", WK_GUN, 4, 1, 1, .30f, .100f, .0050f, .0022f, .016f, .0060f, 160, 70, 140, .75f, 2.2f, 2.5f, 1, 30, 2.0f, 300, 60, 3500, 150, .635f, .30f, {.120f, 5, .30f, 0}},
+    {"Scoped rifle", WK_GUN, 4, 1, 0, 1.6f, 1.25f, .0006f, 0, 0, .050f, 420, 420, 421, 1, 7, 4, 1, 5, 2.6f, 40, 10, 6000, 120, .92f, .29f, {.130f, 0, .26f, .34f}},
     {"Grenade", WK_THROW, 5, 0, 0, 1.6f, .8f, 0, 0, 0, 0, 60, 0, 0, 1, 0, 1, 1, 0, 0, 10, 2, 120, 200, 0, 0},
     {"Molotov", WK_THROW, 5, 0, 0, .28f, .8f, 0, 0, 0, 0, 50, 0, 0, 1, 0, 1, 1, 0, 0, 10, 2, 60, 100, 0, 0},
-    {"Rocket launcher", WK_TUBE, 5, 1, 0, 3, .9f, .004f, 0, 0, .040f, 300, 0, 0, 1, 0, 1, 1, 1, 2.6f, 10, 2, 12000, 900, .70f, .20f}};
+    {"Rocket launcher", WK_TUBE, 5, 1, 0, 3, .9f, .004f, 0, 0, .040f, 300, 0, 0, 1, 0, 1, 1, 1, 2.6f, 10, 2, 12000, 900, .70f, .20f, {.200f, 0, .30f, 0}}};
 static bool isGun(int w) { return ARMS[w].kind == WK_GUN || ARMS[w].kind == WK_TUBE; }
 static bool longGun(int w) { return ARMS[w].two; }
 static bool deadly(int w) { return ARMS[w].kind != WK_MELEE; }  // people put their hands up
@@ -36797,7 +36812,7 @@ static void showItem(const Skel &k, const mat4 &X, int item, float away, bool li
     if (armory.part[w][Armory::LOAD][0].n) R.inst(&armory.part[w][Armory::LOAD][0], Y);
   }
   if (w == WP_MOLOTOV && lit) R.light(xform(X, {.03f, 0, .22f}), vec3{1, .55f, .2f} * 1.4f, 3);
-  if (item & IT_FLASH) R.light(xform(X, {ARMS[w].tip - .07f, 0, Armory::hold(w).bore}), vec3{1, .72f, .35f} * (longGun(w) ? 6.f : 4.f), longGun(w) ? 5.f : 3.6f);
+  if (item & IT_FLASH) R.light(xform(X, {ARMS[w].tip - .07f, 0, Armory::hold(w).bore}), vec3{1, .72f, .35f} * (longGun(w) ? 3.f : 2.2f), longGun(w) ? 5.f : 3.6f);
 }
 
 // The player, as every other system sees them. p, v and yaw are right in every mode.
@@ -36852,7 +36867,7 @@ struct Particle {
   float grav, drag, rot;
 };
 struct Fx {
-  enum { DROP, VAPOUR, SPARK, LEAF, JET, SHEET, FLAME, MARK, SHADE, CRUMBS, STAR, BILLOW, BLAZE, CHAR, HOLE };  // matches the particle shader
+  enum { DROP, VAPOUR, SPARK, LEAF, JET, SHEET, FLAME, MARK, SHADE, CRUMBS, STAR, BILLOW, BLAZE, CHAR, HOLE, TONGUE, FOAM };  // matches the particle shader
   std::vector<Particle> ps;
   Rng r{321};
   float acc[16] = {};
@@ -36919,7 +36934,7 @@ struct Fx {
     ask(A_BOOM, p, {0, 0, 0}, power);
     mark(p, {0, 0, 0}, 0, .9f, SF_ASPHALT, 2.4f * power);
   }
-  void flash(vec3 p, vec3 d, float k = 1, vec3 along = {0, 0, 0}) { ask(A_FLASH, p, d, k, 0, 0, 0, along); }  // gun muzzle; k: how big a gun, along: the speed it is carried with
+  void flash(vec3 p, vec3 d, int weapon, vec3 along = {0, 0, 0}) { ask(A_FLASH, p, d, 0, 0, 0, weapon, along); }  // at the muzzle of a gun; along: the speed it is carried with
   void tracer(vec3 p, vec3 d, float L) { ask(A_TRACER, p, d, L); }  // a bullet on its way
   void gas(vec3 p, vec3 v) { ask(A_GAS, p, v); }                    // one puff of a cloud that stays low
   // What burns where it stands: a square of ground, or a thing so many metres high (see Fires). It carries its time like the marks, so a replay shows it too.
@@ -37064,7 +37079,7 @@ struct Fx {
         break;
       }
       case A_BOOM: {
-        add(p + vec3{0, .5f * k, 0}, {0, 0, 0}, .09f, 2.2f * k, 4.6f * k, {1, 1, 1}, 1, STAR, 0);
+        add(p + vec3{0, .5f * k, 0}, {0, 0, 0}, .09f, 2.2f * k, 4.6f * k, {0, 0, 0}, 1, STAR, 0);
         for (int i = 0; i < 30; i++) {  // the ball of fire, slower in the middle than at its skin
           vec3 d = r.dir();
           d.y = fabsf(d.y) * .9f + .05f;
@@ -37094,14 +37109,22 @@ struct Fx {
         shine(p + vec3{0, 1.6f, 0}, vec3{13, 6.2f, 2.2f} * k, 32 * k, .7f);
         break;
       }
-      case A_FLASH:
-        k = std::max(k, .6f);
-        add(p + v * (.05f * k), q.c, .05f, .13f * k, .19f * k, {1, 1, 1}, 1, STAR, 0);
-        add(p, q.c + v * 9.f, .05f, .10f * k, .17f * k, {1, 1, 1}, 1, FLAME, 0);
-        for (int i = 0; i < (int)(1.4f * k); i++)
-          add(p + v * .1f, q.c * .6f + v * (1.4f * k) + r.dir() * (.3f * (k - 1)) + vec3{0, .3f, 0}, .7f * k, .04f, .30f * k, {.75f, .74f, .72f}, .16f, VAPOUR, -.3f, 2);
-        shine(p + v * .2f, vec3{2.4f, 1.5f, .6f} * k, 5 * sqrtf(k), .06f);
+      case A_FLASH: {
+        const auto &f = ARMS[q.n].fire;
+        const float e = r.r(.70f, 1.15f);  // no two are alike
+        k = f.r * 11;
+        add(p + v * (f.r * .4f), q.c, .05f, f.r * 1.5f * e, f.r * 1.9f * e, {f.spikes * .1f, 0, 0}, 1, STAR, 0);
+        add(p, q.c, .05f, f.r * .62f * e, f.r * .75f * e, v * (f.tongue * e), 1, TONGUE, 0);
+        if (f.side > 0) {
+          const vec3 s = norm(cross(v, vec3{0, 1, 0}));
+          for (float o : {-1.f, 1.f}) add(p - v * (q.n == WP_REVOLVER ? .20f : .03f), q.c, .045f, f.r * .42f, f.r * .5f, (s * o - v * .15f) * (f.side * r.r(.75f, 1.1f)), 1, TONGUE, 0);
+        }
+        for (int i = 0; i < (int)(5 * k) - 3; i++) add(p + v * .1f, q.c + v * r.r(8, 24) + r.dir() * 2.4f, r.r(.05f, .15f), .004f, .002f, {9, 5, 2}, .9f, SPARK, 3, 1);  // grains that burn outside
+        for (int i = 0; i < 1 + (int)(k - .3f); i++)
+          add(p + v * .1f, q.c * .6f + v * (1.4f * k) + r.dir() * (.25f * k) + vec3{0, .3f, 0}, .5f + .35f * k, .04f, .30f * k, {.75f, .74f, .72f}, .16f, VAPOUR, -.3f, 2);
+        shine(p + v * .2f, vec3{1.6f, 1.0f, .42f} * k, 5.5f * sqrtf(k), .06f);
         break;
+      }
       case A_GAS:
         add(p, v, r.r(3.4f, 5.4f), r.r(.7f, 1.1f), r.r(2.4f, 3.6f), {.88f, .89f, .80f}, .52f, VAPOUR, -.02f, .9f);
         break;
@@ -37720,11 +37743,19 @@ struct Fx {
     for (long i = std::max(0L, marked - MARKS); i < marked; i++) {  // marks lie under everything else, so they go first
       const Mark &m = marks[i % MARKS];
       if (m.kind == 5) continue;
-      float age = gTime - m.t, last = m.kind == 2 ? 5.f : 150.f;
+      float age = gTime - m.t, last = m.kind == 2 ? 7.f : 150.f;
       vec3 c = (m.a + m.b) * .5f - v.eye;
       if (age < 0 || age > last || dot(c, c) > 95 * 95 || dot(c, f) < -4) continue;
+      if (m.kind == 2) {  // white water spreads while it goes
+        const float w = m.sa.z * (1 + .9f * sqrtf(age / last));
+        const vec3 o = (m.a + m.b) * .5f + vec3{0, len(c) * .0006f, 0}, q[4] = {o + vec3{-w, 0, -w}, o + vec3{w, 0, -w}, o + vec3{w, 0, w}, o + vec3{-w, 0, w}};
+        static const float u[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        quad(0, q, u, {age / last, 0, 0}, std::min(1.f, m.ka * 2.0f) * smooth(0, .12f, age), FOAM, (float)(i % 97), 0);
+        for (int n : {0, 1, 2, 0, 2, 3}) R.parts.push_back(qs.back().v[n]);
+        continue;
+      }
       float k = std::min(1.f, 1.6f * (1 - age / last)), d = m.disc;
-      static const vec3 col[4] = {{.030f, .030f, .034f}, {.15f, .11f, .07f}, {.9f, .95f, 1}, {.022f, .020f, .018f}};
+      static const vec3 col[4] = {{.030f, .030f, .034f}, {.15f, .11f, .07f}, {}, {.022f, .020f, .018f}};
       const bool bits = m.kind == 4;
       if (bits && dot(c, c) > 45 * 45) continue;
       float lift = len(c) * .0006f;
@@ -37795,6 +37826,12 @@ struct Fx {
         b = (len(ax) > .1f ? norm(ax) : up) * (s * 1.15f);
         a = norm(cross(f, b)) * (s * .62f);
         c0 = b;
+      } else if (p.kind == TONGUE) {  // lies along p.c, turned about that until it faces the eye. From behind there is only its end to be seen, and the star at the muzzle has to do
+        const vec3 e = p.p - v.eye, w = cross(p.c, e);
+        const float across = len(w) / std::max(1e-5f, len(p.c) * len(e));
+        a = c0 = p.c * (.5f * (.7f + .3f * t));
+        b = across > .03f ? w * (s / len(w)) : up * s;
+        al *= smooth(.05f, .35f, across);
       } else {
         if (p.kind == BILLOW) s = lerp(p.s0, p.s1, 1 - (1 - t) * (1 - t) * (1 - t)), al = p.a * sat(t * 30) * smooth(1, .45f, t);
         float r1 = p.kind == BILLOW ? 0 : p.rot + t * .5f;
@@ -37806,6 +37843,7 @@ struct Fx {
       quad(d, k, q,
            p.kind == SPARK   ? lerp(p.c, {6, 1.5f, .3f}, t) * .1f
            : p.kind == BILLOW ? vec3{p.c.x * (1 - smooth(.04f, .62f, t)), p.c.y, p.c.z}
+           : p.kind == TONGUE ? vec3{0, 0, 0}
                               : p.c,
            al, p.kind, p.rot, s);
     }
@@ -61426,6 +61464,8 @@ struct Player {
   }  // a footfall every half cycle
 
   // ---- in the water ----
+  bool handIn[2] = {};
+  float kickT = 0;
   void swim0() {
     float v = -vy;
     mode(PM_SWIM);
@@ -61489,9 +61529,21 @@ struct Player {
       blend(.35f);
       return;
     }
-    if (fmodf(clock, .5f) < dt && wl > .1f)
-      fx.burst({p.x + cosf(hero.yaw) * .6f, wy, p.z + sinf(hero.yaw) * .6f}, hv * .4f + vec3{0, .8f, 0}, 7, .9f, {.86f, .93f, 1}, .5f, .02f, Fx::DROP, 9.8f,
-               .5f);
+    for (int h = 0; h < 2; h++) {  // each hand throws up some water where it goes in
+      const vec3 q = sk.j[h ? J_HAR : J_HAL];
+      const bool in_ = q.y < wy + .03f;
+      if (in_ && !handIn[h] && wl > .1f) {
+        fx.burst({q.x, wy, q.z}, hv * .5f + vec3{0, 1.0f, 0}, fast ? 10 : 6, .8f, {.86f, .93f, 1}, .55f, .015f, Fx::DROP, 9.8f, .45f);
+        fx.foam({q.x, wy, q.z}, r.r(.20f, .30f), fast ? .38f : .26f);
+      }
+      handIn[h] = in_;
+    }
+    if (wl > .1f && (kickT -= dt) < 0) {  // and so do the feet
+      kickT = fast ? .12f : .22f;
+      const vec3 q = hero.p - yawDir(hero.yaw) * r.r(.9f, 1.3f) + r.dir() * .15f;
+      fx.foam({q.x, wy, q.z}, r.r(.18f, .34f), fast ? .30f : .17f);
+      if (fast) fx.burst({q.x, wy, q.z}, vec3{0, .9f, 0}, 4, .6f, {.86f, .93f, 1}, .5f, .014f, Fx::DROP, 9.8f, .4f);
+    }
     if ((in.hit[K_OLLIE] || (wl > .1f && fmodf(clock, .2f) < dt)) && climbOut(wl > .1f ? norm(w) : yawDir(hero.yaw))) return;
     if (in.hit[K_ENTER]) {
       nearVeh = canEnter();
@@ -62236,7 +62288,7 @@ struct Player {
     if (scope > .8f) m = camEye + camDir * .5f, d = camDir;
     const float sp = cone();
     snd.play(gunSfx(w), 1.15f, 0, r.r(.965f, 1.035f));
-    fx.flash(muzzle(), d, w == WP_SHOTGUN || w == WP_SNIPER ? 1.8f : w == WP_REVOLVER ? 1.6f : w == WP_ROCKET ? 2.4f : w == WP_RIFLE ? 1.25f : 1, hero.v);
+    fx.flash(muzzle(), d, w, hero.v);
     gEvents.push(EV_SHOT, m, 1, -1, 0);
     shake = std::max(shake, clampf(s.climb * 5, .05f, .24f));
     gBuzz = std::max(gBuzz, clampf(s.climb * 14, .3f, 1));
@@ -64111,7 +64163,7 @@ void Police::shoot(int k) {
   if (!r.chance(ok)) to += sd * (r.r(.5f, 1.3f) * (r.chance(.5f) ? 1 : -1)) + vec3{0, r.r(-.1f, .7f), 0};
   e = norm(to - o);
   noiseAt(gunSfx(n.weapon), o, 1.15f, r.r(.94f, 1.03f));
-  fx.flash(o + e * .2f, e);
+  fx.flash(o + e * .2f, e, n.weapon);
   gEvents.push(EV_SHOT, o, 1, NPC_N + k, n.role == AR_THUG ? DR_GANG : DR_COP);
   float t = player.bullet(o, e, 70, (n.weapon == WP_SHOTGUN ? .38f * falloff(gun, d) : n.weapon == WP_RIFLE ? .13f : smg ? .11f : .20f) * (hero.mode == PM_CAR ? .5f : 1.f), n.role == AR_THUG ? DR_GANG : DR_COP, NPC_N + k);
   if (tyre && hero.veh >= 0)
@@ -65078,7 +65130,7 @@ void Police::drive(int i, float dt) {
       if (r.chance(m.weapon == WP_SMG ? .22f : .12f)) m.fire += 1.8f;
       if (lineFree(o, to, -1)) {
         vec3 e = norm(to - o + r.dir() * .85f);
-        fx.flash(o + e * .3f, e);
+        fx.flash(o + e * .3f, e, m.weapon);
         noiseAt(gunSfx(m.weapon), o, 1.1f, r.r(.94f, 1.03f));
         gEvents.push(EV_SHOT, o, 1, m.car, m.law ? DR_COP : DR_GANG);
         float t = player.bullet(o, e, 60, m.weapon == WP_SMG ? .055f : .10f, m.law ? DR_COP : DR_GANG, -1);
@@ -65465,7 +65517,7 @@ void Police::fly(float dt) {
     vec3 o = c.p + rt * (dot(e, rt) > 0 ? 1.3f : -1.3f) + vec3{0, 1, 0}, to2 = mark(r.chance(.3f)) + r.dir() * r.r(.3f, 1.9f);
     if (W.clear(o, to2)) {
       vec3 k = norm(to2 - o);
-      fx.flash(o + k * .4f, k);
+      fx.flash(o + k * .4f, k, WP_RIFLE);
       noiseAt(SX_SHOT, c.p, 1, .8f);
       player.bullet(o, k, 100, .2f, DR_COP, -1);
     }
