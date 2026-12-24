@@ -26,6 +26,8 @@ extern PFNGLBLITFRAMEBUFFERPROC gw_glBlitFramebuffer;
 #define glBlitFramebuffer gw_glBlitFramebuffer
 extern PFNGLBUFFERDATAPROC gw_glBufferData;
 #define glBufferData gw_glBufferData
+extern PFNGLBUFFERSUBDATAPROC gw_glBufferSubData;
+#define glBufferSubData gw_glBufferSubData
 extern PFNGLCLEARPROC gw_glClear;
 #define glClear gw_glClear
 extern PFNGLCLEARCOLORPROC gw_glClearColor;

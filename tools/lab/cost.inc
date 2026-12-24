@@ -9,6 +9,7 @@ static std::map<std::string, Pass> passes;
 static std::string passNow = "start";
 static bool passTime = false;
 static double passAt = 0;
+static long sent = 0;  // bytes of tiles and other things that stay, handed to the driver
 static std::map<GLuint, std::string> progName, fbName;
 static GLuint progNow = 0, fbNow = 0;
 static void passTurn() {  // from here on it counts for another pass
@@ -39,6 +40,13 @@ static void tapGl() {
   TAP(glDrawArraysInstanced, (GLenum m, GLint a, GLsizei n, GLsizei k), (m, a, n, k), (p.calls++, p.tris += triOf(m, n) * k))
   TAP(glBindVertexArray, (GLuint a), (a), p.binds++)
 #undef TAP
+  static auto data_ = gw_glBufferData;
+  gw_glBufferData = [](GLenum t, GLsizeiptr n, const void *p, GLenum u) {
+    if (u == GL_STATIC_DRAW && p) sent += (long)n;
+    data_(t, n, p, u);
+  };
+  static auto sub_ = gw_glBufferSubData;
+  gw_glBufferSubData = [](GLenum t, GLintptr o, GLsizeiptr n, const void *p) { sent += (long)n, sub_(t, o, n, p); };
   static auto use_ = gw_glUseProgram;
   gw_glUseProgram = [](GLuint q) {
     if (q != progNow) progNow = q, passTurn();
@@ -216,5 +224,81 @@ static void cost(const char *only) {
     }
     grab(fmt("cost%d_%s", R.tier, p.name));
   }
+}
+// What stutters: a car goes through the city at a steady speed for a while, and every picture is timed on its own. The driver's time is not in it, but what is handed to
+// it is counted. Then the cuts: into the game, home, to a place far away.
+static void hitch(float kmh) {
+  tapGl();
+  quiet();
+  alone = false;
+  traffic.level = 1;
+  const vec3 way[] = {{796, 0, 900}, {796, 0, -500}, {497, 0, -500}, {497, 0, 700}, {-190, 0, 700}, {-190, 0, 1}, {1500, 0, 1}};
+  W.stream(way[0], {0, 0, 0}, true);
+  const int i = seat(VK_SEDAN, way[0], -PI / 2, 5);
+  traffic.level = 1;
+  for (int k = 0; k < 90; k++) play(1 / 60.f);
+  struct Pic {
+    float ms, game, draw, mb;
+    vec3 p;
+    int tiles, k;
+  };
+  std::vector<Pic> pic;
+  int leg = 0;
+  vec3 p = way[0];
+  const int N = (int)(40 * 60);
+  for (int k = 0; k < N && leg < 6; k++) {
+    vec3 d = way[leg + 1] - p;
+    const float step = kmh / KMH / 60;
+    if (len(d) < step * 2) {
+      leg++;
+      continue;
+    }
+    d = norm(d);
+    p += d * step;
+    Vehicle &c = cars.v[i];
+    c.p = {p.x, W.ground(p.x, p.z, 6).y + .45f, p.z};
+    c.v = d * (kmh / KMH);
+    c.w = {0, 0, 0};
+    c.q = qbasis(d, {0, 1, 0});
+    c.health = 1;
+    const int v0 = W.version;
+    sent = 0;
+    const double a = gwNow();
+    seen = game.advance(1 / 60.f, true);
+    const double b = gwNow();
+    game.draw(seen, 1 / 60.f, 0, 1600, 900, 1);
+    const double e = gwNow();
+    clean();
+    pic.push_back({(float)(e - a) * 1000, (float)(b - a) * 1000, (float)(e - b) * 1000, sent / 1048576.f, p, W.version - v0, k});
+    gwSleep(1 / 60. - (gwNow() - a));  // the workers get the time they have in the real game
+  }
+  std::vector<Pic> o = pic;
+  std::sort(o.begin(), o.end(), [](const Pic &a, const Pic &b) { return a.ms < b.ms; });
+  float mb = 0, top = 0;
+  for (auto &q : pic) mb += q.mb, top = std::max(top, q.mb);
+  printf("%zu pictures at %.0f km/h: half below %.1f ms, 95%% below %.1f, 99%% below %.1f, worst %.1f; %.0f MB of tiles handed over, at most %.1f MB in one picture\n", o.size(), kmh, o[o.size() / 2].ms,
+         o[o.size() * 95 / 100].ms, o[o.size() * 99 / 100].ms, o.back().ms, mb, top);
+  for (size_t k = 0; k < 14; k++) {
+    const Pic &q = o[o.size() - 1 - k];
+    printf("  %5.1f ms: game %5.1f, drawing %5.1f, %4.1f MB, tiles changed %d, at %.0f %.0f, picture %d\n", q.ms, q.game, q.draw, q.mb, q.tiles, q.p.x, q.p.z, q.k);
+  }
+  // cuts
+  auto cut = [&](const char *what, const std::function<void()> &f) {
+    const double a = gwNow();
+    f();
+    const double b = gwNow();
+    float w = 0;
+    for (int k = 0; k < 30; k++) {
+      const double c = gwNow();
+      seen = game.advance(1 / 60.f, true);
+      game.draw(seen, 1 / 60.f, 0, 1600, 900, 1);
+      w = std::max(w, (float)(gwNow() - c) * 1000);
+    }
+    printf("cut %-34s %6.1f ms, worst picture in the half second after it %5.1f ms\n", what, (b - a) * 1000, w);
+  };
+  hero.veh = -1;
+  for (auto &c : cars.v) c.on = false;
+  cut("across the city, all tiles awaited", [&] { W.stream({-190, 0, 840}, {0, 0, 0}, true), player.toFoot({-190, W.ground(-190, 840, 5).y, 840}, 0); });
+  cut("back to Midtown", [&] { W.stream({611, 0, 330}, {0, 0, 0}, true), player.toFoot({611, W.ground(611, 330, 5).y, 330}, 0); });
 }
 }  // namespace lab

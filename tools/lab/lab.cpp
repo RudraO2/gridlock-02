@@ -49,8 +49,9 @@ int main(int n, char **a) {
   else if (what == "icon") lab::icon();
   else if (what == "park") lab::park();
   else if (what == "tiers") lab::tiers();
+  else if (what == "hitch") lab::hitch(num(2, 110));
   else if (what == "cost" || what == "passes") lab::cost(n > 2 ? a[2] : nullptr);
-  else printf("lab drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | cost [place] | passes [place]\n");
+  else printf("lab drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | hitch [km/h] | cost [place] | passes [place]\n");
   fflush(stdout);
   W.shut();
   _exit(0);

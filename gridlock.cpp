@@ -2238,7 +2238,7 @@ struct GpuMesh {
     glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, sizeof(GVtx), (void *)offsetof(GVtx, c));
     glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, 1, sizeof(GVtx), (void *)offsetof(GVtx, m));
   }
-  void commit(const Cooked &m, bool dyn = false) {  // GL thread only
+  void begin() {
     if (!vb) {
       glGenBuffers(1, &vb);
       glGenBuffers(1, &ib);
@@ -2246,15 +2246,42 @@ struct GpuMesh {
     }
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vb);
-    GLenum use = dyn ? GL_STREAM_DRAW : GL_STATIC_DRAW;
+  }
+  void know(const Cooked &m) {  // from here on it is drawn
     ch = m.ch;
     wall = m.wall;
     c = (m.lo + m.hi) * .5f;
     h = (m.hi - m.lo) * .5f;
-    glBufferData(GL_ARRAY_BUFFER, m.v.size() * sizeof(GVtx), m.v.data(), use);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, m.i.size() * 4, m.i.data(), use);
     n = 0;
     for (auto &q : ch) n += (GLsizei)q.n[0];
+  }
+  void commit(const Cooked &m, bool dyn = false) {  // GL thread only
+    begin();
+    const GLenum use = dyn ? GL_STREAM_DRAW : GL_STATIC_DRAW;
+    glBufferData(GL_ARRAY_BUFFER, m.v.size() * sizeof(GVtx), m.v.data(), use);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, m.i.size() * 4, m.i.data(), use);
+    know(m);
+  }
+  // The same in slices, so that a whole block does not cross the bus in one picture. at: bytes that are over there. Takes from room what it uses; true once all has arrived.
+  bool feed(const Cooked &m, size_t &at, size_t &room) {
+    const size_t nv = m.v.size() * sizeof(GVtx), all = nv + m.i.size() * 4;
+    begin();
+    if (!at) {
+      glBufferData(GL_ARRAY_BUFFER, nv, nullptr, GL_STATIC_DRAW);
+      glBufferData(GL_ELEMENT_ARRAY_BUFFER, all - nv, nullptr, GL_STATIC_DRAW);
+    }
+    while (at < all && room) {
+      const bool v = at < nv;
+      const size_t k = std::min(room, (v ? nv : all) - at);
+      if (v)
+        glBufferSubData(GL_ARRAY_BUFFER, at, k, (const char *)m.v.data() + at);
+      else
+        glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, at - nv, k, (const char *)m.i.data() + at - nv);
+      at += k, room -= k;
+    }
+    if (at < all) return false;
+    know(m);
+    return true;
   }
   void upload(const Mesh &m) { commit(cook(m, 0)); }  // small things that repeat; tiles are cooked with a grain
   void flow(const std::vector<const Mesh *> &parts, const mat4 *map) {  // all that moves
@@ -28617,6 +28644,7 @@ struct Tile {
   GpuMesh mesh, glass, far;
   Kit *kit = nullptr;
   Cooked cm, cg;
+  size_t sent[2] = {};  // bytes of them that are with the graphics card already
   int sol0 = 0, nsol = 0, rail0 = 0, nrail = 0, prop0 = 0, nprop = 0;
   std::vector<Emitter> emit;
   std::vector<Light> lights;
@@ -29015,8 +29043,9 @@ struct World {
     t.lights = k.lights;
     if (len(vec3{k.fountain.x, 0, k.fountain.z}) > 0) {
     }
-    t.mesh.commit(t.cm);
-    t.glass.commit(t.cg);
+    if (!t.sent[0]) t.mesh.commit(t.cm);  // else it has come in slices
+    if (!t.sent[1]) t.glass.commit(t.cg);
+    t.sent[0] = t.sent[1] = 0;
     t.cm = Cooked();
     t.cg = Cooked();
     delete t.kit;
@@ -29202,8 +29231,14 @@ struct World {
       for (auto &t : tile)
         if (t->state == Tile::BUILT) ready.push_back(t.get());
       std::sort(ready.begin(), ready.end(), [](Tile *a, Tile *b) { return a->d < b->d; });
+      size_t room = 1536 << 10;  // bytes a picture may send; what lies right in front of him does not wait for its turn
       for (Tile *t : ready) {
         if (!block && done && t->d > 12) break;
+        if (!block && t->d > 12) {
+          if (!t->cm.v.empty() && !t->mesh.feed(t->cm, t->sent[0], room)) break;
+          if (!t->cg.v.empty() && !t->glass.feed(t->cg, t->sent[1], room)) break;
+        } else
+          t->sent[0] = t->sent[1] = 0;
         commit(*t);
         if (!block) t->swap = gTime;
         done++;
