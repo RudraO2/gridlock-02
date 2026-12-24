@@ -176,7 +176,7 @@ namespace lab {
 // the code that drew it can be found.
 static void what(vec3 o, float yaw, float pitch) {
   static const char *N[] = {"PLAIN", "BRICK", "ASPHALT", "SIDEWALK", "WINDOW", "SHOPWIN", "SIGN", "METAL", "WOOD", "PLY", "WATER", "CLOTH", "LEAF", "FENCE", "STONE", "PAVER", "GLOW",
-                            "CARPAINT", "SKIN", "PAINT", "ROOF", "CORRUGATE", "PANE", "RUBBER", "GRIP", "GRASS", "ROCK", "RIVER", "CURTAIN", "FACADE", "SCREEN", "LENS", "FUR"};
+                            "CARPAINT", "SKIN", "PAINT", "ROOF", "CORRUGATE", "PANE", "RUBBER", "GRIP", "GRASS", "ROCK", "RIVER", "CURTAIN", "FACADE", "SCREEN", "LENS", "FUR", "LAND", "TREE", "HULL"};
   const float a = yaw * RAD, b = pitch * RAD;
   const vec3 d{cosf(a) * cosf(b), sinf(b), sinf(a) * cosf(b)};
   struct Hit {
@@ -205,7 +205,7 @@ static void what(vec3 o, float yaw, float pitch) {
     const Hit &h = hit[i];
     const Vtx &v = h.v[0];
     const vec3 p = o + d * h.t;
-    printf("%6.1f m  %-9s colour %02x%02x%02x rough %.2f glow %.2f param %.2f  at %.1f %.1f %.1f  tile kind %d (%d, %d)\n", h.t, v.m[0] < 33 ? N[v.m[0]] : "?", v.c[0], v.c[1], v.c[2], v.m[1] / 255.f, v.m[2] / 255.f,
+    printf("%6.1f m  %-9s colour %02x%02x%02x rough %.2f glow %.2f param %.2f  at %.1f %.1f %.1f  tile kind %d (%d, %d)\n", h.t, v.m[0] < 36 ? N[v.m[0]] : "?", v.c[0], v.c[1], v.c[2], v.m[1] / 255.f, v.m[2] / 255.f,
            v.m[3] / 255.f, p.x, p.y, p.z, (int)h.tile->kind, h.tile->a, h.tile->b);
     printf("          corners");
     for (auto &q : h.v) printf("  %.2f %.2f %.2f", q.p.x, q.p.y, q.p.z);
