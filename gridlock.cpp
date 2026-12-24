@@ -614,6 +614,13 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
     if (!(skip & 4)) quad({a.x, a.y, a.z}, {b.x, a.y, a.z}, {b.x, a.y, b.z}, {a.x, a.y, b.z});
   }
   void bbox(vec3 lo, vec3 hi, int skip = 0) { box((lo + hi) * .5f, (hi - lo) * .5f, skip); }
+  // The top of a wooden deck, its boards across the longer way.
+  void deck(vec3 lo, vec3 hi) {
+    if (hi.x - lo.x > hi.z - lo.z)
+      quadUV({hi.x, hi.y, hi.z}, {hi.x, hi.y, lo.z}, {lo.x, hi.y, lo.z}, {lo.x, hi.y, hi.z}, {-hi.z, hi.x, -lo.z, lo.x});
+    else
+      quadUV({lo.x, hi.y, hi.z}, {hi.x, hi.y, hi.z}, {hi.x, hi.y, lo.z}, {lo.x, hi.y, lo.z}, {lo.x, -hi.z, hi.x, -lo.z});
+  }
   void roundBox(vec3 c, vec3 h, float r) {  // box with chamfered edges; catches highlights
     r = std::min(r, std::min(h.x, std::min(h.y, h.z)) * .98f);
     vec3 q = h - vec3{r, r, r};
@@ -1385,11 +1392,14 @@ void main(){
   else if(id==7){                                // metal; param = bare metal amount
     metal=par; float s=ns(uv*vec2(.7,3.)); rough=clamp(rough*(.75+.5*s),.05,1.); alb*=.82+.3*s; float rust=smoothstep(.60,.86,ns(uv*vec2(.37,.21)+vP.zx*.043)*.65+ns(uv*vec2(1.9,.55))*.45)*(1.-par); alb=mix(desat(alb,.82)*mix(.92,1.,par),vec3(.16,.075,.035),rust*.40); clear=(1.-par)*.35*(1.-rust);
   } else if(id==8||id==9){                         // planks / skate-lite plywood
-    if(id==8&&par>.5){ float br=ns(uv*vec2(1.7,.30)); alb*=.45+1.0*br; rough=.95; if(hi) { bh=br*close; bk=.010; }; }      // bark: furrows running up the trunk
-    else if(id==8&&abs(par-.35)<.04){ float gr=ns(uv*vec2(2.2,26.))*.6+ns(uv*vec2(7.,90.)+.3)*.4; alb=desat(alb,.92)*(.55+.90*gr); }      // turned or carved from one piece
-    else { if(id==8&&abs(par-.2)<.04){ uv=uv.yx; f2=f2.yx; }      // staves of a barrel stand upright
+    // wood. The parameter says how it was cut: 0 planks, .2 staves of a barrel, .35 one piece, .5 the boards of an old deck, greyed by the weather, .6 a pole, 1 bark
+    if(id==8&&par>.9){ float br=ns(uv*vec2(1.7,.30)); alb*=.45+1.0*br; rough=.95; if(hi) { bh=br*close; bk=.010; }; }      // bark: furrows running up the trunk
+    else if(id==8&&(abs(par-.35)<.04||abs(par-.6)<.04)){ if(par>.5) uv=uv.yx; float gr=ns(uv*vec2(2.2,26.))*.6+ns(uv*vec2(7.,90.)+.3)*.4; alb=desat(alb,.92)*(.55+.90*gr); }      // turned or carved from one piece
+    else { bool deck=id==8&&abs(par-.5)<.04; if(id==8&&abs(par-.2)<.04){ uv=uv.yx; f2=f2.yx; }
     float w=id==8?.14:1.22; float k=floor(uv.y/w); float f=fract(uv.y/w); vec2 q=vec2(uv.x*.35+h11(k)*7.,uv.y*(id==8?3.5:1.2)); float gr=ns(q)*.7+ns(q*vec2(3.,4.))*.3;
-    alb=desat(alb,.86)*(.62+.55*gr)*(id==8?.82+.3*h11(k+2.):1.); float j=pline(uv.y/w,.004/w,f2.y/w); alb*=1.-.65*j; rough=id==8?.75:.55; if(hi) { bh=gr*close-j; bk=.0016; };
+    alb=desat(alb,.86)*(.62+.55*gr)*(id==8?.82+.3*h11(k+2.):1.); float j=pline(uv.y/w,(deck?.006:.004)/w,f2.y/w); alb*=1.-(deck?.85:.65)*j;
+    if(deck){ float tn=h11(k*1.7+9.),far=smoothstep(.02,.10,max(f2.x,f2.y)); alb=mix(alb,vec3(lum(alb))*vec3(1.03,1.,.95),.45+.35*tn)*mix(.66+.62*tn,1.,smoothstep(.5,1.5,f2.y/w)); vec2 nl=vec2(abs(fract(uv.x/.61+.5*step(.5,h11(k+31.)))-.5)*.61,abs(abs(f-.5)-.28)*w); alb*=1.-.75*(1.-far)*smoothstep(.0065+f2.x*.5,.0035,length(nl)); alb*=.86+.28*ns(uv.yx*.21); }      // every board has greyed its own way, two nails on each joist
+     rough=id==8?.75:.55; if(hi) { bh=gr*close-j; bk=.0016; };
     if(id==9){ float sc=smoothstep(.56,.72,texture(uNoise,uv*vec2(.12,1.9)).r); alb=mix(alb,alb*.58,sc*.5); alb*=1.-.35*smoothstep(.55,.8,ns(uv*.17+.2)); } }
   } else if(id==11&&((vId>>8&31)==0||(vId>>16&255)==0)){ float w=ns(uv*2.3); alb=desat(alb,.76)*(.80+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
   } else if(id==11){                               // clothes. The parameter says what they are made of (Fabric) and which part of them this is (Garb), the roughness how far they are pushed together here, the glow byte how many centimetres they measure round
@@ -22432,12 +22442,17 @@ struct Kit {
     }
     void shore() {  // boat hire on the west bank, reeds and stones round the edge
       Finish wd = S(0x8a6a48, M_WOOD, .85f);
-      box({606, .20f, -1011.6f}, {620, .32f, -1009.4f}, wd, SF_WOOD);
-      box({619, .20f, -1018.5f}, {621.6f, .32f, -1002.5f}, wd, SF_WOOD);
+      auto jetty = [&](vec3 lo, vec3 hi) {
+        box(lo, hi, S(0x5c4a38, M_WOOD, .85f, 0, .35f), SF_WOOD, false, 8);
+        m.st = S(0x84745e, M_WOOD, .9f, 0, .5f);
+        m.deck(lo, hi);
+      };
+      jetty({606, .20f, -1011.6f}, {619, .32f, -1009.4f});
+      jetty({619, .20f, -1018.5f}, {621.6f, .32f, -1002.5f});
       if (nr) {
         for (vec2 q : {vec2{612, -1011.6f}, vec2{612, -1009.4f}, vec2{619.2f, -1018}, vec2{621.4f, -1018}, vec2{619.2f, -1003}, vec2{621.4f, -1003},
                        vec2{621.4f, -1010.5f}})
-          cyl({q.x, -1.8f, q.y}, 2.7f, .11f, .10f, 8, wd, SF_WOOD);
+          cyl({q.x, -1.8f, q.y}, 2.7f, .11f, .10f, 8, S(0x5c4a38, M_WOOD, .9f, 0, .6f), SF_WOOD);
         k.rail({{621.6f, .33f, -1018.5f}, {621.6f, .33f, -1002.5f}}, SF_WOOD, "Boat Jetty");
       }
       static const unsigned bc[] = {0x2a6a4a, 0xb8342a, 0x2a5a8a, 0xe0d8c0, 0x2a6a4a, 0xc88a2a};
@@ -24293,19 +24308,19 @@ struct Kit {
   void pier(float x0, float x1, float z0, float z1, bool fine, Finish top, float y = CURB, bool curb = true) {
     MB m = mb();
     m.st = top;
-    m.quad({x0, y, z1}, {x1, y, z1}, {x1, y, z0}, {x0, y, z0});
+    m.deck({x0, y, z0}, {x1, y, z1});
     m.st = S(0x6b6154, M_STONE, .9f, 0, .6f);
     m.bbox({x0, y - .9f, z0}, {x1, y - .001f, z1}, 12);
     m.st = S(0x14171a, M_PLAIN, .95f);
     m.bbox({x0 + 1.1f, RIVERBED, z0 + 1.1f}, {x1 - 1.1f, y - .9f, z1 - 1.1f}, 12);
     if (!fine) return;
     solidBox({x0, RIVERBED, z0}, {x1, y, z1}, SF_CONCRETE);
-    m.st = S(0x4a3c30, M_WOOD, .9f, 0, .6f);
+    m.st = S(0x4a3c30, M_WOOD, .9f, 0, .6f);  // poles
     for (float z : {z0 + .25f, z1 - .25f})
       for (float x = x0 + 1.5f; x < x1; x += 4.5f) m.cyl({x, RIVERBED + 4, z}, {x, y - .85f, z}, .22f, .2f, 7, false);
     for (float z = z0 + 3; z < z1; z += 4) m.cyl({x0 + .25f, RIVERBED + 4, z}, {x0 + .25f, y - .85f, z}, .22f, .2f, 7, false);
     if (curb) {
-      const Finish tim = S(0x5c4a38, M_WOOD, .85f, 0, .5f);
+      const Finish tim = S(0x5c4a38, M_WOOD, .85f, 0, .35f);
       auto beam = [&](vec3 lo, vec3 hi) {
         MB q = mb();
         q.st = tim;
@@ -24338,7 +24353,7 @@ struct Kit {
         if (r.chance(.24f)) continue;
         float h = r.r(-1.7f, .7f), a = r.r(-.16f, .16f);
         vec3 q{x + r.r(-.4f, .4f), 0, z + r.r(-.4f, .4f)};
-        m.st = S(rgb(0x4c4034) * r.r(.7f, 1.15f), M_WOOD, .95f, 0, .7f);
+        m.st = S(rgb(0x4c4034) * r.r(.7f, 1.15f), M_WOOD, .95f, 0, .6f);
         m.cyl({q.x, WATER_Y - 1.4f, q.z}, {q.x + a, h, q.z + a}, .2f, .17f, fine ? 8 : 3, fine);
         if (fine) solid(SOL_CYL, q, {.2f, 0, .2f}, 0, RIVERBED, h, h, SF_WOOD, true);
       }
@@ -25639,7 +25654,7 @@ struct Kit {
   void utility(vec3 p, float yaw, bool lampOn, int seed) {
     MB m = mb();
     m.X = mAt(p, yaw);
-    m.st = S(0x5a4632, M_WOOD, .9f, 0, .8f);
+    m.st = S(0x5a4632, M_WOOD, .9f, 0, .6f);
     m.cyl({0, -.3f, 0}, {0, 9.4f, 0}, .17f, .12f, 8);
     m.box({0, 8.6f, 0}, {.06f, .07f, 1.15f});
     m.box({0, 7.7f, 0}, {.05f, .06f, .8f});
@@ -27872,8 +27887,8 @@ struct Kit {
     const Finish wd = S(0x7a6a56, M_WOOD, .9f, 0, .5f);
     auto jetty = [&](float x0, float x1, float a, float b, Finish top, float y) {
       m.st = top;
-      m.quad({x0, y, b}, {x1, y, b}, {x1, y, a}, {x0, y, a});
-      m.st = S(0x4a3c30, M_WOOD, .9f, 0, .6f);
+      m.deck({x0, y, a}, {x1, y, b});
+      m.st = S(0x4a3c30, M_WOOD, .9f, 0, .35f);
       m.bbox({x0, y - .5f, a}, {x1, y - .001f, b}, 12);
       if (fine) {
         solidBox({x0, RIVERBED, a}, {x1, y, b}, SF_WOOD);
