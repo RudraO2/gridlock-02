@@ -844,12 +844,14 @@ vec3 envOpen(vec3 d,float rough){
   float az=atan(d.z,d.x)*14.,k=floor(az),e=mix(.004,.25,rough),top=.012+.05*mix(h11(k+5.),h11(k+6.),smoothstep(.42,.58,fract(az)));
   vec3 b=mix(uPal[16].rgb,hazeCol(d),.55)+vec3(.55,.36,.20)*(uGain*uHomes*.06); return mix(skyEnv(d,rough),b,(1.-smoothstep(top-e,top+e,d.y))*mix(1.,.35,smoothstep(.1,.5,rough)));
 }
+// Where houses stand, on the map: between the two rivers, up to the park and around it. On a pier, in the park and across the river there are no fronts to be mirrored.
+bool built(vec2 q){ return q.x>-432.&&q.x<1880.&&q.y>-1000.&&q.y<1075.&&(q.x<277.||q.x>779.||q.y>-926.); }
 // What a shiny surface at p sees: the sky over the house fronts of its street. The fronts stand in the world, so they slide past when the eye or a car moves.
 // They are about as tall as the place they are seen from: low from a car, a tower opposite a tower. Windows, floors and shops fade once the reflection is too
 // blurred to show them. Only what the ray can meet is worked out.
 vec3 h31(float p){ vec3 q=fract(vec3(p)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.xxy+q.yzz)*q.zyx); }
 vec3 envAt(vec3 d,float rough,vec3 p){
-  vec2 T=14./max(abs(d.xz),vec2(1e-4)); bool zw=T.y<T.x; float t=zw?T.y:T.x,sd=zw?sign(d.z):sign(d.x); vec3 h=p+d*t;      // where the ray meets a front, and on which side of the street
+  vec2 T=14./max(abs(d.xz),vec2(1e-4)); bool zw=T.y<T.x; float t=zw?T.y:T.x,sd=zw?sign(d.z):sign(d.x); vec3 h=p+d*t; if(!built(h.xz)) return envOpen(d,rough);      // where the ray meets a front, and on which side of the street
   float s=zw?h.x:h.z,e=max(t*mix(.004,.25,rough),.03),id=floor(s/9.)+sd*(zw?31.:57.); vec3 r=h31(id+.5); float top=13.+17.*r.y+min(p.y*1.1,8.+70.*r.z),sky=smoothstep(top-e,top+e,h.y),low=1.-smoothstep(-e,e,h.y); vec3 c=vec3(0.);
   if(sky<1.&&low<1.){ float fine=1.-smoothstep(.25,1.1,e),win=0.,lit=0.; if(fine>0.){ vec2 g=vec2(s/3.3,h.y/3.4),f=abs(fract(g)-.5); win=smoothstep(.36+e*.2,.30-e*.2,max(f.x,f.y))*fine; lit=step(1.-uHomes*.6,h21(floor(g)+id)); }
     float nl=-sd*(zw?uSun.z:uSun.x),sunny=max(nl,0.)*smoothstep(-4.,4.,h.y-20.+28.*uSun.y/max(nl,.05));      // low sun reaches the upper floors only
@@ -1493,7 +1495,7 @@ void main(){
   if(rough<(hi?.86:.62)||metal>.3) c+=ENV(R,rough)*Fe*(mix(.55,1.,metal)*(1.-rough*.55)*mix(.3,1.,ao));
 #ifdef P_BASE
   if(clear>0.){ float Fc=pow(1.-nv,5.),gr=mix(.05,.20,uNight),e=420.,g=5.; vec3 r=R;
-    if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.15+.85*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min((b-.05)*4.+.03,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
+    if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.085+.915*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min((b-.05)*4.+.055,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
     else Fc=.04+.96*Fc;
     c=mix(c,ENV(r,gr),Fc*clear); c+=(uSunCol*pow(max(dot(R,uSun),0.),e)*g*sn+ls)*clear; }
   if(fuzz>0.) c+=dcol*(amb+uSunCol*(sn*.20))*(fuzz*pow(1.-nv,3.));
