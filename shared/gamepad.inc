@@ -32,7 +32,7 @@ struct Gamepad {
       duck = false;
     } else {
       const Vehicle *c = hero.riding() && hero.veh >= 0 ? &cars.v[hero.veh] : nullptr;
-      const bool board = hero.mode == PM_BOARD, bike = c && c->s().cls != VC_CAR, bmx = c && c->s().cls == VC_BICYCLE;
+      const bool board = hero.mode == PM_BOARD, bike = c && c->s().two(), bmx = c && c->s().cls == VC_BICYCLE, heli = c && c->s().heli();
       const bool air = board ? sk8.st == SK_AIR : c && !(c->contact[0] || c->contact[1] || c->contact[2] || c->contact[3]);
       want[K_PAUSE] = b(START), want[K_METHOD] = b(BACK), want[K_CAM] = b(UP), want[K_V] = b(R3);
       in.sx = g.lx;
@@ -44,7 +44,8 @@ struct Gamepad {
         if (b(Y)) want[air ? K_SHOVE : K_ENTER] = true;
         want[K_BOARD] = b(LEFT), want[K_ACT] = b(RIGHT);
       } else if (c) {
-        gas = g.rt - g.lt;
+        gas = g.rt - g.lt;         // in a helicopter: up and down
+        if (heli) in.sy = g.ly;  // and the stick leans it
         want[K_OLLIE] = b(RB) || b(A), want[K_ENTER] = b(Y) && !(bmx && air), want[K_HORN] = b(L3), want[K_MUSIC] = b(LEFT) || (b(RIGHT) && !bmx);
         if (bike) want[K_MANUAL] = b(LB);
         if (bike && (air || b(LB))) {  // the stick turns the bike over, or balances it

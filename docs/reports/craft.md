@@ -1,0 +1,32 @@
+# Boats, a jet ski and the helicopter
+
+State: 24 December 2026. Code: section 28 of `gridlock.cpp` (how they look, float and fly), `Police::sail`, `Police::launches`, `Police::deck` (the river police), `Player::ashore`, `Kit::floatDock`.
+
+## What there is
+| Kind | Name | Where | Character |
+|---|---|---|---|
+| `VK_RUNABOUT` | Marlin 21 | docks, marina in New Jersey | 77 km/h, the one to jump with |
+| `VK_JETSKI` | Skeeter | docks, marina | 87 km/h, turns within 9 m, nobody catches it |
+| `VK_HARBOR` | Harbor Unit 9 | docks; the river police | 85 km/h, heavy, siren |
+| `VK_HELI` | Kestrel | heliport at 30th Street, 12th Avenue | 224 km/h, hangs in the air by itself |
+
+They are vehicles like any other: the same pool, the same snapshots and replays, the same damage, fire, explosions, theft and sound path. `VehSpec::two()`, `boat()`, `heli()`, `craft()` say what one is. **Never write `cls != VC_CAR` for "motorcycle"**: a helicopter got the handlebars of a motorcycle that way and stayed on the ground.
+
+## How a boat moves
+- Four points carry it, each in the water of its own place (`swellAt`). Under way the hull climbs over its bow wave, comes up on the step, shortens the part that is in the water, and leans into a bend. Numbers per boat: table `BOAT`.
+- A bend costs speed (`scrub`), and that is what makes it tight: about 60 % of the top speed is left at full lock.
+- Ships leave real wakes: hills of water that one sees (`Harbor::hills`), that the shader foams (`ships` in the common GLSL) and that throw a boat up (`wakeAt`). **The three share their numbers** (`WAKE_SLOPE`, `WAKE_W`, `WAKE_L`, `wakeHigh`; in GLSL `.37`, `3.2`, `170`): change them together. Across the ring boat's wake at full speed a Marlin flies some 10 m. Jumps count as stunts.
+- Without anybody at the wheel a boat rides at its mooring on the swell. Wrecks sink.
+
+## How the helicopter flies
+W and S ask for a speed over the ground, A and D turn, SPACE and SHIFT climb and sink; on a gamepad the triggers climb and sink. Hands off, it stops and hangs. The blades feel for walls (`bladeStrike`): touching one costs health and shakes it, it does not end the flight. Below 16 % health the tail rotor gives out, at 0 it comes down and explodes. The air gets too thin at 360 m. It lands on anything flat, roofs as well.
+
+## The river police
+From two stars on, launches come when he is where no car can follow (`atSea`): one, two or three of them. They steer by looking along a fan of headings (`fairway`), search the place where he was last seen, run up his wake or come alongside; from three stars on the officer on the foredeck fires. Whoever drifts with the engine off, or swims, is pulled out after a few seconds. Patrol cars are cut to two while he is on the water: they stand on the quay.
+
+## How to test it
+`lab boats` and `lab flight` measure, `lab voyage` plays from the dock to the arrest by the keys a player has, `lab crafts [hour] [name]`, `lab wakes [hour]` and `lab riverlaw [hour]` take pictures; the suite part is `craft` (45 limits). None of it can judge how it feels in the hand, how it sounds, or what it costs on a graphics card.
+
+## Not there yet
+- Other boats on the river that one can take while they sail, a race, tours by helicopter.
+- The city from 100 to 300 m up was looked at, but its cost there was not measured.

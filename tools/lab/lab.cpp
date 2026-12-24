@@ -7,6 +7,7 @@
 #include "tests.inc"
 #include "looks.inc"
 #include "tour.inc"
+#include "craft.inc"
 #include "cost.inc"
 #include "cut.inc"
 #include "ear.inc"
@@ -61,6 +62,13 @@ static const struct Test {
     {"film", "job", true, [](const Args &q) { return film(q.whole(2, 1)), 0; }},
     {"first", "", true, [](const Args &) { return first(), 0; }},
     // looks
+    {"crafts", "[hour] [name]", true, [](const Args &q) { return crafts(q.num(2, 15), q.word(3)), 0; }},
+    {"wakes", "[hour]", true, [](const Args &q) { return wakes(q.num(2, 15)), 0; }},
+    {"signs", "[page]", true, [](const Args &q) { return signs(q.whole(2, -1)), 0; }},
+    {"boats", "", false, [](const Args &) { return boats(), 0; }},
+    {"riverlaw", "[hour]", true, [](const Args &q) { return riverLaw(q.num(2, 21)), 0; }},
+    {"voyage", "", false, [](const Args &) { return voyageShow(), 0; }},
+    {"flight", "", false, [](const Args &) { return flight(), 0; }},
     {"tour", "[hour] [rain] [names]", true, [](const Args &q) { return tour(q.num(2, 15), q.num(3, 0), std::max(0, q.n - 4), q.a + 4), 0; }},
     {"see", "[places]", true, [](const Args &q) { return see(q.n - 2, q.a + 2), 0; }},
     {"what", "x y z yaw pitch", false, [](const Args &q) { return what({q.num(2, 0), q.num(3, 1.7f), q.num(4, 0)}, q.num(5, 0), q.num(6, 0)), 0; }},

@@ -713,6 +713,45 @@ static void partEyes() {
     court.most(fmt("%s, share burnt out", n), shotStats.white, .10f);
   }
 }
+// ---- on the water and in the air: quick, forgiving, and a way out for everybody ----
+static void partCraft() {
+  static const struct { int kind; float top[2], bend[2], lean[2], air; } AIM[] = {{VK_RUNABOUT, {70, 90}, {11, 24}, {18, 36}, .3f}, {VK_JETSKI, {80, 102}, {6, 15}, {30, 50}, .45f}, {VK_HARBOR, {66, 92}, {16, 32}, {8, 24}, .2f}};
+  for (auto &a : AIM) {
+    const Sailed o = sail(a.kind);
+    const Leap l = leap(a.kind);
+    const std::string n = VEH[a.kind].name;
+    court.want(n + ", top speed", o.top * KMH, a.top[0], a.top[1], " km/h");
+    court.most(n + ", up on the step", o.plane, 7.5f, " s");
+    court.want(n + ", radius of a full turn", o.turn, a.bend[0], a.bend[1], " m");
+    court.least(n + ", share of its speed left in it", o.bend / o.top, .45f);
+    court.want(n + ", leans in it by", o.lean, a.lean[0], a.lean[1], " degrees");
+    court.want(n + ", runs on without the engine for", o.coast, 50, 190, " m");
+    court.most(n + ", leaves quiet water for", o.air, .12f, " s");
+    court.want(n + ", over a ship's wake it flies for", l.t, a.air, 1.6f, " s");
+    court.most(n + ", and lies askew when it is back by", l.askew, 45, " degrees");
+    court.most(n + ", and has lost of its health", l.hurt, .05f);
+  }
+  const Flown f = fly();
+  court.most("the helicopter is off the ground after", f.start, 5, " s");
+  court.want("it climbs", f.climb, 6, 12, " m/s");
+  court.want("its top speed", f.top * KMH, 180, 260, " km/h");
+  court.most("it stops within", f.stop, 300, " m");
+  court.want("it turns by", f.turn, 60, 140, " degrees a second");
+  court.most("hands off for ten seconds it drifts", f.drift, 3, " m");
+  court.most("and lies askew by", f.sway, 4, " degrees");
+  court.most("SHIFT all the way down: it touches at", f.bump, 3.5f, " m/s");
+  court.least("and is as good as new", f.whole, .99f);
+  court.must(f.out, "he gets out of it on the ground");
+  court.must(leapOut(), "he gets out of it at sixty metres as well");
+  const Voyage v = voyage();
+  court.must(v.offered, "from the dock a boat can be taken (" + v.where + ")");
+  court.must(v.taken && v.dock, "he steps in, and out onto the dock again");
+  court.must(v.away && v.hp > .99f, "nothing is in the way out to the river");
+  court.must(v.swims && v.again, "he goes overboard, and climbs back in");
+  court.most("at three stars a launch comes after", v.came, 20, " s");
+  court.most("it gets as close as", v.close, 25, " m");
+  court.must(v.caught, "and takes him once he lies still");
+}
 static const struct Part {
   const char *name;
   void (*f)();
@@ -725,6 +764,7 @@ static const struct Part {
     {"feet", partFeet},
     {"arms", partArms},
     {"law", partLaw},
+    {"craft", partCraft},
     {"town", partTown},
     {"cost", partCost},
     {"smooth", partSmooth},

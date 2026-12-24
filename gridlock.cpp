@@ -806,7 +806,7 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
 
 // Shared by every stage that needs light, sky or weather. The Frame block is filled once per frame by Renderer::environment().
 static const char *GLSL_COMMON = R"GLSL(
-layout(std140) uniform Frame{ mat4 uSh[4]; vec4 uPal[18],uPud[16],uRip[8]; vec4 uSunT,uSunC,uSky,uMoon,uEnvA,uEnvB,uGridP,uFog,uRainP; mat4 uRainM; };
+layout(std140) uniform Frame{ mat4 uSh[4]; vec4 uPal[18],uPud[16],uRip[8]; vec4 uSunT,uSunC,uSky,uMoon,uEnvA,uEnvB,uGridP,uFog,uRainP; mat4 uRainM; vec4 uShip[8]; };
 #define uSun uSunT.xyz
 #define uTime uSunT.w
 #define uSunCol uSunC.rgb
@@ -891,6 +891,12 @@ vec2 dropRings(vec2 p,float cell,float rate){      // slope of small rings from 
 uniform sampler2D uWave;
 vec4 waveLay(vec2 p,vec2 e,float L,float v,float o){ vec4 a=texture(uWave,vec2(dot(p,e)-v*uTime,dot(p,vec2(-e.y,e.x)))/L+o); return vec4(e*a.x+vec2(-e.y,e.x)*a.y,max(a.z-dot(a.xy,a.xy),0.),a.w*L/24.); }
 vec3 bite(vec2 p){ vec2 w=vec2(-.79,.61)*uTime; float gust=smoothstep(.30,.68,nsl((p+w*2.4)*vec2(.0041,.0027),0.)*.6+nsl((p+w*3.1)*.0011+.4,0.)*.4),slick=smoothstep(.54,.64,nsl(vec2(p.x*.0105+.7*nsl(p*.0014+.3,1.),p.y*.0010-uTime*.0004),0.))*(1.-.65*gust); return vec3(.66*mix(.42,1.22,gust)*(1.-.78*slick),.52*mix(.36,1.30,gust)*(1.-.84*slick),.34*mix(.75,1.1,gust)); }
+// What a ship leaves behind: two arms of steep waves that run apart with short ones riding on their inside, a bow wave along her sides, and a road of churned water behind the screw. xy: slope, z: foam, w: height. The boats ride over the same waves (swellAt)
+vec4 ships(vec2 p){ vec4 o=vec4(0.); for(int i=0;i<4;i++){ vec4 q=uShip[i*2],e=uShip[i*2+1]; if(q.w<=0.) break; float s=q.z<0.?-1.:1.,dx=p.x-q.x,a=abs(dx),back=(q.y-p.y)*s+e.x*.3; if(a>78.||back<-e.x*.25||back>230.) continue;
+  float k=e.y*smoothstep(170.,50.,back)*smoothstep(0.,6.,back),d=(a-q.w*.46-back*.37)/3.2,c=exp(-d*d),h=exp(-(d+1.7)*(d+1.7)),r=exp(-(d+2.6)*(d+2.6)*.22); vec2 n=vec2(dx<0.?-1.:1.,.37*s);
+  o.xy+=n*k*((-2.*d*c+.9*(d+1.7)*h)*.3125+.24*sin(d*8.)*r); o.w+=k*(c-.45*h);
+  float side=smoothstep(1.7,.1,abs(a-q.w*.5))*smoothstep(-e.x*.2,0.,back)*smoothstep(e.x*1.1,e.x*.5,back),w=q.w*(.34+back*.0045),road=smoothstep(w,w*.55,a)*smoothstep(e.x*.72,e.x*.84,back)*exp(-max(back-e.x,0.)/62.);
+  o.z=max(o.z,clamp(max(max(side*.9,road),smoothstep(.45,1.,c)*k*1.5*smoothstep(48.,4.,back)),0.,1.)*smoothstep(.06,.3,e.y)); } return o; }
 vec4 river(vec2 p,vec3 k,float amp){ vec4 a=waveLay(p,vec2(-.891,.454),24.,2.1,0.),b=waveLay(p,vec2(-.515,.857),14.6,1.6,.37),c=waveLay(p,vec2(-.743,.669),73.,3.9,.61); return vec4((a.xy*k.x+b.xy*k.y+c.xy*k.z)*amp,(a.z*k.x*k.x+b.z*k.y*k.y+c.z*k.z*k.z)*amp*amp,(a.w*k.x+b.w*k.y+c.w*k.z)*amp); }
 )GLSL";
 
@@ -1359,13 +1365,13 @@ void main(){
     float foam=turb*smoothstep(.42,.70,nsl(p*1.1+vec2(uTime*.23,-uTime*.19),.5)); vec3 c=deep*(1.-F)+rf*F+uSunCol*s*8.+sl; c=mix(c,vec3(.80,.84,.86)*(uPal[8].rgb*.52+uSunCol*sh*.42),foam*.72); oC=out_(c,0.); return;
   } else if(id==27){                               // big water: wind waves, a sun path, foam along the shore; colour = its body, param = how rough
     vec2 p=vP.xz; float amp=clamp(par*4.4-.32,.3,1.2)+.22*uRain,sh=shadowAt(vP,vec3(0,1,0)),shore=min(min(abs(p.x+478.),abs(p.x+1270.)),abs(p.x-1908.)); if(min(shore,0.)<0.) shore=0.; vec3 kw=bite(p);
-    if(hi&&fg<.12){ vec2 k=V.xz/max(V.y,.17)*(1.-smoothstep(.06,.12,fg)); for(int i=0;i<3;i++) p=mix(p,vP.xz+k*river(p,kw,amp).w,.8); }      // close by the waves stand up: the eye meets their fronts first, the troughs behind them are hidden
-    vec4 wv=river(p,kw,amp); vec2 g=wv.xy; if(fg<.08){ vec4 e=waveLay(p,vec2(-.24,.971),4.1,.72,.5); g+=e.xy*(1.-smoothstep(.03,.08,fg))*.62*kw.x*amp; } if(uRain>.05&&fg<.12) g+=dropRings(p,.9,1.1)*.10*uRain;      // close by short ripples show that run across the wind
+    if(hi&&fg<.12){ vec2 k=V.xz/max(V.y,.17)*(1.-smoothstep(.06,.12,fg)); for(int i=0;i<3;i++) p=mix(p,vP.xz+k*river(p,kw,amp).w,.8); } vec4 sw=ships(vP.xz);      // close by the waves stand up: the eye meets their fronts first, the troughs behind them are hidden
+    vec4 wv=river(p,kw,amp); vec2 g=wv.xy*(1.-.45*sw.z)+sw.xy; wv.w+=sw.w*.5; if(fg<.05) g+=wakeRings(p)*.10; if(fg<.08){ vec4 e=waveLay(p,vec2(-.24,.971),4.1,.72,.5); g+=e.xy*(1.-smoothstep(.03,.08,fg))*.62*kw.x*amp; } if(uRain>.05&&fg<.12) g+=dropRings(p,.9,1.1)*.10*uRain;      // close by short ripples show that run across the wind
     N=normalize(vec3(-g.x,1.,-g.y)); N=normalize(N+V*max(.03-dot(N,V),0.)); float nv=max(dot(N,V),.001),F=.02+.98*pow(1.-max(nv,.05),5.); F*=1./(1.+wv.z*7.); vec3 R=reflect(-V,N); R.y=abs(R.y)+.01+wv.z*.6; R=normalize(R);
     float top=smoothstep(-.10,.24,wv.w/max(amp,.3)); vec3 body=mix(alb,vec3(.066,.075,.062),.66)*(uPal[8].rgb*.60+uSunCol*sh*.24*max(uSun.y,0.))*mix(.80,1.22,top)+uSunCol*sh*vec3(.007,.015,.010)*(top*top*pow(max(dot(-V.xz,normalize(uSun.xz+1e-4)),0.),3.));      // silt: the river is grey-green and lit from inside, most of all through the crests towards the sun
      vec3 c=body*(1.-F)+envOpen(R,clamp(.12+wv.z*2.,0.,.6))*F;
     vec3 H=normalize(V+uSun); float a2=clamp(.0009+wv.z*1.1,.0009,.25); float ch=max(dot(N,H),1e-3),tn=(1.-ch*ch)/(ch*ch),D=exp(-tn/a2)/(PI*a2*ch*ch*ch*ch); c+=uSunCol*sh*min(D*.06,14.)*(.02+.98*pow(1.-max(dot(V,H),0.),5.))*max(uSun.y*2.,.12)/max(nv,.08);      // slopes inside the pixel widen the highlight, so the glitter path never sparkles
-    float fn=nsl(p*.11+uTime*vec2(.011,-.007),0.)*.6+nsl(p*.031-uTime*vec2(.004,.006),0.)*.4,lace=1.-5.*abs(nsl(p*.19+(fn-.5)*.35+uTime*vec2(.004,-.003),0.)-.5),edge=smoothstep(7.,.2,shore+(fn-.5)*7.+sin(uTime*.6+p.y*.07)*.8),fo=edge*mix(smoothstep(.35,.95,lace),.8,smoothstep(.9,.1,shore+sin(uTime*.9+p.y*.21)*.4))*smoothstep(.02,.35,lace+edge*.5); fo=max(fo,smoothstep(.27,.40,wv.w+.16*(fn-.5))*.55*smoothstep(.7,1.,amp)*smoothstep(.05,.5,lace)*(1.-smoothstep(.2,1.2,fg))); c=mix(c,vec3(.62,.66,.68)*(uPal[8].rgb*.55+uSunCol*sh*.35),fo*.75);
+    float fn=nsl(p*.11+uTime*vec2(.011,-.007),0.)*.6+nsl(p*.031-uTime*vec2(.004,.006),0.)*.4,lace=1.-5.*abs(nsl(p*.19+(fn-.5)*.35+uTime*vec2(.004,-.003),0.)-.5),edge=smoothstep(7.,.2,shore+(fn-.5)*7.+sin(uTime*.6+p.y*.07)*.8),fo=edge*mix(smoothstep(.35,.95,lace),.8,smoothstep(.9,.1,shore+sin(uTime*.9+p.y*.21)*.4))*smoothstep(.02,.35,lace+edge*.5); fo=max(fo,smoothstep(.27,.40,wv.w+.16*(fn-.5))*.55*smoothstep(.7,1.,amp)*smoothstep(.05,.5,lace)*(1.-smoothstep(.2,1.2,fg))); if(sw.z>0.){ vec2 w=p+(vec2(nsl(p*.06,1.),nsl(p*.06+.5,1.))-.5)*4.; float net=1.-5.5*abs(nsl(w*.085,0.)-.5),fine=1.-5.*abs(nsl(w*.23+.3,0.)-.5),t=clamp(.42*net+.30*fine+1.1*(nsl(w*.021+.7,1.)-.28),0.,1.); fo=max(fo,smoothstep(1.-sw.z,1.55-sw.z*.72,t+.25)*.9); } c=mix(c,vec3(.62,.66,.68)*(uPal[8].rgb*.55+uSunCol*sh*.35),fo*.75);      // churned water: a carpet that tears into a net, and that into threads
     vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,clamp(.12+wv.z*2.,0.,.7),0.,dl,sl); c+=sl*.5+dl*alb*.3; oC=out_(c,F*(1.-fo)*(1.-hazeAmt(vP))*step(.5,float(hi))); return;
   } else if(id==25){                               // grass: clumps, blades close by, worn paths and fallen leaves
     vec2 p=vP.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,bl=1.-smoothstep(.006,.03,fg),tu=ns(p*.71+.2),b=.5,b2=.5;      // tu: tufts a hand wide
@@ -1396,6 +1402,7 @@ void main(){
   }
 #endif
 #ifdef P_PANE
+  if(vC.a>.85){ oC=out_(alb*(ambient(vec3(0.,1.,0.),vP.y)+uSunCol*.25),par); return; }      // dull: blades that turn too fast to be seen
   { vec3 R=reflect(-V,N); float F=.06+.94*pow(1.-clamp(dot(N,V),0.,1.),5.); vec3 c=mix(alb*.25*uPal[16].w,ENV(R,.05),F),dl=vec3(0.),sl=dl; lamps(vP,N,V,.15,0.,dl,sl); c+=uSunCol*pow(max(dot(R,uSun),0.),700.)*5.*shadowAt(vP,N)+sl*.6; oC=out_(c,clamp(F+.16+par,0.,1.)); return; }      // clear panes, blended
 #endif
 
@@ -1670,7 +1677,7 @@ vec3 at(vec2 u,float z){ return uCam+(uFwd+uRight*(u.x*2.-1.)+uUp*(u.y*2.-1.))*z
 void main(){ float m=texelFetch(uTex,ivec2(gl_FragCoord.xy),0).a; if(m<.004){ o=vec4(0.); return; } float z=texelFetch(uZ,ivec2(gl_FragCoord.xy),0).r; vec3 p=at(q,z),V=normalize(uCam-p); float d=length(uCam-p); ivec2 t4=ivec2(gl_FragCoord.xy)&3; int b4=(t4.x^t4.y)&1,c4=t4.y&1,d4=((t4.x^t4.y)>>1)&1,e4=t4.y>>1; vec2 r=(vec2(b4*8+c4*4+d4*2+e4,e4*8+d4*4+c4*2+b4)+h21(gl_FragCoord.xy+7.))/16.;      // sixteen directions in every 4 x 4 pixels, which the pass that adds the reflections averages
   vec3 n; float rg;
   bool sea=p.y<-1.2||(p.y<-.2&&length(p.xz-vec2(655.,-1010.))<52.);
-  if(sea){ vec4 w=river(p.xz,bite(p.xz),(p.y<-1.2?1.:.34)+.22*uRain); n=normalize(vec3(-w.x,1.,-w.y)); n=normalize(n+V*max(.03-dot(n,V),0.)); rg=sqrt(w.z)*.8; }      // open water
+  if(sea){ vec4 w=river(p.xz,bite(p.xz),(p.y<-1.2?1.:.34)+.22*uRain); w.xy+=ships(p.xz).xy; n=normalize(vec3(-w.x,1.,-w.y)); n=normalize(n+V*max(.03-dot(n,V),0.)); rg=sqrt(w.z)*.8; }      // open water
   else { vec3 k=pools(p.xz); float g=nsl(p.xz*1.7,0.); vec2 b=(vec2(texture(uNoise,p.xz*2.3).b,texture(uNoise,p.zx*2.3+.4).b)-.5)*.16*(1.-k.y)/(1.+d*.05); if(uRain>.02) b+=dropRings(p.xz,.42,1.7)*.07*uRain*k.y/(1.+d*.12); n=normalize(vec3(b.x,1.,b.y)); rg=mix(mix(.34,.10+.05*g,min(k.x*1.6,1.)),.006,k.y); }
   vec3 f=normalize(vec3(-V.x,0.,-V.z)+1e-5); n=normalize(n+f*(r.x-.5)*rg*1.2+cross(f,vec3(0,1,0))*(r.y-.5)*rg*.22);                   // roughness smears along the line of sight, which is what draws lamps out into long streaks
   vec3 R=reflect(-V,n); if(R.y<.01) R=normalize(vec3(R.x,.01,R.z)); vec3 c=sea?envOpen(R,.12):envAt(R,.12,p+vec3(0.,1.,0.)),c0=c; float got=0.,t=.12+z*.012,s0=0.,L=0.; bool hit=false,hid=false; float grow=uGrow+.06*r.x;
@@ -2324,7 +2331,7 @@ struct InstV {
 };  // one instance as the vertex shader reads it
 struct GpuMesh {
   GLuint vao = 0, vb = 0, ib = 0;
-  const GpuMesh *caster = nullptr;  // a simpler mesh of the same outline that casts the shadow in its place
+  const GpuMesh *caster = nullptr;  // a simpler mesh of the same outline that casts the shadow in its place; an empty one: it casts none
   mutable GLuint vaoI = 0;
   GLsizei n = 0;
   std::vector<Chunk> ch;
@@ -2671,6 +2678,7 @@ struct FrameU {
   vec4 pal[18], pud[16], rip[8];
   vec4 sunT, sunC, sky, moon, envA, envB, grid, fog, rainP;
   mat4 rainM;
+  vec4 ship[8];
 };  // the shaders' Frame block, std140
 
 static void peopleMeshes();  // makes what all people share; it comes with them, further down
@@ -2718,7 +2726,7 @@ struct Renderer {
   vec3 sun{0, 1, 0}, sunCol, shSun{0, 0, 0};
   float exposure = .94f, scale = 1;
   std::vector<Puddle> pud;
-  vec4 rip[8];
+  vec4 rip[8], ship[8];  // ship: the four nearest ones: where, how fast along z, how broad; how long, how high their waves
   const float nearZ = .16f, farZ = 6000;
   FrameU fr;
   std::vector<PartV> parts;
@@ -3591,7 +3599,7 @@ struct Renderer {
     fr.fog = {.00017f + .00005f * smooth(35, 8, fabsf(e)) + .0010f * rain * rain + .009f * fog * fog, 200,
               .05f + .05f * smooth(45, 10, fabsf(e)) + .15f * rain + .3f * fog, sat(.35f * rain + fog)};
     for (int i = 0; i < 16; i++) fr.pud[i] = i < (int)pud.size() ? vec4{pud[i].x, pud[i].z, pud[i].r, pud[i].sq} : vec4{};
-    for (int i = 0; i < 8; i++) fr.rip[i] = rip[i];
+    for (int i = 0; i < 8; i++) fr.rip[i] = rip[i], fr.ship[i] = ship[i];
   }
   // Lights go into a texture, and each 7 m cell of a grid around the camera lists the ones that reach it.
   void gridLights(vec3 eye) {
@@ -3850,7 +3858,7 @@ struct Renderer {
       }
       for (int l = 0; l < LODS; l++)
         if (!by[l].empty()) {
-          if (m->n) o.push_back({shade && m->caster ? m->caster : m, (int)iv.size(), (int)by[l].size(), l});
+          if (const GpuMesh *q = shade && m->caster ? m->caster : m; q->n) o.push_back({q, (int)iv.size(), (int)by[l].size(), l});
           iv.insert(iv.end(), by[l].begin(), by[l].end());
           by[l].clear();
         }
@@ -6276,6 +6284,11 @@ enum VehKind {
   VK_CHOPPER,
   VK_SCOOTER,
   VK_BMX,
+  VK_ROAD,  // so many kinds belong on a road
+  VK_RUNABOUT = VK_ROAD,
+  VK_JETSKI,
+  VK_HARBOR,
+  VK_HELI,
   VK_N
 };
 // A parking space and the car that belongs into it: at a kerb, on a roof, in a yard or a driveway. The nearest ones are real vehicles, the others are only drawn: see
@@ -24091,6 +24104,49 @@ struct Kit {
     for (float s : {-1.f, 1.f}) m.box({(x0 + x1) * .5f, y + .5f, (s < 0 ? z0 : z1) + s * .05f}, {(x1 - x0) * .5f, .5f, .05f}, 4);
   }
   // Roll-up doors in a wall. o: foot of the wall, r: along, n: out.
+  // A dock that floats: a gangway down from the quay, planks on black floats between piles. p: where it leaves the quay, yaw: out over the water.
+  static constexpr float DOCK_W = 366, DOCK_E = 806;  // the one on the Hudson and the one on the East River
+  void floatDock(vec3 p, float yaw, float L, bool fine) {
+    MB m = mb();
+    m.X = mAt({p.x, 0, p.z}, yaw);
+    const float y = WATER_Y + .50f, x0 = 8.4f, w = 1.25f;
+    const Finish wood = S(0x9a8264, M_WOOD, .8f, 0, .5f), dark = S(0x1c1e20, M_RUBBER, .85f), pile = S(0x5a4632, M_WOOD, .9f, 0, .1f), steel = S(0x8c9296, M_METAL, .4f, 0, .7f);
+    m.st = wood;
+    m.quad({x0, y, w}, {L, y, w}, {L, y, -w}, {x0, y, -w});
+    m.quad({-.1f, p.y, .95f}, {x0 + .3f, y + .02f, .95f}, {x0 + .3f, y + .02f, -.95f}, {-.1f, p.y, -.95f});
+    m.bbox({x0, y - .16f, -w}, {L, y - .002f, w}, 8);
+    m.st = dark;
+    for (float x = x0 + .4f; x < L - 1.5f; x += 3.1f) m.bbox({x, WATER_Y - .35f, -w + .12f}, {x + 1.9f, y - .16f, w - .12f}, 12);
+    for (float x = x0 + 1.4f; x < L; x += 7.3f)
+      for (float s : {-1.f, 1.f}) {
+        m.st = pile;
+        m.cyl({x, RIVERBED, s * (w + .22f)}, {x, 1.1f, s * (w + .22f)}, .17f, .15f, fine ? 10 : 6);
+        m.st = steel;
+        if (fine) m.bbox({x - .24f, y - .02f, s * (w + .22f) - .24f}, {x + .24f, y + .06f, s * (w + .22f) + .24f});
+      }
+    if (!fine) return;
+    m.st = steel;
+    for (float s : {-1.f, 1.f}) {
+      m.cyl({-.1f, p.y + 1.0f, s * .95f}, {x0 + .2f, y + 1.0f, s * .95f}, .025f, .025f, 7);
+      for (float t : {0.f, .33f, .66f, 1.f}) m.cyl({lerp(-.05f, x0 + .15f, t), lerp(p.y, y, t), s * .95f}, {lerp(-.05f, x0 + .15f, t), lerp(p.y, y, t) + 1.0f, s * .95f}, .022f, .022f, 6, false);
+    }
+    for (float x = x0 + 3; x < L; x += 4.2f)
+      for (float s : {-1.f, 1.f}) m.bbox({x - .14f, y, s * (w - .14f) - .02f}, {x + .14f, y + .07f, s * (w - .14f) + .02f});  // cleats
+    m.st = S(0xe8e4d8, M_PLAIN, .5f);
+    for (float x : {x0 + 5.f, L - 1.f}) {
+      m.cyl({x, y, 0}, {x, y + .85f, 0}, .06f, .06f, 8);
+      m.st = S(0xfff0d0, M_GLOW, .5f, 1.6f);
+      m.cyl({x, y + .85f, 0}, {x, y + .98f, 0}, .085f, .085f, 8);
+      m.st = S(0xe8e4d8, M_PLAIN, .5f);
+    }
+    const vec3 f = yawDir(yaw), o{p.x, 0, p.z};
+    solid(SOL_BOX, o + f * ((x0 + L) * .5f), {(L - x0) * .5f, 0, w}, yaw, y - .4f, y, y, SF_WOOD);
+    solid(SOL_WEDGE, o + f * (x0 * .5f), {x0 * .5f, 0, .95f}, yaw + PI, y - .3f, y, p.y, SF_WOOD);
+    for (float s : {-1.f, 1.f}) solid(SOL_BOX, o + f * (x0 * .45f) + vec3{-f.z, 0, f.x} * (s * .95f), {x0 * .42f, 0, .03f}, yaw, y, p.y + .6f, p.y + .6f, SF_METAL, true);
+    for (float x = x0 + 1.4f; x < L; x += 7.3f)
+      for (float s : {-1.f, 1.f}) solid(SOL_CYL, o + f * x + vec3{-f.z, 0, f.x} * (s * (w + .22f)), {.17f, 0, .17f}, 0, RIVERBED, 1.1f, 1.1f, SF_WOOD);
+    lights.push_back({o + f * (x0 + 5) + vec3{0, y + 1.1f, 0}, rgb(0xffe0b0) * 1.1f, 7});
+  }
   void docks(vec3 o, vec3 r, vec3 n, float w, int k, float dw, float dh, int tag = -1) {
     MB m = facade(o, r, n);
     for (int i = 0; i < k; i++) {
@@ -24725,8 +24781,13 @@ struct Kit {
                {x + s - .35f, CURB + .02f, 945.4f});
       m.quad({x - 1.6f, CURB + .02f, 948.35f}, {x + 1.6f, CURB + .02f, 948.35f}, {x + 1.6f, CURB + .02f, 947.65f}, {x - 1.6f, CURB + .02f, 947.65f});
     }
-    helicopter({-525, CURB + .02f, 948}, -.6f, 0x1f4a8a, 0xf2efe8, fine);
-    helicopter({-548, CURB + .02f, 948}, 2.6f, 0xc22a2a, 0xf2efe8, fine);
+    if (fine) {
+      lotCar({-525, CURB + .02f, 948}, -.6f, VK_HELI, 0x1f4a8a);
+      lotCar({-548, CURB + .02f, 948}, 2.6f, VK_HELI, 0xc22a2a);
+    } else {
+      helicopter({-525, CURB + .02f, 948}, -.6f, 0x1f4a8a, 0xf2efe8, false);
+      helicopter({-548, CURB + .02f, 948}, 2.6f, 0xc22a2a, 0xf2efe8, false);
+    }
     m.st = S(0xd8d4c8, M_PLAIN, .7f);
     m.bbox({-498, CURB, 928.5f}, {-482, CURB + 4, 935}, 4);
     m.st = S(0x2f5f86, M_PLAIN, .6f);
@@ -24941,6 +25002,14 @@ struct Kit {
         pier(-560, SHORE_W, 320, 331, fine, plank);
         tourBoat({-486, 0, 342}, PI, 40, 9, 2, 0xf2efe8, 0x2a7a4a, 16, fine);
         tourBoat({-486, 0, 310}, PI, 30, 7, 1, 0x1f3f7a, 0xf2c21a, -1, fine);
+        floatDock({SHORE_W, CURB, DOCK_W}, PI, 32, fine);
+        if (fine) {
+          lotCar({-498.8f, WATER_Y, DOCK_W + 5.3f}, PI / 2, VK_RUNABOUT, 0xc8281e);  // stern to the dock, so that nobody lies in front of anybody
+          lotCar({-506, WATER_Y, DOCK_W + 5.3f}, PI / 2, VK_RUNABOUT, 0x1a4fb8);
+          lotCar({-489.8f, WATER_Y, DOCK_W + 3.1f}, PI / 2, VK_JETSKI, 0xf2b01a);
+          lotCar({-492.6f, WATER_Y, DOCK_W + 3.1f}, PI / 2, VK_JETSKI, 0x18a058);
+          lotCar({-503, WATER_Y, DOCK_W - 3.1f}, PI, VK_HARBOR, 0x17305a);
+        }
         break;
       case 41:
         pier(-520, SHORE_W, 414, 424, fine, plank);
@@ -25048,7 +25117,7 @@ struct Kit {
       case 43:
         return {{262, 274}};
       case 42:
-        return {{320, 331}};
+        return {{320, 331}, {DOCK_W - 1.4f, DOCK_W + 1.4f}};
       case 41:
         return {{414, 424}};
       case 40:
@@ -25764,7 +25833,9 @@ struct Kit {
       int kind;
       float L, W, hood, roof, a, b;
     } SHAPE[] = {{VK_SEDAN, 2.62f, .93f, .97f, 1.42f, -1.6f, .75f}, {VK_COMPACT, 1.93f, .82f, .96f, 1.45f, -1.65f, .7f}, {VK_SUV, 2.50f, 1.0f, 1.15f, 1.86f, -2.3f, .75f},
-                 {VK_MUSCLE, 2.44f, .94f, .95f, 1.30f, -1.5f, .35f}, {VK_VAN, 2.62f, .98f, 1.15f, 2.05f, -2.55f, 1.2f}, {VK_TRUCK, 3.6f, 1.1f, 1.2f, 3.1f, -3.6f, .9f}};
+                 {VK_MUSCLE, 2.44f, .94f, .95f, 1.30f, -1.5f, .35f}, {VK_VAN, 2.62f, .98f, 1.15f, 2.05f, -2.55f, 1.2f}, {VK_TRUCK, 3.6f, 1.1f, 1.2f, 3.1f, -3.6f, .9f},
+                 {VK_RUNABOUT, 3.1f, 1.08f, .62f, .95f, -.8f, 1.0f},          {VK_JETSKI, 1.4f, .50f, .34f, .70f, -1.1f, .6f},             {VK_HARBOR, 3.9f, 1.28f, .90f, 2.4f, -.9f, 1.4f},
+                 {VK_HELI, 2.4f, .95f, 2.25f, 2.75f, -1.7f, .9f}};
     const auto *q = SHAPE;
     for (auto &o : SHAPE)
       if (o.kind == kind) q = &o;
@@ -27583,8 +27654,13 @@ struct Kit {
         for (int i = 0; i < 11; i++)
           for (int s = 0; s < 2; s++) {
             Rng r(k * 100 + i * 2 + s);
-            if (r.chance(.2f)) continue;
             float x = -1258 + i * 6.4f, z = -449 + k * 50.f + (s ? 3.8f : -3.8f);
+            if (r.chance(.2f)) {  // a berth without a mast: something with an engine lies there, if anything
+              const bool ski = r.chance(.4f);
+              const unsigned c[] = {0xc8281e, 0x1a4fb8, 0xf2b01a, 0x18a058, 0xf0f0ec, 0x20242c};
+              if (fine && r.chance(.7f)) lotCar({x, WATER_Y, z + (s ? 1.f : -1.f) * (ski ? -.6f : 1.4f)}, s ? PI / 2 : -PI / 2, ski ? VK_JETSKI : VK_RUNABOUT, c[r.i(6)]);
+              continue;
+            }
             sailBoat({x, 0, z}, s ? PI / 2 : -PI / 2, r.r(8, 13), k * 100 + i * 2 + s, fine);
           }
       blk({-1290, Y, -372}, {-1276, Y + 6, -330}, S(0x8fa4b0, M_PLAIN, .8f), fine, SF_WOOD);
@@ -28011,15 +28087,23 @@ struct Kit {
       prop(PR_SIGNAL, {xd - .8f, 0, zb - stHW(n) - .8f}, PI / 2);
       prop(PR_SIGNAL, {xe + .6f, 0, zb + .1f - stHW(n)}, PI);
     }
-    const float x = SHORE_E - .4f, ra = n == 41 ? za + 3.3f : za, rb = n == 42 ? zb - 3.3f : zb;
-    {
+    const bool dock = za < DOCK_E && zb > DOCK_E;
+    const float x = SHORE_E - .4f, ra0 = n == 41 ? za + 3.3f : za, rb0 = n == 42 ? zb - 3.3f : zb;
+    if (dock) {
+      floatDock({SHORE_E, CURB, DOCK_E}, 0, 27, true);
+      lotCar({1921.4f, WATER_Y, DOCK_E + 5.3f}, PI / 2, VK_RUNABOUT, 0xf0f0ec);
+      lotCar({1928.7f, WATER_Y, DOCK_E + 3.1f}, PI / 2, VK_JETSKI, 0xc8281e);
+      lotCar({1927, WATER_Y, DOCK_E - 3.1f}, 0, VK_HARBOR, 0x17305a);
+    }
+    for (int part = 0; part < (dock ? 2 : 1); part++) {
+      const float ra = part ? DOCK_E + 1.4f : ra0, rb = dock && !part ? DOCK_E - 1.4f : rb0;
       MB q = mb();  // the railing leaves a gap at the end of 42nd Street, where somebody built a ramp
       q.st = S(0x3c4a4a, M_METAL, .5f, 0, .3f);
       for (float y : {.4f, .72f, 1.03f}) strut(q, {x, CURB + y, ra}, {x, CURB + y, rb}, y > 1 ? .1f : .04f, .06f);
       for (float z = ra; z < rb; z += 2.53f) q.box({x, CURB + .5f, z}, {.04f, .5f, .04f}, 12);
+      solidBox({x - .05f, 0, ra}, {x + .05f, CURB + 1.06f, rb}, SF_METAL, true);
+      rail({{x, CURB + 1.08f, ra}, {x, CURB + 1.08f, rb}}, SF_METAL, "East River Railing");
     }
-    solidBox({x - .05f, 0, ra}, {x + .05f, CURB + 1.06f, rb}, SF_METAL, true);
-    rail({{x, CURB + 1.08f, ra}, {x, CURB + 1.08f, rb}}, SF_METAL, "East River Railing");
     ladder({SHORE_E, WATER_Y, za + 38}, 0, CURB - WATER_Y);
     for (float z = za + 8; z < zb - 4; z += 24) {
       prop(PR_LAMP, {xe + .7f, 0, z}, PI);
@@ -31703,7 +31787,7 @@ static Skel moved(Skel k, vec3 from, float y0, vec3 to, float y1) {
 //     and one pool. Bodies are soft: a lattice of nodes bends when they hit.
 // ============================================================================
 
-enum VehClass { VC_CAR, VC_MOTO, VC_BICYCLE };
+enum VehClass { VC_CAR, VC_MOTO, VC_BICYCLE, VC_BOAT, VC_HELI };
 struct VehSpec {
   const char *name;
   VehClass cls;
@@ -31715,6 +31799,10 @@ struct VehSpec {
   int seats;
   vec3 seat, door;
   int value;  // seat: driver's hips; door: where a person stands to get in (left side is -z). value in dollars
+  bool two() const { return cls == VC_MOTO || cls == VC_BICYCLE; }
+  bool boat() const { return cls == VC_BOAT; }
+  bool heli() const { return cls == VC_HELI; }
+  bool craft() const { return boat() || heli(); }  // needs no road
 };
 static const VehSpec VEH[VK_N] = {
     {"Yellow Cab",      VC_CAR, {2.64f, .62f, .97f}, .80f, .33f, .22f, 1.56f, -1.42f, .80f, 1780, 157, 47, 1.00f, .95f, .60f, .52f, 0, 5, {.10f, .62f, -.38f},
@@ -31822,7 +31910,14 @@ static const VehSpec VEH[VK_N] = {
     {"Ciao 125", VC_MOTO,          {.88f, .48f, .32f}, .58f, .23f, .12f, .62f, -.60f, 0, 185, 9, 29, 1.0f, .85f, .60f, .48f, 0,
      2,          {-.22f, .76f, 0}, {-.15f, 0, -.7f},   2400},
     {"BMX", VC_BICYCLE,       {.80f, .40f, .30f}, .52f, .25f, .05f, .48f, -.46f, 0, 92, 1.1f, 13.5f, 1.05f, .85f, .75f, .85f, 0,
-     1,     {-.18f, .78f, 0}, {-.1f, 0, -.65f},   300}};
+     1,     {-.18f, .78f, 0}, {-.1f, 0, -.65f},   300},
+    // Afloat: the origin lies in the waterline, axF, axR and track are where the hull is carried. In the air: on the ground between the skids
+    {"Marlin 21", VC_BOAT, {3.15f, .54f, 1.10f}, .12f, 0, 0, 1.95f, -2.25f, .80f, 1150, 190, 25, 1.05f, .3f, .4f, .12f, 0, 4, {-.32f, .47f, .46f}, {-.6f, 0, 1.6f}, 24000},
+    {"Skeeter", VC_BOAT, {1.42f, .42f, .54f}, .16f, 0, 0, .85f, -1.00f, .36f, 340, 75, 27, 1.45f, .3f, .6f, .10f, 0, 2, {-.30f, .66f, 0}, {-.1f, 0, -.95f}, 7000},
+    {"Harbor Unit 9", VC_BOAT, {3.95f, .86f, 1.30f}, .36f, 0, 0, 2.40f, -2.90f, .95f, 2700, 330, 28, .85f, .3f, .4f, .30f, 0, 6, {-.44f, .90f, .38f}, {-1.6f, 0, 1.8f}, 60000},
+    {"Kestrel", VC_HELI, {2.45f, .92f, .86f}, 1.42f, 0, 0, 1.45f, -1.35f, 1.04f, 1450, 420, 62, 1, .3f, .4f, 1.30f, 0, 5, {.74f, .92f, .38f}, {1.0f, 0, 1.5f}, 380000}};
+
+static bool patrol(int kind) { return kind == VK_POLICE || kind == VK_HARBOR; }  // belongs to the police and has a siren
 
 // How a car drives, on top of its VehSpec. What stands here is an honest family car; feelOf() says of every kind only what is different about it.
 struct Feel {
@@ -31985,9 +32080,9 @@ enum VehPart {
 enum VehMode { VM_PARKED, VM_RAIL, VM_SIM };  // asleep at the kerb; placed by the traffic system along a lane; full physics
 enum VehLight { VL_HEAD = 1, VL_BRAKE = 2, VL_LEFT = 4, VL_RIGHT = 8, VL_REVERSE = 16, VL_SIREN = 32, VL_HORN = 64, VL_FIRE = 128, VL_TAXI = 256 };
 struct VehCtl {
-  float thr = 0, brk = 0, steer = 0, lean = 0;
+  float thr = 0, brk = 0, steer = 0, lean = 0, lift = 0;
   bool hand = false, horn = false, jump = false;
-};  // thr -1..1 (negative reverses), steer -1..1 (positive turns right), lean -1..1 forward/back on two wheels
+};  // thr -1..1 (negative reverses), steer -1..1 (positive turns right), lean -1..1 forward/back on two wheels, sideways in the air. lift: up and down there
 enum DriverKind { DR_NONE = -1, DR_PLAYER = 0, DR_CIVIL = 1, DR_COP = 2, DR_RACER = 3, DR_GANG = 4 };
 struct Vehicle {  // PARKED and RAIL cars turn into SIM ones when something hits them, and a driverless SIM car that has come to rest goes back to PARKED
   bool on = false, handWas = false;
@@ -35780,6 +35875,7 @@ struct Garage {
     if (kind == VK_CAB) return rgb(0xf2b21a);
     if (kind == VK_POLICE || kind == VK_BUS) return rgb(0xeef0f2);
     if (kind == VK_LIMO) return rgb(0x0c0d10);
+    if (kind == VK_HARBOR) return rgb(0x17305a);
     if (kind == VK_SPORT || kind == VK_MUSCLE || kind >= VK_SPORTBIKE) return rgb(hot[r.i(7)]);
     return rgb(c[r.i(10)]);
   }
@@ -37309,7 +37405,8 @@ struct Fx {
     const vec3 f = qrot(o.q, {1, 0, 0}), up = qrot(o.q, {0, 1, 0});
     vec3 c = o.p, n = up;
     float h = 0;
-    const bool bike = s.cls != VC_CAR;
+    const bool bike = s.two();
+    if (s.boat()) return;  // water takes no shadow
     if (d < 60) {
       const Ground g = W.ground(o.p.x, o.p.z, o.p.y + .6f);
       h = std::max(0.f, o.p.y - g.y);
@@ -37872,7 +37969,10 @@ enum BlipIcon {
   BI_MONEY,
   BI_ENEMY,
   BI_FRIEND,
-  BI_SKATE
+  BI_SKATE,
+  BI_BOAT,
+  BI_HELI,
+  BI_N
 };
 struct Blip {
   vec3 p;
@@ -39649,7 +39749,9 @@ static void drawBike(const VehS &o, const View &v, float dist) { bikeArt.draw(o,
 static float bodyTop(int kind, float x) {  // height of the outside at x along the body, body frame
   const VehSpec &s = VEH[kind];
   float u = x / s.half.x, hi = s.cy + s.half.y, lo = s.cy + s.half.y * .27f;
-  if (s.cls != VC_CAR) return s.cy + s.half.y * .3f;
+  if (s.two()) return s.cy + s.half.y * .3f;
+  if (s.boat()) return hi;
+  if (s.heli()) return u > .8f ? s.cy : hi;
   if (kind == VK_BUS) return hi;
   if (kind == VK_TRUCK) return u > .92f ? lo : hi;
   if (kind == VK_VAN) return lerp(hi, lo, smooth(.62f, .84f, u));
@@ -39667,7 +39769,7 @@ static vec3 carVel(const Vehicle &c, vec3 at) { return c.v + cross(c.w, at - c.c
 static float carBall(const Vehicle &c, vec3 at, float r, vec3 &n) {
   const VehSpec &s = c.s();
   vec3 l = c.local(at), h = s.half;
-  float top = bodyTop(c.kind, clampf(l.x, -h.x, h.x)), bot = s.cy - h.y, hz = s.cls == VC_CAR ? h.z : h.z * .6f;
+  float top = bodyTop(c.kind, clampf(l.x, -h.x, h.x)), bot = s.cy - h.y, hz = s.two() ? h.z * .6f : h.z;
   vec3 q{clampf(l.x, -h.x, h.x), clampf(l.y, bot, top), clampf(l.z, -hz, hz)}, d = l - q;
   float e = len(d);
   if (e >= r) return 0;
@@ -39690,7 +39792,7 @@ static float carBall(const Vehicle &c, vec3 at, float r, vec3 &n) {
 static float carRay(const Vehicle &c, vec3 o, vec3 d, float best) {  // distance along a ray to a body, or best
   const VehSpec &s = c.s();
   vec3 a = c.local(o), v = qrot(qconj(c.q), d), h = s.half;
-  bool car = s.cls == VC_CAR;
+  bool car = !s.two();
   float belt = bodyTop(c.kind, h.x), hi = s.cy + h.y, bot = s.cy - h.y;
   auto box = [&](vec3 lo, vec3 up) {
     float t0 = 0, t1 = best;
@@ -39733,7 +39835,7 @@ static float carsRay(vec3 o, vec3 d, float best, int *who = nullptr, int skip = 
 static float carsGround(vec3 p, float yMax, int *who, int skip = -1) {  // top of the highest body under a point and not above yMax, else far below
   float y = -1e9f;
   for (auto &c : cars.v)
-    if (c.id != skip && carNear(c, p, .1f) && c.s().cls == VC_CAR) {
+    if (c.id != skip && carNear(c, p, .1f) && !c.s().two()) {
       float o = c.p.y + 6, t = carRay(c, {p.x, o, p.z}, {0, -1, 0}, 12), h;
       if (t >= 12) continue;
       if (c.up().y > .85f) {
@@ -43875,7 +43977,11 @@ static const MotorSpec MOTOR[VK_N] = {
     {2,  {0, .4375f}, 0,   .20f, 820,  5600, 8.8f,  .66f,  240,   1250, 900,  3100,
      74, 1.2f,        180, .40f, .16f, 2300, .006f, 11.2f, .045f, 2.6f, 1.45f},  // chopper: potato, potato
     {2, {0, .5f}, 0, .05f, 1300, 8200, 2.7f, .70f, 520, 2300, 1700, 4600, 310, .5f, 540, .50f, .30f, 3100, .040f, 5.3f, .020f, 2.6f, 1.00f},
-    {0, {}, 0, 0, 0, 1, 1, 0, 100, 100, 100, 100, 100, 0, 100, 0, 0, 100, 0, 1, 0, 1, 0}};
+    {0, {}, 0, 0, 0, 1, 1, 0, 100, 100, 100, 100, 100, 0, 100, 0, 0, 100, 0, 1, 0, 1, 0},
+    {8, {0, .125f, .25f, .375f, .5f, .625f, .75f, .875f}, 0x96, .16f, 700, 5200, 8.4f, .50f, 150, 620, 520, 1700, 78, 1.1f, 200, .35f, .02f, 1600, .010f, 6, .010f, 1.2f, 1.05f},  // runabout: a big V8 that breathes out under water
+    {3, {0, .3333f, .6667f}, 0, .06f, 1500, 8000, 2.4f, .62f, 420, 2100, 1300, 4200, 260, .6f, 620, .50f, .05f, 3000, .030f, 7, .010f, 2.0f, .85f},                                // jet ski
+    {6, {0, .1667f, .3333f, .5f, .6667f, .8333f}, 0x2A, .10f, 650, 5800, 4.2f, .45f, 220, 1000, 800, 2400, 120, .8f, 300, .40f, .03f, 2200, .020f, 12, .006f, 1.3f, 1.10f},       // two outboards
+    {0, {}, 0, 0, 0, 6000, 1, 0, 100, 100, 100, 100, 100, 0, 100, 0, 0, 100, 0, 1, 0, 1, 0}};
 struct Motor {
   enum { CAP = 1024 };
   float tone = 0, ph = 0, carry[2] = {}, p1[2] = {}, p2[2] = {}, ret[2] = {}, line[2][CAP] = {}, tilt[8] = {}, env = 0, kn = 0, s1 = 0, s2 = 0, dc = 0, walk = 0, wob = 0, jit = 0;
@@ -43976,7 +44082,8 @@ static const HornSpec HORN[VK_N] = {{{404, 511, 0, 0}, 2300, 90, .9f},       {{3
                                     {{440, 554, 659, 0}, 2600, 110, .85f},   {{311, 392, 0, 0}, 2300, 90, 1},     {{330, 415, 0, 0}, 2000, 90, .95f},
                                     {{294, 370, 440, 0}, 1900, 60, .9f},     {{392, 494, 0, 0}, 2400, 100, .95f}, {{370, 466, 0, 0}, 2000, 90, .85f},
                                     {{147, 185, 220, 294}, 1500, 16, 1.25f}, {{233, 294, 0, 0}, 1500, 30, 1.1f},  {{523, 0, 0, 0}, 3000, 130, .6f},
-                                    {{415, 0, 0, 0}, 2200, 100, .8f},        {{622, 0, 0, 0}, 3400, 140, .5f},    {{2480, 0, 0, 0}, 9000, 400, 0}};
+                                    {{415, 0, 0, 0}, 2200, 100, .8f},        {{622, 0, 0, 0}, 3400, 140, .5f},    {{2480, 0, 0, 0}, 9000, 400, 0},
+                                    {{466, 0, 0, 0}, 2600, 90, .8f},         {{587, 0, 0, 0}, 3000, 120, .5f},    {{196, 247, 0, 0}, 1400, 24, 1.3f}, {{0, 0, 0, 0}, 1000, 60, 0}};
 
 // What the audio thread is told about one vehicle, every frame.
 struct RideIn {
@@ -44047,7 +44154,7 @@ struct Ride {
     const RideIn t = in.key == key ? in : RideIn{key, in.kind};
     const int kind = std::max(0, std::min((int)VK_N - 1, t.kind));
     const MotorSpec &m = MOTOR[kind];
-    const bool two = VEH[kind].cls != VC_CAR, heavy = kind == VK_TRUCK || kind == VK_BUS;
+    const bool two = VEH[kind].two(), heavy = kind == VK_TRUCK || kind == VK_BUS;
     e(gain, in.key == key ? t.gain : 0, 14);
     e(dop, t.dop, 12);
     // changing up: the throttle closes for a moment, the revs fall into the next gear, then it pulls again
@@ -44078,6 +44185,31 @@ struct Ride {
       const float calm = sat(1 - (rpm - m.idle) / (.35f * (m.red - m.idle))),
                   lv = .34f * (1 + 1.3f * (1 - sat(load * 1.3f))) * (1 + .75f * calm) * (1 - .16f * load);  // idling is heard, and full throttle does not shout
       motor.run(m, o, n, std::max(200.f, r0), std::max(200.f, rpm), load, run0 * lv, run * lv, dop, two ? .10f : .30f, t.own ? .42f : .22f);
+    }
+    if (VEH[kind].boat()) {  // water along the hull: a rush that grows with the way she makes, and a slap whenever she takes a wave
+      const float u = sat(speed / 22), a = powf(u, 1.2f);
+      t1.set(380 + speed * 24, .6f), t2.set(1800 + speed * 55, .5f), t3.set(105, .8f), wd.set(230, 1.2f);
+      if ((tick += (.5f + speed * .20f) * dt) > 1) tick = .4f * fabsf(nz()), tock = .20f + .80f * u * fabsf(nz());
+      const float rush = .04f + .26f * a, fine_ = .015f + .15f * a, deep_ = .08f + .36f * a;
+      for (int i = 0; i < n; i++) {
+        const float x = nz(), y = nz();
+        tock *= .99925f;
+        o[i] += t1.bp(x) * rush + t2.bp(y) * fine_ + t3.lp(x) * deep_ + wd.bp(y) * tock * 1.1f;
+        if (t.own) wide[i] += ts.bp(nz()) * a * .10f;
+      }
+    }
+    if (VEH[kind].heli()) {  // two blades that slap the air thirteen times a second, the wash they send down, and a turbine that sings
+      const float turn = sat(rpm / m.red), slap = turn * turn * (.50f + .50f * load), wash = turn * turn * .22f, sing = turn * (t.own ? .030f : .045f), hz = 13.4f * turn * dop;
+      t1.set(460, .8f), t2.set(1500, .7f), t3.set(120, .8f), wd.set(3300 * dop, 2.2f);
+      for (int i = 0; i < n; i++) {
+        const float x = nz(), y = nz();
+        tick += hz / SR;
+        tick -= floorf(tick);
+        const float p = expf(-tick * 8.5f) * std::min(1.f, tick * 70);
+        whis += 2350 * turn * (1 + .05f * load) * dop / SR;
+        whis -= floorf(whis);
+        o[i] += (osc(tick * 4.7f) * p * 1.0f + t1.bp(x) * p * 1.3f) * slap + t3.lp(x) * wash * 1.6f + t2.bp(y) * wash * .5f + (osc(whis) * .6f + osc(whis * 1.498f) * .35f + wd.bp(y) * 1.2f) * sing;
+      }
     }
     const float rev = m.cyl ? sat((rpm - m.idle) / (m.red - m.idle)) : 0;
     // lifting off at high revs: unburnt fuel goes bang in the pipe. Lorries sigh instead.
@@ -44114,7 +44246,7 @@ struct Ride {
         }
     }
     // tyres on the road: a deep rumble through the floor, the hum of the tread, then water and air. Each ear hears its own side of the car
-    const float sp = speed * dop, tr = powf(sat(speed / 38), 1.15f) * (heavy ? 1.5f : two ? .6f : 1), wn = powf(sat(speed / 50), 2) * (two ? 1.7f : 1);
+    const float sp = speed * dop, tr = VEH[kind].craft() ? 0 : powf(sat(speed / 38), 1.15f) * (heavy ? 1.5f : two ? .6f : 1), wn = powf(sat(speed / 50), 2) * (two ? 1.7f : 1);
     if (tr > .0005f) {
       t1.set((heavy ? 210 : 300) + sp * 6 - soft * 120, .7f);
       t2.set(1000 + sp * 26 - soft * 450, .6f);
@@ -48086,7 +48218,8 @@ struct Ears {
       const VehS &c = s.veh_[i];
       const bool big = c.kind == VK_TRUCK || c.kind == VK_BUS;
       t.d = len(c.p + vec3{0, .8f, 0} - eye);
-      const float d = std::max(0.f, t.d - VEH[c.kind].half.x), a = fall(d, big                                           ? 11.f
+      const float d = std::max(0.f, t.d - VEH[c.kind].half.x), a = fall(d, VEH[c.kind].heli()                            ? 26.f
+                                                                           : big                                         ? 11.f
                                                                            : c.kind == VK_MUSCLE || c.kind == VK_CHOPPER ? 10.f
                                                                                                                          : 7.5f) *
                                                                    smooth(170, 110, d);
@@ -48169,7 +48302,8 @@ struct Ears {
         q.dull = 0;
         if (tr[i].shift && VEH[c.kind].cls == VC_CAR && cold > 0) snd.push({SX_SHIFT, -1, .10f + .10f * t.load, r.r(-.15f, .15f), r.r(.8f, .95f), 0, 0, true});
       } else {
-        float d = std::max(0.f, t.d - VEH[c.kind].half.x), big = c.kind == VK_TRUCK || c.kind == VK_BUS        ? 11.f
+        float d = std::max(0.f, t.d - VEH[c.kind].half.x), big = VEH[c.kind].heli()                           ? 26.f
+                                                                 : c.kind == VK_TRUCK || c.kind == VK_BUS     ? 11.f
                                                                  : c.kind == VK_MUSCLE || c.kind == VK_CHOPPER ? 10.f
                                                                                                                : 7.5f;
         q.gain = .85f * fall(d, q.horn ? 16.f : big) * smooth(170, 110, d);
@@ -48329,7 +48463,7 @@ struct Ears {
             o.firePan = pan(c.p);
           }
         }
-        if (c.kind == VK_POLICE && c.burn < .3f && t.d < 26 && (cop < 0 || t.d < tr[cop].d)) cop = i;
+        if (patrol(c.kind) && c.burn < .3f && t.d < 26 && (cop < 0 || t.d < tr[cop].d)) cop = i;
       }
     float all = 0, side_ = 0;
     for (const Fx::Hearth &q : fx.hearth) {  // burning ground: all the pools together
@@ -48532,7 +48666,8 @@ struct Ears {
                                                 {ST_MIRROR, ST_CRATE, ST_MIRROR},    {ST_GUTTER, ST_CRATE, ST_GUTTER},    {ST_CRATE, ST_CANDELA, ST_CHATTER},
                                                 {ST_BLUE, ST_MIRROR, ST_BLUE},       {ST_CHATTER, ST_BLUE, ST_CRATE},     {ST_CANDELA, ST_GUTTER, ST_CHATTER},
                                                 {ST_CHATTER, ST_CANDELA, ST_GUTTER}, {ST_BLUE, ST_CHATTER, ST_CANDELA},   {ST_MIRROR, ST_GUTTER, ST_CRATE},
-                                                {ST_GUTTER, ST_GUTTER, ST_BLUE},     {ST_CANDELA, ST_MIRROR, ST_CANDELA}, {}};
+                                                {ST_GUTTER, ST_GUTTER, ST_BLUE},     {ST_CANDELA, ST_MIRROR, ST_CANDELA}, {},
+                                                {ST_CANDELA, ST_MIRROR, ST_GUTTER},  {},                                  {ST_CHATTER, ST_BLUE, ST_CRATE},     {ST_BLUE, ST_CHATTER, ST_CRATE}};
           dialGen[in] = c.gen;
           dial[in] = mute ? (int)ST_OFF : rode ? TASTE[c.kind][c.gen % 3] : (int)ST_MIRROR;
           rode = true;
@@ -48544,7 +48679,7 @@ struct Ears {
     if (radioCar < 0 || !tr[radioCar].seen || tr[radioCar].gen != radioGen) return;
     const VehS &c = s.veh_[radioCar];
     if (c.burn > .5f || waterY(c.p.x, c.p.z) > c.p.y + .9f) return;
-    const bool closed = VEH[c.kind].cls == VC_CAR;
+    const bool closed = VEH[c.kind].cls == VC_CAR || VEH[c.kind].heli();
     int holes = 0;
     for (int g : {VP_GLASS_F, VP_GLASS_R, VP_GLASS_L, VP_GLASS_RT, VP_DOOR_FL, VP_DOOR_FR}) holes += c.broken >> g & 1;
     const float open = std::min(1.f, holes * .25f + sat(fabsf(c.door)) * .7f);
@@ -48598,12 +48733,16 @@ struct Hull {
                                       {.8f, .9f, .75f, .8f, .9f, 1, .8f},
                                       {.6f, .7f, .6f, .7f, .8f, 1, .8f},
                                       {.7f, .9f, .8f, .6f, .8f, 1, .8f},
-                                      {.6f, .8f, .8f, .7f, .8f, 1, .8f}};
+                                      {.6f, .8f, .8f, .7f, .8f, 1, .8f},
+                                      {.8f, .9f, 1, 1, .95f, .9f, .9f},
+                                      {.7f, .9f, 1, 1, 1, .9f, .7f},
+                                      {.6f, .6f, 1, 1, 1, .7f, .8f},
+                                      {.75f, .9f, 1, 1, 1, .9f, .6f}};
     const VehSpec &s = VEH[kind];
     vec3 h = s.half;
     float sx = 2 * h.x / (LX - 1), sy = 2 * h.y / (LY - 1), sz = 2 * h.z / (LZ - 1);
     bool tall = kind == VK_BUS || kind == VK_TRUCK || kind == VK_VAN, car = s.cls == VC_CAR;
-    tuck = !car ? .5f : tall ? .97f : .84f;
+    tuck = s.boat() ? 1 : s.heli() ? .8f : !car ? .5f : tall ? .97f : .84f;
     low = s.cy - h.y + (car ? .05f : 0);
     for (int i = 0; i < LX; i++) top[i] = T[kind][i];
     for (int i = 0; i < LX; i++)
@@ -50111,7 +50250,7 @@ static void upkeep(Vehicle &c, float dt) {
   bool nearby = len(c.p - hero.p) < 170;
   const VehSpec &s = c.s();
   bool rear = c.kind == VK_BUS;
-  vec3 e = {s.half.x * (rear ? -.85f : .68f), s.cy + s.half.y * (rear ? .2f : s.cls == VC_CAR ? .2f : 0), 0};
+  vec3 e = s.boat() ? vec3{-s.half.x * .8f, s.cy + s.half.y * .5f, 0} : s.heli() ? vec3{-.6f, 2.5f, 0} : vec3{s.half.x * (rear ? -.85f : .68f), s.cy + s.half.y * (rear ? .2f : s.cls == VC_CAR ? .2f : 0), 0};
   if (c.dent >= 0) e += latticeAt(s, c.d, e) * .7f;
   float wide = s.half.z * .5f;
   vec3 p = c.at(e), v = c.v * .35f;
@@ -50265,6 +50404,9 @@ inline void Garage::shock(vec3 at, float R, float power, int by, int skip) {
 // ---- one tick of every vehicle -----------------------------------------------
 static void bikeWrite(const Vehicle &c, VehS &o);
 static void bikeStep(Vehicle &c, float dt);  // motorcycles and bicycles, in the bikes module
+struct Shell;
+static void craftStep(Shell &b, float dt);  // boats and helicopters, further on
+static void craftWrite(const Vehicle &c, VehS &o);
 struct Crash {
   std::vector<Shell> sh;
   std::vector<int> act;
@@ -50291,7 +50433,7 @@ inline void Garage::step(float dt) {
       c.in.hand = true;
       asked = c.soft;
     }
-    if (len(c.v) < .09f && len(c.w) < .09f && !asked && (c.idle > 0 || c.contact[0] || c.contact[2] || c.up().y < .5f || c.s().cls != VC_CAR))
+    if (len(c.v) < .09f && len(c.w) < .09f && !asked && (c.idle > 0 || c.contact[0] || c.contact[2] || c.up().y < .5f || c.s().two()))
       c.idle += dt;
     else
       c.idle = 0;
@@ -50308,6 +50450,9 @@ inline void Garage::step(float dt) {
     if (c.s().cls == VC_CAR) {
       sh[c.id].pose(c);
       driveCar(sh[c.id], dt);
+    } else if (c.s().craft()) {
+      sh[c.id].pose(c);
+      craftStep(sh[c.id], dt);
     } else
       bikeStep(c, dt);
     if (!c.on) continue;
@@ -50350,7 +50495,7 @@ inline void Garage::step(float dt) {
         on_[o.id] = true;
       }
     }
-    if (a.c->s().cls == VC_CAR) crash.con.world(a);
+    if (!a.c->s().two()) crash.con.world(a);
   }
   solve(dt);
   people(dt);
@@ -50360,7 +50505,7 @@ inline void Garage::solve(float dt) {
   for (int i : crash.act) {
     Shell &s = crash.sh[i];
     Vehicle &c = *s.c;
-    bool car = c.s().cls == VC_CAR;
+    bool car = !c.s().two();
     if (!(dot(c.v, c.v) < 2e4f) || !(dot(c.w, c.w) < 1e4f)) {
       c.v = c.w = {0, 0, 0};
       c.q = qaxis({0, 1, 0}, atan2f(-s.X.z, s.X.x));
@@ -50376,7 +50521,7 @@ inline void Garage::solve(float dt) {
       if (l > 1e-5f) c.q = qnorm(qmul(qaxis(c.w / l, l * dt), c.q));
       c.p = s.G + c.v * dt + s.move - c.up() * c.s().cgY;
       float g = terrainY(c.p.x, c.p.z);
-      if (c.p.y < g - 2.5f) {
+      if (c.p.y < g - 2.5f && !c.s().boat()) {
         c.p.y = g + .3f;
         c.v = {0, 0, 0};
       }
@@ -50416,7 +50561,8 @@ inline void Garage::write(Snap &s) const {
     o.loose = c.loose;
     o.lights = c.lights | (c.siren ? VL_SIREN : 0);
     o.driver = (int8_t)c.driver;
-    if (c.s().cls != VC_CAR) bikeWrite(c, o);
+    if (c.s().two()) bikeWrite(c, o);
+    if (c.s().craft()) craftWrite(c, o);
   }
   debris.write(s);
   for (const Vehicle &c : v)
@@ -52388,9 +52534,10 @@ static Skel carSkel(const VehS &o, const Look &L, float effort, int seat) {
   return solveBody(b);
 }
 // Joints of whoever drives or rides o; passengerSkel for anyone else on board.
-static Skel riderSkel(const VehS &o, const Look &L, float effort) { return VEH[o.kind].cls == VC_CAR ? driverSkel(o) : bikeSkel(o, L, effort); }
+static Skel craftSkel(const VehS &o, const Look &L);
+static Skel riderSkel(const VehS &o, const Look &L, float effort) { return VEH[o.kind].two() ? bikeSkel(o, L, effort) : VEH[o.kind].craft() ? craftSkel(o, L) : driverSkel(o); }
 [[maybe_unused]] static Skel passengerSkel(const VehS &o, const Look &L, int seat) {
-  if (VEH[o.kind].cls == VC_CAR) return carSkel(o, L, 0, seat);
+  if (!VEH[o.kind].two()) return carSkel(o, L, 0, seat);
   BikeFrame R{o.p, o.q};
   BodyIn b;
   int k = bikeIdx(o.kind);
@@ -52473,7 +52620,7 @@ static Look driverLook(const VehS &o) {
     l.hat = rgb(0x121a30);
     l.bag = 0;
   }
-  if (l.topT == 3 && VEH[o.kind].cls != VC_CAR) l.topT = 2;
+  if (l.topT == 3 && VEH[o.kind].two()) l.topT = 2;
   l.hold = 0;
   l.skirt = false;
   if (l.bag == 2 || l.bag == 3) l.bag = 0;
@@ -52500,7 +52647,7 @@ static void drawRiders(MB &b, const Snap &s, const View &v) {
   vec3 f = norm(v.at - v.eye);
   for (int i = 0; i < VEH_MAX; i++) {
     const VehS &o = s.veh_[i];
-    if (o.kind < 0 || o.driver < 0 || i == s.veh || VEH[o.kind].cls == VC_CAR) continue;
+    if (o.kind < 0 || o.driver < 0 || i == s.veh || !VEH[o.kind].two()) continue;
     vec3 d = o.p - v.eye;
     float L = len(d);
     if (L > 110 * std::min(2.f, 1.05f / v.fov) || (L > 5 && dot(d, f) < -2)) continue;
@@ -52634,6 +52781,7 @@ static float inTheWay(vec3 p, quat q, vec3 mid, vec3 half, const View &v, bool l
     }
   return std::max(w, smooth(-.04f, .14f, -deep));
 }
+static void drawCraft(const VehS &o, const Snap &s, const View &v, float D, MB &people);
 inline void Garage::draw(const Snap &s, const View &vw) {
   static Hang hang[VEH_MAX + 1];
   const CarArt &A = carArt;
@@ -52663,11 +52811,15 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     fx.under(o, D);
     R.thin = vw.live && D < 16 && at != s.veh ? (int)(3 * inTheWay(
                                                               o.p, o.q, {0, sp.cy, 0}, sp.half, vw, s.mode != PM_ENTER,
-                                                              [&](float x) { return sp.cls == VC_CAR ? bodyTop(k, x) : sp.cy + sp.half.y; }) +
+                                                              [&](float x) { return sp.two() ? sp.cy + sp.half.y : bodyTop(k, x); }) +
                                                       .5f)
                                               : 0;
-    if (sp.cls != VC_CAR) {
+    if (sp.two()) {
       drawBike(o, vw, D);
+      continue;
+    }
+    if (sp.craft()) {
+      drawCraft(o, s, vw, D, cm);
       continue;
     }
     Hang &hg = hang[std::min(at, VEH_MAX)];
@@ -52907,6 +53059,942 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     if (A.lod[k][0].part[i].n) R.inst(&A.lod[k][0].part[i], X, t, row);
   }
   R.thin = 0;
+}
+
+// ============================================================================
+//  28. ON THE WATER AND IN THE AIR
+//      Boats, a jet ski and a helicopter: how they look, float and fly. They
+//      live in the same pool as cars and motorcycles, are entered, left, shot
+//      at and blown up like those, and take part in the same collisions.
+// ============================================================================
+
+enum CraftPart { CP_BODY, CP_GLASS, CP_NIGHT, CP_RED, CP_BLUE, CP_BARS, CP_ROTOR, CP_BLUR, CP_TAIL, CP_TAILBLUR, CP_N };  // night: lamps that burn after dark; red, blue: the two halves of a light bar. bars: turns with the steering. blur: what blades look like that turn too fast to be seen
+static int craftIdx(int kind) { return std::max(0, std::min((int)VK_N - VK_RUNABOUT - 1, kind - VK_RUNABOUT)); }
+static const vec3 HUB{0, 3.02f, 0}, TAIL_HUB{-6.28f, 2.36f, -.20f};  // of the helicopter
+static const float ROTOR_R = 5.1f;
+
+struct CraftArt {
+  GpuMesh part[VK_N - VK_RUNABOUT][CP_N][3];
+  bool made = false;
+  // A curved panel that turns itself so that its outside looks the way it is told.
+  template <class F>
+  static void sheet(BikeKit &k, int nu, int nv, vec3 out, F P, bool inside = false) {
+    const float e = .02f;
+    const vec3 n = cross(P(.5f + e, .5f) - P(.5f - e, .5f), P(.5f, .5f + e) - P(.5f, .5f - e));
+    if (dot(n, out) >= 0)
+      k.skin(nu, nv, P, inside);
+    else
+      k.skin(nu, nv, [&](float u, float v) { return P(1 - u, v); }, inside);
+  }
+  // The lines of a hull. u runs from the stern to the bow, v from the keel over the chine (.4) to the gunwale (1).
+  struct Lines {
+    float x0, x1, beam, stern, full;      // ends, half its width, how much of that is left at the stern, where it begins to narrow
+    float sheer0, sheer1, keel, rise;     // height of the gunwale aft and at the bow, depth of the keel, how far that rises at the bow
+    float chine0, chine1, rake;
+    float half(float u) const { return beam * (u < full ? lerp(stern, 1.f, smooth(0, full, u)) : powf(std::max(0.f, 1 - powf((u - full) / (1 - full), 2.6f)), .62f)); }
+    float sheer(float u) const { return lerp(sheer0, sheer1, u * u); }
+    float x(float u, float v) const { return lerp(x0, x1, u) - rake * (1 - v) * powf(u, 6); }
+    float at(float x) const { return sat((x - x0) / (x1 - x0)); }
+    vec3 hull(float u, float v, float s) const {
+      const float b = half(u), c = b * .88f, ky = keel + rise * powf(sat((u - full) / (1 - full)), 2.4f), cy = lerp(chine0, chine1, powf(sat((u - .35f) / .65f), 1.8f)), t = v < .4f ? v / .4f : (v - .4f) / .6f;
+      return v < .4f ? vec3{x(u, v), lerp(ky, cy, t), s * c * powf(t, .9f)} : vec3{x(u, v), lerp(cy, sheer(u), t), s * (lerp(c, b, t) + .03f * b * sinf(PI * t))};
+    }
+    vec3 rim(float u, float in, float up = 0) const { return {x(u, 1), sheer(u) + up, half(u) - in}; }  // a point near the gunwale on the starboard side
+  };
+  static vec3 port(vec3 p, float s) { return {p.x, p.y, p.z * s}; }
+  // Bottom, sides, transom. band: from where up the side is white
+  static void hullOf(BikeKit &k, const Lines &l, unsigned below, float band, int nu) {
+    for (float s : {-1.f, 1.f}) {
+      k.st(below, M_PLAIN, .22f);
+      sheet(k, nu, 5, {0, -1, s}, [&](float u, float v) { return l.hull(u, v * .4f, s); });
+      k.paint();
+      sheet(k, nu, 6, {0, 0, s}, [&](float u, float v) { return l.hull(u, lerp(.4f, band, v), s); });
+      if (band < 1) {
+        k.st(0xf2efe6, M_PLAIN, .2f);
+        sheet(k, nu, 2, {0, 0, s}, [&](float u, float v) { return l.hull(u, lerp(band, 1.f, v), s); });
+      }
+      k.st(0x1c1d20, M_RUBBER, .7f);  // rubbing strake
+      std::vector<vec3> r;
+      for (int i = 0; i <= 12; i++) r.push_back(port(l.rim(i / 12.f * .995f, -.012f, -.02f), s));
+      k.pipe(r, .026f, .020f, 6, 2);
+    }
+    k.paint();
+    sheet(k, 6, 6, {-1, 0, 0}, [&](float u, float v) {
+      const vec3 p = l.hull(0, v, 1);
+      return vec3{p.x, p.y, p.z * lerp(-1.f, 1.f, u)};
+    });
+  }
+  // Print on a hull, bent to its shape. x: its middle, w: how long, v0 to v1 up the side
+  static void letters(BikeKit &k, const Lines &l, float x, float w, float v0, float v1, float s, vec4 uv) {
+    k.m.st = S(0xffffff, M_SIGN, .45f);
+    auto at = [&](float t, float v) { return l.hull(l.at(x + (t - .5f) * w * s), v, s) + vec3{0, 0, s * .012f}; };
+    const int n = 10;
+    for (int i = 0; i < n; i++) {
+      const float a = (float)i / n, b = (i + 1.f) / n;
+      for (int j = 0; j < 3; j++) {
+        const float p = j / 3.f, q = (j + 1) / 3.f, u0 = lerp(uv.x, uv.z, a), u1 = lerp(uv.x, uv.z, b);
+        k.m.quadUV(at(a, lerp(v0, v1, p)), at(b, lerp(v0, v1, p)), at(b, lerp(v0, v1, q)), at(a, lerp(v0, v1, q)), {u0, lerp(uv.y, uv.w, p), u1, lerp(uv.y, uv.w, q)});
+      }
+    }
+  }
+  // A cushion with a darker welt round it
+  static void pad(BikeKit &k, vec3 c, vec3 h, float r, float pitch, unsigned col, unsigned welt) {
+    k.st(col, M_CLOTH, .62f);
+    k.rbox(c, h, r, pitch);
+    k.st(welt, M_CLOTH, .6f);
+    const mat4 X = k.m.X;
+    k.m.X = X * mTrans(c) * mQuat(qaxis({0, 0, 1}, pitch));
+    k.m.box({0, 0, 0}, {h.x + .004f, h.y * .16f, h.z + .004f});
+    k.m.X = X;
+  }
+  static void lamp(BikeKit &k, vec3 p, vec3 h, unsigned c, float glow) {
+    k.m.st = S(c, M_GLOW, .4f, glow);
+    k.m.box(p, h);
+  }
+
+  // An open sports boat of 21 feet: a sharp bow, a wrap-around screen, two seats, a bench and a sun bed over the engine.
+  static void runabout(BikeKit *K) {
+    static const Lines l{-3.15f, 3.25f, 1.12f, .94f, .50f, .64f, .82f, -.42f, .98f, -.10f, .54f, .70f};
+    BikeKit &k = K[CP_BODY];
+    const unsigned cream = 0xe9e1cd, navy = 0x27364a;
+    const float cut = .60f, xb = l.x(cut, 1), SOLE = .15f;  // where the foredeck begins; the floor lies above the water, or the river would show inside
+    hullOf(k, l, 0xe9e6dc, .84f, 26);
+    k.paint();
+    sheet(k, 14, 8, {0, 1, 0}, [&](float u, float v) {
+      const float U = lerp(cut, .997f, u), w = lerp(-1.f, 1.f, v);
+      return vec3{l.x(U, 1), l.sheer(U) + .07f * (1 - w * w) * sat((1 - U) * 6), l.half(U) * w};
+    });
+    k.st(cream, M_PLAIN, .85f);  // a non-slip panel on it
+    sheet(k, 8, 4, {0, 1, 0}, [&](float u, float v) {
+      const float U = lerp(cut + .05f, .88f, u), w = lerp(-.62f, .62f, v);
+      return vec3{l.x(U, 1), l.sheer(U) + .07f * (1 - w * w) + .006f, l.half(U) * w};
+    });
+    for (float s : {-1.f, 1.f}) {
+      k.paint();
+      sheet(k, 14, 2, {0, 1, 0}, [&](float u, float v) { return port(l.rim(u * cut, lerp(0.f, .20f, v), .012f), s); });
+      k.st(cream, M_CLOTH, .6f);
+      sheet(k, 12, 2, {0, 0, -s}, [&](float u, float v) {
+        vec3 p = l.rim(lerp(.02f, cut, u), lerp(.20f, .30f, v), .012f);
+        p.y = lerp(p.y, SOLE, v);
+        return port(p, s);
+      });
+      k.st(navy, M_CLOTH, .6f);
+      sheet(k, 10, 1, {0, 0, -s}, [&](float u, float v) {
+        vec3 p = l.rim(lerp(.04f, cut, u), .232f, 0);
+        p.y = lerp(.40f, .52f, v);
+        return port(p, s);
+      });
+      k.steel();
+      std::vector<vec3> r;  // the rail round the bow
+      for (float u : {.66f, .72f, .80f, .88f, .945f, .985f}) r.push_back(port(l.rim(u, .06f, .10f + .20f * smooth(.66f, .76f, u)), s));
+      r.push_back({l.x(1, 1) - .03f, l.sheer(1) + .30f, 0});
+      k.pipe(r, .016f, .016f, 7, 4);
+      for (float u : {.76f, .86f, .95f}) k.m.cyl(port(l.rim(u, .06f, 0), s), port(l.rim(u, .06f, .30f), s), .011f, .011f, 6, false);
+      for (float u : {.10f, .66f}) k.rbox(port(l.rim(u, .09f, .04f), s), {.10f, .018f, .016f}, .01f);  // cleats
+      k.st(cream, M_CLOTH, .62f);  // seats
+      k.st(0x2b2d31, M_METAL, .5f, .3f);
+      k.m.cyl({-.32f, SOLE, s * .46f}, {-.32f, .33f, s * .46f}, .10f, .07f, k.n(12));
+      pad(k, {-.30f, .39f, s * .46f}, {.27f, .075f, .25f}, .05f, .05f, cream, navy);
+      pad(k, {-.60f, .67f, s * .46f}, {.075f, .28f, .24f}, .05f, .18f, cream, navy);
+    }
+    k.st(0x9a7850, M_WOOD, .6f, .5f);  // the sole
+    k.m.quad({-3.0f, SOLE, .80f}, {xb, SOLE, .80f}, {xb, SOLE, -.80f}, {-3.0f, SOLE, -.80f});
+    k.st(0xe4e0d4, M_PLAIN, .3f);
+    k.m.quad({xb, SOLE, -.82f}, {xb, SOLE, .82f}, {xb, l.sheer(cut) + .06f, .82f}, {xb, l.sheer(cut) + .06f, -.82f});
+    k.st(0x24262a, M_PLAIN, .55f);
+    k.rbox({.56f, .60f, 0}, {.20f, .13f, .86f}, .05f, .22f);  // the dash, with a cowl over the instruments
+    k.st(0x7a5230, M_WOOD, .25f, .1f);
+    k.m.X = mTrans({.37f, .60f, .46f}) * mQuat(qaxis({0, 0, 1}, .35f));
+    k.m.box({0, 0, 0}, {.012f, .10f, .24f});
+    if (k.q == 2) {
+      for (float z : {-.13f, .0f, .13f}) {
+        k.chrome();
+        k.m.cyl({-.010f, 0, z}, {-.022f, 0, z}, .050f, .048f, 18);
+        k.st(0xf0ece0, M_PLAIN, .3f);
+        k.m.cyl({-.022f, 0, z}, {-.024f, 0, z}, .042f, .042f, 18);
+        k.st(0xc02018, M_PLAIN, .4f);
+        k.m.box({-.026f, .012f, z + .006f}, {.001f, .020f, .002f});
+      }
+    }
+    k.m.X = mat4();
+    pad(k, {-2.42f, .52f, 0}, {.62f, .10f, .84f}, .06f, 0, cream, navy);  // sun bed, and the box it lies on
+    k.st(0xe4e0d4, M_PLAIN, .3f);
+    k.m.bbox({-3.02f, SOLE, -.82f}, {-1.82f, .43f, .82f}, 4);
+    pad(k, {-1.72f, .62f, 0}, {.07f, .24f, .82f}, .05f, .20f, cream, navy);
+    pad(k, {-1.42f, .37f, 0}, {.28f, .075f, .80f}, .05f, .05f, cream, navy);
+    k.st(0xe4e0d4, M_PLAIN, .3f);
+    k.m.bbox({-1.70f, SOLE, -.78f}, {-1.18f, .30f, .78f}, 4);
+    k.st(0x9a7850, M_WOOD, .6f, .5f);
+    k.rbox({-3.42f, .06f, 0}, {.30f, .030f, .92f}, .02f);  // bathing platform
+    k.dark();
+    k.rbox({-3.36f, -.34f, 0}, {.15f, .32f, .05f}, .03f, -.12f);  // the leg with its screw
+    k.steel();
+    for (int i = 0; i < 3; i++) {
+      const float a = TAU * i / 3;
+      k.m.X = mTrans({-3.56f, -.52f, 0}) * mQuat(qmul(qaxis({1, 0, 0}, a), qaxis({0, 1, 0}, .5f)));
+      k.m.box({0, .08f, 0}, {.008f, .075f, .045f});
+    }
+    k.m.X = mat4();
+    k.st(0xe8e6e0, M_PLAIN, .3f);
+    k.m.cyl({-2.95f, .60f, .80f}, {-2.95f, 1.28f, .80f}, .012f, .010f, 6);
+    auto screen = [&](float a, float v) { return vec3{lerp(1.02f - .62f * a * a, .70f - .58f * a * a, v), l.sheer(cut) + .05f + .40f * v, a * lerp(1.0f, .92f, v)}; };
+    BikeKit &g = K[CP_GLASS];
+    g.st(0x4c5a5c, M_PANE, .06f, .10f);
+    sheet(g, 18, 3, {1, .5f, 0}, [&](float u, float v) { return screen(lerp(-1.f, 1.f, u), v); });
+    k.steel();
+    for (float v : {0.f, 1.f}) {
+      std::vector<vec3> r;
+      for (int i = 0; i <= 10; i++) r.push_back(screen(i / 5.f - 1, v));
+      k.pipe(r, .014f, .014f, 6, 2);
+    }
+    for (float a : {-1.f, -.42f, .42f, 1.f}) k.m.cyl(screen(a, 0), screen(a, 1), .011f, .011f, 6, false);
+    BikeKit &n = K[CP_NIGHT];
+    lamp(n, {2.92f, l.sheer(.95f) + .13f, -.10f}, {.05f, .025f, .03f}, 0xff2a18, 3);
+    lamp(n, {2.92f, l.sheer(.95f) + .13f, .10f}, {.05f, .025f, .03f}, 0x20ff60, 3);
+    lamp(n, {-2.95f, 1.31f, .80f}, {.022f, .03f, .022f}, 0xfff6e0, 5);
+  }
+
+  // A jet ski: a small hard hull with a ridge down the middle, on which one sits as on a motorcycle.
+  static void jetski(BikeKit *K) {
+    static const Lines l{-1.38f, 1.52f, .56f, .90f, .46f, .30f, .20f, -.26f, .58f, .02f, .30f, .26f};
+    BikeKit &k = K[CP_BODY];
+    hullOf(k, l, 0x1b1d22, 1, 18);
+    k.st(0x17181b, M_RUBBER, .85f);
+    sheet(k, 14, 6, {0, 1, 0}, [&](float u, float v) {
+      const float U = lerp(0, .996f, u), w = lerp(-1.f, 1.f, v);
+      return vec3{l.x(U, 1), l.sheer(U) + .004f, l.half(U) * w};
+    });
+    k.paint();
+    sheet(k, 6, 6, {0, 1, 0}, [&](float u, float v) {
+      const float U = lerp(.86f, .999f, u), w = lerp(-1.f, 1.f, v);
+      return vec3{l.x(U, 1), l.sheer(U) + .010f + .10f * (1 - w * w) * smooth(1, .9f, U), l.half(U) * w};
+    });
+    // the ridge: a cowl that rises to the bars, and the saddle behind it
+    auto ridge = [&](float u, float v) {  // u stern to bow, v round it from left to right
+      const float x = lerp(-1.18f, 1.30f, u), top = x < .10f ? lerp(.56f, .62f, smooth(-1.18f, .10f, x)) : lerp(.62f, .30f, powf(sat((x - .10f) / 1.2f), 1.5f)) + .30f * expf(-powf((x - .52f) / .26f, 2)),
+                  w = x < .10f ? lerp(.24f, .20f, smooth(-1.18f, .1f, x)) : lerp(.20f, .40f, smooth(.10f, .62f, x)) * sqrtf(std::max(0.f, 1 - powf(std::max(0.f, (x - .55f) / .76f), 2.4f))), a = PI * (1 - v), c = cosf(a), s = sinf(a), lo = .22f;
+      return vec3{x, lo + (top - lo) * powf(s, .55f), w * sgn(c) * powf(fabsf(c), .7f) * (1 + .28f * (1 - s))};
+    };
+    k.paint();
+    sheet(k, 22, 16, {0, 1, 0}, [&](float u, float v) { return ridge(lerp(.50f, .998f, u), v); });
+    k.st(0xf0eee8, M_PLAIN, .25f);
+    sheet(k, 8, 16, {0, 1, 0}, [&](float u, float v) { return ridge(lerp(0, .50f, u), v) - vec3{0, .02f, 0}; });
+    sheet(k, 2, 10, {-1, 0, 0}, [&](float u, float v) {
+      const vec3 p = ridge(0, v);
+      return vec3{p.x, lerp(.20f, p.y - .02f, u), p.z};
+    });
+    pad(k, {-.62f, .60f, 0}, {.50f, .075f, .175f}, .06f, .02f, 0x1a1b1f, 0x9a9da2);
+    k.st(0x15161a, M_PLAIN, .3f);
+    k.m.X = mTrans({.40f, .80f, 0}) * mQuat(qaxis({0, 0, 1}, .55f));
+    k.rbox({0, 0, 0}, {.09f, .05f, .14f}, .03f);  // instruments
+    k.m.X = mat4();
+    for (float s : {-1.f, 1.f}) {
+      k.st(0x101114, M_PLAIN, .4f);  // mirrors
+      k.rbox({.66f, .74f, s * .34f}, {.07f, .045f, .075f}, .03f);
+      k.m.cyl({.70f, .60f, s * .26f}, {.67f, .72f, s * .33f}, .018f, .014f, 6, false);
+      k.st(0xf0eee8, M_PLAIN, .3f);
+      sheet(k, 12, 1, {0, 0, s}, [&](float u, float v) {
+        vec3 p = l.hull(lerp(.12f, .80f, u), lerp(.74f, .84f, v), s);
+        p.z += s * .004f;
+        return p;
+      });
+    }
+    k.dark();
+    k.m.cyl({-1.36f, -.10f, 0}, {-1.56f, -.12f, 0}, .11f, .085f, k.n(14));
+    k.st(0x17181b, M_RUBBER, .8f);
+    k.rbox({-1.46f, .20f, 0}, {.12f, .025f, .40f}, .02f);
+    BikeKit &b = K[CP_BARS];  // round the steering column
+    b.dark();
+    b.pipe({{.02f, .06f, -.38f}, {.05f, .05f, -.20f}, {0, .0f, 0}, {.05f, .05f, .20f}, {.02f, .06f, .38f}}, .014f, .014f, 8, 4);
+    b.rubber();
+    for (float s : {-1.f, 1.f}) b.m.cyl({.028f, .058f, s * .27f}, {.018f, .060f, s * .40f}, .020f, .020f, b.n(12));
+    b.st(0x1c1d21, M_PLAIN, .5f);
+    b.rbox({.01f, .03f, 0}, {.06f, .035f, .11f}, .025f, .3f);
+    lamp(K[CP_NIGHT], {1.18f, .36f, 0}, {.02f, .02f, .10f}, 0xfff6e0, 3);
+  }
+
+  // The launch of the harbour police: a deep hull with a rubber collar, a wheelhouse with real panes and two big outboards.
+  static void launch(BikeKit *K) {
+    static const Lines l{-3.9f, 4.1f, 1.36f, .95f, .55f, .80f, 1.22f, -.52f, 1.45f, -.02f, .92f, .95f};
+    BikeKit &k = K[CP_BODY];
+    hullOf(k, l, 0x23262c, .84f, 28);
+    for (float s : {-1.f, 1.f}) {
+      k.st(0x202228, M_RUBBER, .8f);
+      std::vector<vec3> r;
+      for (int i = 0; i <= 14; i++) r.push_back(port(l.rim(i / 14.f * .992f, -.03f, -.04f), s));
+      k.pipe(r, .11f, .085f, 10, 2);
+      if (k.q) letters(k, l, -.9f, 2.3f, .50f, .76f, s, LawSigns::side);
+      k.steel();
+      std::vector<vec3> q;
+      for (float u : {.55f, .62f, .75f, .87f, .95f, .985f}) q.push_back(port(l.rim(u, .10f, .12f + .45f * smooth(.55f, .64f, u)), s));
+      q.push_back({l.x(1, 1) - .05f, l.sheer(1) + .55f, 0});
+      k.pipe(q, .020f, .020f, 7, 4);
+      for (float u : {.64f, .74f, .84f, .94f}) k.m.cyl(port(l.rim(u, .10f, 0), s), port(l.rim(u, .10f, .56f), s), .014f, .014f, 6, false);
+    }
+    k.st(0x8b9094, M_PLAIN, .85f);  // decks: painted grey, rough underfoot
+    sheet(k, 16, 6, {0, 1, 0}, [&](float u, float v) {
+      const float U = lerp(.44f, .995f, u), w = lerp(-1.f, 1.f, v);
+      return vec3{l.x(U, 1), l.sheer(U) + .05f * (1 - w * w) * sat((1 - U) * 6) - .02f, l.half(U) * w};
+    });
+    const float xa = l.x(.44f, 1), SOLE = .26f;
+    k.m.quad({-3.86f, SOLE, 1.16f}, {xa, SOLE, 1.16f}, {xa, SOLE, -1.16f}, {-3.86f, SOLE, -1.16f});
+    for (float s : {-1.f, 1.f}) {
+      k.st(0xdfe2e4, M_PLAIN, .4f);
+      sheet(k, 10, 2, {0, 0, -s}, [&](float u, float v) {
+        vec3 p = l.rim(lerp(.01f, .44f, u), lerp(.02f, .16f, v), 0);
+        p.y = lerp(p.y, SOLE, v);
+        return port(p, s);
+      });
+    }
+    k.st(0xdfe2e4, M_PLAIN, .4f);
+    // the wheelhouse: walls to the hips, panes all round, a roof with everything on it
+    const float X0 = -.92f, X1 = 1.45f, Z = .92f, y0 = SOLE, y1 = 1.42f, y2 = 2.24f, in_ = .10f, lean = .42f;
+    auto wall = [&](BikeKit &w, float ya, float yb, float ta, float tb) {  // ta, tb: how far up the lean of the panes these heights are
+      const vec3 a[4] = {{X0 + in_ * ta, ya, -Z + in_ * ta}, {X0 + in_ * ta, ya, Z - in_ * ta}, {X1 - lean * ta, ya, Z - in_ * ta}, {X1 - lean * ta, ya, -Z + in_ * ta}},
+                 b[4] = {{X0 + in_ * tb, yb, -Z + in_ * tb}, {X0 + in_ * tb, yb, Z - in_ * tb}, {X1 - lean * tb, yb, Z - in_ * tb}, {X1 - lean * tb, yb, -Z + in_ * tb}};
+      for (int i = 0; i < 4; i++) {
+        const int j = (i + 1) % 4;
+        w.m.quad(a[i], a[j], b[j], b[i]);
+        if (&w == &k) w.m.quad(a[j], a[i], b[i], b[j]);
+      }
+    };
+    wall(k, y0, y1, 0, 0);
+    K[CP_GLASS].st(0x5a6a6c, M_PANE, .06f, .08f);
+    wall(K[CP_GLASS], y1, y2, 0, 1);
+    k.st(0xdfe2e4, M_PLAIN, .35f);
+    for (float s : {-1.f, 1.f})
+      for (float f : {0.f, .30f, .62f, 1.f}) {
+        const vec3 a{lerp(X0, X1, f), y1, s * Z}, b{lerp(X0 + in_, X1 - lean, f), y2, s * (Z - in_)};
+        k.m.cyl(a, b, .032f, .028f, 6, false);
+      }
+    k.m.cyl({X1, y1, 0}, {X1 - lean, y2, 0}, .028f, .026f, 6, false);
+    k.rbox({(X0 + X1 - lean + in_) * .5f, y2 + .06f, 0}, {(X1 - X0 - lean) * .5f + .16f, .055f, Z + .02f}, .04f);
+    k.st(0x2b2d31, M_PLAIN, .5f);
+    k.rbox({1.0f, 1.28f, 0}, {.30f, .13f, .84f}, .04f, .1f);  // the desk
+    k.m.bbox({-.75f, SOLE, .16f}, {-.25f, .74f, .60f}, 4);
+    pad(k, {-.50f, .81f, .38f}, {.25f, .08f, .24f}, .05f, 0, 0x26282d, 0x3a3d43);
+    pad(k, {-.76f, 1.13f, .38f}, {.06f, .28f, .22f}, .04f, .08f, 0x26282d, 0x3a3d43);
+    k.st(0xe8e6e0, M_PLAIN, .35f);
+    k.m.cyl({-.30f, y2 + .1f, 0}, {-.34f, y2 + 1.15f, 0}, .035f, .025f, 8);
+    k.rbox({-.32f, y2 + .74f, 0}, {.07f, .05f, .52f}, .03f);  // radar
+    k.dark();
+    k.m.cyl({-.6f, y2 + .1f, .6f}, {-.75f, y2 + 2.1f, .62f}, .010f, .004f, 5, false);
+    k.st(0x15171b, M_PLAIN, .4f);
+    k.rbox({.55f, y2 + .16f, 0}, {.09f, .045f, .62f}, .02f);
+    for (float s : {-1.f, 1.f}) {
+      BikeKit &f = K[s < 0 ? CP_RED : CP_BLUE];
+      f.m.st = S(s < 0 ? 0xff2a18 : 0x2850ff, M_GLOW, .5f, 7);
+      f.rbox({.55f, y2 + .245f, s * .32f}, {.075f, .045f, .27f}, .02f);
+    }
+    k.st(0xdfe2e4, M_PLAIN, .4f);
+    k.rbox({-4.02f, .62f, 0}, {.14f, .16f, .84f}, .04f);
+    for (float s : {-1.f, 1.f}) {  // the outboards
+      k.st(0x16181c, M_CARPAINT, .25f);
+      k.m.st = S(0x16181c, M_PLAIN, .22f);
+      k.rbox({-4.28f, 1.02f, s * .46f}, {.27f, .30f, .20f}, .10f, .06f);
+      k.st(0xc8ccd0, M_PLAIN, .3f);
+      k.m.box({-4.28f, 1.06f, s * .46f}, {.272f, .03f, .204f});
+      k.dark();
+      k.rbox({-4.24f, .30f, s * .46f}, {.12f, .50f, .07f}, .04f, .04f);
+      k.rbox({-4.28f, -.42f, s * .46f}, {.20f, .24f, .035f}, .03f);
+      k.m.cyl({-4.46f, -.50f, s * .46f}, {-4.06f, -.50f, s * .46f}, .055f, .065f, 10);
+    }
+    BikeKit &n = K[CP_NIGHT];
+    lamp(n, {3.55f, l.sheer(.93f) + .12f, -.24f}, {.05f, .03f, .03f}, 0xff2a18, 3);
+    lamp(n, {3.55f, l.sheer(.93f) + .12f, .24f}, {.05f, .03f, .03f}, 0x20ff60, 3);
+    lamp(n, {-.34f, y2 + 1.18f, 0}, {.03f, .035f, .03f}, 0xfff6e0, 5);
+  }
+
+  // A light turbine helicopter with five seats behind a big bubble. Its skin is one rounded tube; what lies between the pillars of that is glass.
+  struct Fuselage {
+    static vec3 at(float x, float t) {  // t: turns round from the right side over the top
+      static const Tab yc{{-2.7f, 1.90f}, {-1.9f, 1.78f}, {-1.3f, 1.62f}, {-.6f, 1.46f}, {.2f, 1.38f}, {1.0f, 1.33f}, {1.7f, 1.20f}, {2.15f, 1.09f}, {2.42f, 1.02f}},
+          hy{{-2.7f, .23f}, {-1.9f, .38f}, {-1.3f, .62f}, {-.6f, .84f}, {.2f, .90f}, {1.0f, .86f}, {1.7f, .66f}, {2.15f, .40f}, {2.42f, .02f}},
+          hz{{-2.7f, .21f}, {-1.9f, .36f}, {-1.3f, .60f}, {-.6f, .80f}, {.2f, .85f}, {1.0f, .82f}, {1.7f, .68f}, {2.15f, .42f}, {2.42f, .02f}};
+      const float a = TAU * t, c = cosf(a), s = sinf(a);
+      return {x, spl(yc, x) + spl(hy, x) * sgn(s) * powf(fabsf(s), .82f), spl(hz, x) * sgn(c) * powf(fabsf(c), .82f)};
+    }
+  };
+  static void helicopter(BikeKit *K) {
+    BikeKit &k = K[CP_BODY], &g = K[CP_GLASS];
+    auto panel = [&](BikeKit &b, float x0, float x1, float t0, float t1, int nu, int nv, bool inside, float off = 0) {
+      const float xm = (x0 + x1) * .5f, tm = (t0 + t1) * .5f;
+      const vec3 mid = Fuselage::at(xm, tm), c{xm, 1.4f, 0};
+      sheet(b, nu, nv, norm(mid - c), [&](float u, float v) {
+        const vec3 p = Fuselage::at(lerp(x0, x1, u), lerp(t0, t1, v));
+        return off ? p + norm(p - vec3{p.x, 1.4f, 0}) * off : p;
+      }, inside);
+    };
+    const float sill = -.030f, rail_ = .140f;  // where the panes begin and end, in turns from the horizontal
+    k.paint();
+    panel(k, -2.7f, -.86f, 0, 1, 12, 26, false);                     // behind the cabin all round
+    panel(k, -.86f, 2.42f, .5f - sill, 1 + sill, 24, 14, true);      // the belly up to the sills
+    panel(k, -.86f, 1.25f, rail_, .5f - rail_, 14, 10, true);        // the roof
+    k.st(0xf1eee6, M_PLAIN, .22f);
+    for (float s : {0.f, 1.f}) panel(k, -2.6f, 1.95f, s ? .5f - sill + .035f : 1 + sill - .060f, s ? .5f - sill + .060f : 1 + sill - .035f, 20, 1, false, .006f);  // a stripe under the doors
+    for (float s : {0.f, 1.f}) {
+      auto side = [&](BikeKit &b, float x0, float x1, int nu, bool in_) { panel(b, x0, x1, s ? .5f - rail_ : sill, s ? .5f - sill : rail_, nu, 8, in_); };
+      k.paint();
+      for (float x : {-.86f, .24f, 1.25f}) side(k, x, x + .085f, 1, true);
+      g.st(0x3e4c50, M_PANE, .06f, .10f);
+      side(g, -.775f, .24f, 8, false);
+      side(g, .325f, 1.25f, 8, false);
+    }
+    g.st(0x3e4c50, M_PANE, .06f, .06f);
+    panel(g, 1.335f, 2.40f, sill, .5f - sill, 14, 22, false);  // the bubble
+    k.dark();
+    {
+      std::vector<vec3> r;
+      for (int i = 0; i <= 8; i++) r.push_back(Fuselage::at(lerp(1.30f, 2.38f, i / 8.f), .25f));
+      k.pipe(r, .020f, .014f, 6, 2);  // the post in the middle of the screen
+    }
+    k.paint();
+    {  // the engine on the roof, its intake and its pipes
+      const Ring r[] = {{{1.05f, 2.24f, 0}, {0, .02f, 0}, {0, 0, .10f}, {1, 1, 1}, M_CARPAINT, .28f},  {{.75f, 2.36f, 0}, {0, .20f, 0}, {0, 0, .34f}, {1, 1, 1}, M_CARPAINT, .28f},
+                        {{.10f, 2.44f, 0}, {0, .27f, 0}, {0, 0, .42f}, {1, 1, 1}, M_CARPAINT, .28f},  {{-.90f, 2.36f, 0}, {0, .28f, 0}, {0, 0, .40f}, {1, 1, 1}, M_CARPAINT, .28f},
+                        {{-1.75f, 2.12f, 0}, {0, .20f, 0}, {0, 0, .28f}, {1, 1, 1}, M_CARPAINT, .28f}, {{-2.3f, 1.98f, 0}, {0, .10f, 0}, {0, 0, .14f}, {1, 1, 1}, M_CARPAINT, .28f}};
+      k.m.loft(r, 6, k.n(18), true, .85f);
+      k.st(0x101113, M_PLAIN, .9f);
+      for (float s : {-1.f, 1.f}) k.m.X = mTrans({.52f, 2.42f, s * .395f}) * mQuat(qaxis({0, 1, 0}, s * -.10f)), k.m.box({0, 0, 0}, {.20f, .09f, .012f}), k.m.X = mat4();
+      k.st(0x5a4a3c, M_METAL, .5f, .8f);
+      for (float s : {-1.f, 1.f}) k.pipe({{-.95f, 2.52f, s * .22f}, {-1.25f, 2.64f, s * .30f}, {-1.55f, 2.68f, s * .36f}}, .085f, .095f, 10, 3, false);
+    }
+    k.paint();
+    {  // the boom, fin and stabiliser
+      const Ring r[] = {{{-2.55f, 1.89f, 0}, {0, .25f, 0}, {0, 0, .23f}, {1, 1, 1}, M_CARPAINT, .28f}, {{-4.4f, 2.05f, 0}, {0, .18f, 0}, {0, 0, .165f}, {1, 1, 1}, M_CARPAINT, .28f}, {{-6.30f, 2.22f, 0}, {0, .12f, 0}, {0, 0, .11f}, {1, 1, 1}, M_CARPAINT, .28f}};
+      k.m.loft(r, 3, k.n(14), true);
+    }
+    auto fin = [&](std::vector<vec2> o, float half, bool flat) {  // a thin wing cut to an outline
+      auto P = [&](vec2 q, float h) { return flat ? vec3{q.x, 2.10f + h, q.y} : vec3{q.x, q.y, h}; };
+      vec2 c{0, 0};
+      for (vec2 q : o) c = c + q * (1.f / o.size());
+      const int n = (int)o.size();
+      for (float s : {-1.f, 1.f})
+        for (int i = 0; i < n; i++) {
+          const vec3 a = P(c, half * s), b = P(o[i], half * .35f * s), d = P(o[(i + 1) % n], half * .35f * s);
+          if (dot(cross(b - a, d - a), flat ? vec3{0, s, 0} : vec3{0, 0, s}) > 0)
+            k.m.quad(a, b, d, a);
+          else
+            k.m.quad(a, d, b, a);
+        }
+      for (int i = 0; i < n; i++) {
+        const vec3 a = P(o[i], half * .35f), b = P(o[(i + 1) % n], half * .35f), d = P(o[(i + 1) % n], -half * .35f), e = P(o[i], -half * .35f);
+        k.m.quad(a, b, d, e), k.m.quad(e, d, b, a);
+      }
+    };
+    fin({{-5.95f, 2.26f}, {-6.45f, 3.42f}, {-6.86f, 3.42f}, {-6.52f, 2.26f}}, .045f, false);
+    fin({{-6.00f, 2.14f}, {-6.42f, 1.50f}, {-6.72f, 1.50f}, {-6.50f, 2.14f}}, .040f, false);
+    k.st(0xf1eee6, M_PLAIN, .22f);
+    fin({{-4.55f, -1.02f}, {-4.55f, 1.02f}, {-4.95f, 1.02f}, {-4.95f, -1.02f}}, .035f, true);
+    k.dark();
+    k.pipe({{-6.45f, 1.52f, 0}, {-6.62f, 1.30f, 0}, {-6.86f, 1.26f, 0}}, .014f, .012f, 6, 3);
+    k.m.cyl({-6.28f, 2.36f, .02f}, {-6.28f, 2.36f, -.20f}, .06f, .045f, 10);
+    k.m.cyl({0, 2.60f, 0}, {0, 3.06f, 0}, .065f, .055f, 12);
+    k.m.ball(HUB, {.16f, .075f, .16f}, k.n(12), 6);
+    for (float a : {.4f, 2.5f, 4.6f}) k.m.cyl({cosf(a) * .15f, 2.66f, sinf(a) * .15f}, {cosf(a) * .11f, 2.96f, sinf(a) * .11f}, .012f, .012f, 5, false);
+    for (float s : {-1.f, 1.f}) {  // the skids
+      k.st(0x2a2c30, M_METAL, .45f, .35f);
+      k.pipe({{-1.75f, .045f, s * 1.04f}, {-.9f, .045f, s * 1.04f}, {1.55f, .045f, s * 1.04f}, {1.95f, .10f, s * 1.04f}, {2.22f, .30f, s * 1.03f}}, .045f, .036f, 9, 4);
+      for (float x : {-.80f, .95f}) k.pipe({{x, .06f, s * 1.04f}, {x, .24f, s * .98f}, {x, .52f, s * .60f}, {x, .58f, 0}}, .040f, .040f, 8, 4);
+      k.dark();
+      k.rbox({.55f, .30f, s * .99f}, {.42f, .018f, .10f}, .012f);  // a step to climb in by
+      k.st(0x1a1b1e, M_METAL, .4f, .6f);
+      for (float x : {-.62f, .44f}) k.m.box({x, 1.10f, s * .862f}, {.075f, .014f, .012f});
+    }
+    k.st(0x2c2e33, M_PLAIN, .85f);  // inside: the floor, seats, the panel between the pilots' knees
+    k.m.quad({-.84f, .66f, .66f}, {1.9f, .66f, .46f}, {1.9f, .66f, -.46f}, {-.84f, .66f, -.66f});
+    if (k.q) {
+      for (float s : {-1.f, 1.f}) {
+        pad(k, {.78f, .84f, s * .38f}, {.24f, .07f, .22f}, .05f, .06f, 0x54402e, 0x2a2420);
+        pad(k, {.52f, 1.18f, s * .38f}, {.06f, .32f, .21f}, .05f, .16f, 0x54402e, 0x2a2420);
+      }
+      pad(k, {-.36f, .84f, 0}, {.24f, .07f, .62f}, .05f, .04f, 0x54402e, 0x2a2420);
+      pad(k, {-.64f, 1.18f, 0}, {.06f, .32f, .60f}, .05f, .12f, 0x54402e, 0x2a2420);
+      k.st(0x17181b, M_PLAIN, .5f);
+      k.rbox({1.74f, 1.02f, 0}, {.09f, .22f, .30f}, .04f, .2f);
+      k.rbox({1.42f, .80f, 0}, {.30f, .10f, .10f}, .03f);
+      k.dark();
+      k.pipe({{1.22f, .68f, .38f}, {1.20f, .92f, .38f}, {1.12f, 1.16f, .38f}}, .012f, .012f, 6, 3);
+    }
+    for (int i = 0; i < 2; i++) {  // blades: the main ones, and what they become at speed
+      const float a = PI * i;
+      const vec3 d{cosf(a), 0, sinf(a)}, w{-d.z, 0, d.x};
+      BikeKit &r = K[CP_ROTOR], &t = K[CP_TAIL];
+      auto blade = [&](BikeKit &b, float r0, float r1, float c0, float drop, Finish f) {
+        b.m.st = f;
+        auto P = [&](float u, float v, float h) { return d * lerp(r0, r1, u) + w * (c0 * (v - .35f)) + vec3{0, h - drop * u * u + .03f * (v - .5f) * (1 - u), 0}; };
+        sheet(b, 8, 3, {0, 1, 0}, [&](float u, float v) { return P(u, v, .014f * sinf(PI * std::min(1.f, v * 1.4f))); });
+        sheet(b, 8, 1, {0, -1, 0}, [&](float u, float v) { return P(u, v, -.006f); });
+      };
+      blade(r, .30f, ROTOR_R - .28f, .30f, .10f, S(0x1b1d21, M_METAL, .45f, 0, .35f));
+      blade(r, ROTOR_R - .28f, ROTOR_R, .30f, 0, S(0xe0b020, M_PLAIN, .5f));
+      r.dark();
+      r.m.cyl(d * .08f, d * .42f, .055f, .040f, 8);
+      t.m.X = mQuat(qaxis({1, 0, 0}, PI / 2));
+      blade(t, .06f, .68f, .14f, 0, S(0x1b1d21, M_METAL, .45f, 0, .35f));
+      blade(t, .68f, .82f, .14f, 0, S(0xe0b020, M_PLAIN, .5f));
+      t.m.X = mat4();
+      for (int j = 0; j < 2; j++) {
+        BikeKit &b = K[j ? CP_TAILBLUR : CP_BLUR];
+        const float R1 = j ? .82f : ROTOR_R, half = j ? .9f : .62f;
+        if (j) b.m.X = mQuat(qaxis({1, 0, 0}, PI / 2));
+        for (float s : {-1.f, 1.f}) {
+          b.st(0x34363a, M_PANE, .95f, s > 0 ? .20f : .04f);  // a wedge of shadow that turns slowly, thinner towards its ends
+          sheet(b, 10, 3, {0, s, 0}, [&](float u, float v) {
+            const float q = a + lerp(-half, half, u);
+            return vec3{cosf(q) * lerp(R1 * .10f, R1, v), 0, sinf(q) * lerp(R1 * .10f, R1, v)};
+          });
+        }
+        b.m.X = mat4();
+      }
+    }
+    BikeKit &n = K[CP_NIGHT];
+    lamp(n, {-4.75f, 2.10f, -1.04f}, {.05f, .02f, .02f}, 0xff2a18, 3);
+    lamp(n, {-4.75f, 2.10f, 1.04f}, {.05f, .02f, .02f}, 0x20ff60, 3);
+    lamp(n, {-6.88f, 3.36f, 0}, {.02f, .03f, .02f}, 0xfff6e0, 4);
+  }
+  void make() {
+    if (made) return;
+    made = true;
+    for (int c = 0; c < VK_N - VK_RUNABOUT; c++)
+      for (int q = 0; q < 3; q++) {
+        Mesh m[CP_N];
+        std::vector<BikeKit> k;
+        for (auto &x : m) k.emplace_back(&x, q);
+        const int kind = VK_RUNABOUT + c;
+        kind == VK_RUNABOUT ? runabout(k.data()) : kind == VK_JETSKI ? jetski(k.data()) : kind == VK_HARBOR ? launch(k.data()) : helicopter(k.data());
+        for (int i = 0; i < CP_N; i++)
+          if (!m[i].i.empty()) part[c][i][q].upload(m[i]);
+      }
+  }
+};
+static CraftArt craftArt;
+
+// ---- how they float and fly ----
+struct BoatTune {
+  float draft, hump, rise, trim, lean;  // how deep it lies at rest, metres. hump: m/s at which it climbs over its own bow wave; above that it planes, rise of its draft higher and trim radians up at the bow. lean: into a bend, radians
+  float pull, turn, quick, slip, scrub; // m/s2 of thrust from a standstill, rad/s it turns at most, how quickly it answers the wheel, how much of its own drift it keeps. scrub: how much a bend slows it down, which is what makes the bend tight
+  float spray;
+};
+static const BoatTune BOAT[] = {{.42f, 6.0f, .62f, .052f, .42f, 5.2f, .95f, 4.5f, .55f, .17f, 1.0f},    // runabout: a big engine in a light hull
+                                {.24f, 5.0f, .60f, .060f, .66f, 7.4f, 2.05f, 8.0f, .35f, .12f, .75f},   // jet ski: turns within its own length
+                                {.52f, 7.0f, .55f, .045f, .26f, 5.4f, .72f, 3.4f, .50f, .25f, 1.3f}};   // launch
+struct Craft {
+  uint32_t gen = 0;
+  float turn = 0, angle = 0, tail = 0;  // the rotor: 0 at rest .. 1 at full speed, and where it and the tail rotor stand
+  float wake = 0, spray = 0, slam = 9, strike = 0, dust = 0, still = 0, sink = 0, wet = 1;  // wake, spray: metres until the next patch of foam. slam: seconds since it came down hard. wet: share of the hull in the water
+  bool fresh = true;
+  float asked[3] = {};                 // what the pilot asks for, eased
+  int down = 0;                        // skids on something firm
+  float level[4] = {};                 // the water under each of the four points, one tick ago
+};
+static Craft gCraft[VEH_MAX];
+static Craft &craftOf(const Vehicle &c) {
+  Craft &k = gCraft[c.id];
+  if (k.gen != c.gen) k = Craft(), k.gen = c.gen;
+  return k;
+}
+// The ships that ply the rivers: up and down for ever, so that where each one is follows from the time alone. The harbour draws them, boats have to get out of their way.
+enum ShipKind { SK_RING, SK_FERRY, SK_TUG, SK_BARGE, SK_SAIL_A, SK_SAIL_B, SK_BUOY_R, SK_BUOY_G, SK_N };
+struct Ship {
+  int kind;
+  float x, z0, v, L, B;  // v: metres a second along +z
+  float z(float t) const { return fmodf(z0 + v * t + 1900 + 38000, 3800.f) - 1900; }
+  bool sail() const { return kind == SK_SAIL_A || kind == SK_SAIL_B; }
+};
+static const Ship SHIPS[] = {{SK_RING, -880, 300, 5.2f, 44, 9.5f},     {SK_FERRY, -960, -500, -7.5f, 32, 9},    {SK_TUG, -1020, 700, 2.6f, 22, 7.4f},
+                             {SK_RING, -1000, -1300, -5.0f, 44, 9.5f}, {SK_SAIL_A, -920, -200, 1.8f, 11, 3.3f}, {SK_SAIL_B, -1060, 120, -1.5f, 9, 2.7f},
+                             {SK_SAIL_A, -850, 560, -1.7f, 11, 3.3f},  {SK_SAIL_B, -1080, -620, 1.6f, 9, 2.7f}, {SK_FERRY, 1985, 200, 6.4f, 32, 9}};
+static const int BUOYS = 14;
+static vec3 buoyAt(int i) { return {i & 1 ? -1090.f : -835.f, WATER_Y, -1180 + (i / 2) * 370.f}; }
+static const vec3 BOW_POST{2.25f, 1.06f, 0};  // where a man stands on the foredeck of a launch
+static const float WAKE_SLOPE = .37f, WAKE_W = 3.2f, WAKE_L = 170;  // how fast the two arms of a wake run apart, half the width of the wave, how far back it can be told from the swell. The shader draws the same ones (ships)
+static float wakeHigh(const Ship &s) { return clampf(fabsf(s.v) * s.B * .019f, .03f, .90f); }  // metres
+// Height of her wake at dx metres beside her course and back metres behind her shoulder.
+static float wakeAt(const Ship &s, float dx, float back) {
+  if (back < 0 || back > WAKE_L) return 0;
+  const float d = (fabsf(dx) - s.B * .46f - back * WAKE_SLOPE) / WAKE_W;
+  return wakeHigh(s) * smooth(WAKE_L, 50, back) * smooth(0, 6, back) * (expf(-d * d) - .45f * expf(-(d + 1.7f) * (d + 1.7f)));
+}
+// How far the water stands above or below its mean at a place, metres. The waves one sees are drawn by the shader; these are the long ones that lift a hull, and the
+// wakes of the ships, over which a fast boat jumps.
+static float swellAt(float x, float z) {
+  const bool river = inRiver(x);
+  const float a = (river ? .050f : .012f) * (1 + 1.3f * gEnv.rain), t = gTime;
+  float h = a * (sinf(x * .42f + z * .17f + t * 1.6f) + .7f * sinf(z * .61f - x * .23f + t * 2.1f) + .45f * sinf(x * .95f + z * 1.1f + t * 3.1f));
+  if (river)
+    for (const Ship &s : SHIPS)
+      if (fabsf(x - s.x) < 78) h += wakeAt(s, x - s.x, (s.z(t) - z) * sgn(s.v) + s.L * .3f);
+  return h;
+}
+// Turns the body so that its own up follows want: K how hard, C how much of its swinging is taken away.
+static void rightUp(Vehicle &c, vec3 Y, vec3 want, float K, float C, float dt) {
+  c.w += (cross(Y, want) * K - (c.w - Y * dot(c.w, Y)) * C) * dt;
+}
+static void engineLost(Vehicle &c) { c.engine = false, c.thr = 0; }
+
+// Ships and buoys are not solids of the world: they move. A boat that runs into one is thrown off it.
+static void meetShips(Shell &b, Craft &k) {
+  Vehicle &c = *b.c;
+  const VehSpec &s = c.s();
+  auto bump = [&](vec3 n, float deep, vec3 v, vec3 at, float soft) {
+    c.p += n * std::min(deep, .3f);
+    const float in = -dot(c.v - v, n);
+    if (in <= 0) return;
+    b.push(at, n * (in * (1.25f - soft) * s.mass * .8f));
+    if (in > 2.5f && k.slam > .3f) {
+      k.slam = 0;
+      c.health = std::max(0.f, c.health - (in - 2) * (in - 2) * .0022f * (1 - soft));
+      c.hitT = 0, c.hitV = in;
+      noiseAt(soft > .3f ? SX_CLANK : SX_CRASH, at, clampf(in * .05f, .2f, .9f), .85f);
+      gEvents.push(EV_CRASH, at, in, c.id, 0);
+      fx.burst(at, n * 2.f + vec3{0, 2, 0}, 14, 1.6f, {.86f, .93f, 1}, .6f, .03f, Fx::DROP, 9.8f, .8f);
+    }
+  };
+  if (!inRiver(b.O.x)) return;
+  for (const Ship &q : SHIPS) {
+    const float hx = q.B * .5f + s.half.z * .8f, hz = q.L * .5f + s.half.x * .6f, dx = b.O.x - q.x, dz = b.O.z - q.z(gTime);
+    if (fabsf(dx) > hx || fabsf(dz) > hz) continue;
+    const float px = hx - fabsf(dx), pz = hz - fabsf(dz);
+    const vec3 n = px < pz ? vec3{sgn(dx), 0, 0} : vec3{0, 0, sgn(dz)};
+    bump(n, std::min(px, pz), {0, 0, q.v}, b.O - n * (px < pz ? s.half.z : s.half.x), q.sail() ? .3f : 0);
+  }
+  for (int i = 0; i < BUOYS; i++) {
+    const vec3 d = flat(b.O - buoyAt(i));
+    const float L = len(d), r = 1.1f + s.half.z + (s.half.x - s.half.z) * fabsf(dot(d / std::max(L, .01f), b.X));
+    if (L < r && L > .01f) bump(d / L, r - L, {0, 0, 0}, b.O - d / L * s.half.z, .5f);
+  }
+}
+static void boatStep(Shell &b, float dt) {
+  Vehicle &c = *b.c;
+  Craft &k = craftOf(c);
+  const VehSpec &s = c.s();
+  const BoatTune &t = BOAT[craftIdx(c.kind)];
+  const float sp = dot(c.v, b.X), side = dot(c.v, b.Z), a = fabsf(sp), wy = waterY(b.G.x, b.G.z), m4 = .25f;
+  const bool dead = c.wrecked || c.health <= 0, run = !dead && c.driver != DR_NONE;
+  c.engine = run;
+  const float ask = run ? c.in.thr - (c.in.brk > .1f ? c.in.brk : 0) : 0;
+  c.thr = damp(c.thr, ask, ask * c.thr < 0 ? 7 : 4, dt);
+  c.steer = damp(c.steer, run ? c.in.steer : 0, t.quick, dt);
+  c.v.y -= CAR_G * dt;
+  if (dead) k.sink = std::min(1.f, k.sink + dt / 14);
+  // It is carried at four points. Under way the whole plane they lie on rises and tips: over the bow wave, on the step, into the bend.
+  const float plane = smooth(t.hump * .8f, t.hump * 1.9f, a) * (sp > 0), over = expf(-powf((a - t.hump) / (t.hump * .45f), 2)) * sat(c.thr), pitch = .012f + over * .085f + plane * t.trim + .03f * c.thr * sat(a / 6),
+              roll = c.steer * t.lean * smooth(1.5f, t.hump * 1.6f, a), up_ = plane * t.rise * t.draft;
+  float wet = 0, back = 0, worst = 0, high[4];
+  const float short_ = lerp(1.f, .62f, plane);  // at speed only the middle of the hull is in the water
+  auto point = [&](int i) { return vec3{(i < 2 ? s.axF : s.axR) * short_, 0, i & 1 ? s.track : -s.track}; };
+  for (int i = 0; i < 4; i++) {
+    const vec3 p = b.world(point(i));
+    high[i] = waterY(p.x, p.z);
+    if (high[i] > -1e8f) high[i] += swellAt(p.x, p.z) * (1 - .30f * plane);
+  }
+  for (int i = 0; i < 4; i += 2)  // what lifts one side of a planing hull lifts the other as well, or a wake met at an angle would throw it over
+    if (const float mid = (high[i] + high[i + 1]) * .5f; mid > -1e8f) high[i] = lerp(high[i], mid, .7f * plane), high[i + 1] = 2 * mid - high[i];
+  for (int i = 0; i < 4; i++) {
+    const vec3 l = point(i), p = b.world(l);
+    const float level = high[i];
+    if (level < -1e8f) continue;
+    const float climb = k.fresh ? 0 : clampf((level - k.level[i]) / dt, -8, 8);  // it is thrown up by a wave it runs into, not only carried
+    k.level[i] = level;
+    const float in = (level - p.y + t.draft + up_ + l.x * tanf(pitch) - l.z * tanf(roll)) / t.draft;
+    if (in <= 0) continue;
+    const float full = std::min(in, 1.f), vy = b.vel(p).y - climb, lift = CAR_G * m4 * (in < 1 ? powf(in, 1.2f) : 1 + 1.9f * std::min(in - 1, 2.5f)) * (1 - 1.05f * k.sink), hard = std::max(0.f, -vy - 1.2f);
+    wet += m4 * full, back += (i > 1) * .5f * full;
+    worst = std::max(worst, -vy * full);
+    const float slow = clampf(-vy * (vy < 0 ? 2.6f + 5.4f * plane : lerp(3.0f, 1.6f, plane)) * m4 * full + .55f * hard * hard * m4 * full, -14 * dt * 60, .5f * fabsf(vy) / dt * m4);  // the water gives way slowly: this is what stops a hull that comes down
+    b.push(p, vec3{0, (lift + slow) * dt * s.mass, 0});
+  }
+  k.fresh = false;
+  k.wet = damp(k.wet, wet, 14, dt);
+  if (wet > 0) {
+    // thrust, drag, and the keel that holds it on its way
+    const float top = t.pull * .52f, f = t.pull * std::min(1.f, .52f * s.vmax / std::max(a, .5f)) * c.thr * (c.thr < 0 ? .35f : 1) * back * lerp(.6f, 1.f, sat(c.health / .3f));
+    c.v += b.X * (f * dt);
+    const float grip = CAR_G * s.grip, hold = clampf(-side * lerp(4.6f, 5.4f, plane) * (1 - .5f * t.slip * plane), -grip, grip),
+                drag = top * (a / s.vmax) * (a / s.vmax) + .16f * std::min(a, 3.f) + .9f * expf(-powf((a - t.hump) / (t.hump * .4f), 2)) + t.scrub * fabsf(hold) * plane;
+    c.v -= b.X * (sgn(sp) * std::min(drag * wet * dt, a));
+    c.v += norm(flat(b.Z)) * (hold * wet * dt);
+    const float way = sat(a / 5) * (sp < 0 ? -1.f : 1.f), wash = .55f * c.thr * (1 - sat(a / 8)), most = std::min(t.turn, grip * .86f / std::max(a, 3.f)), turn = -dot(c.w, b.Y);
+    c.w -= b.Y * ((c.steer * most * clampf(way + wash, -1, 1.15f) - turn) * std::min(1.f, 5 * dt) * wet);
+    const vec3 X = b.X, Z = b.Z;
+    c.w -= (X * dot(c.w, X) * 2.4f + Z * dot(c.w, Z) * 2.8f) * (wet * dt);
+    // The faster it goes the more its bottom holds it at the angle he asks for: the water that carries it at a standstill would let a narrow hull fall over in a bend
+    c.w += X * (((roll - asinf(clampf(-Z.y, -1, 1))) * 34 - dot(c.w, X) * 7) * (wet * smooth(2, t.hump * 1.4f, a) * dt));
+    c.v.x *= 1 - .02f * dt, c.v.z *= 1 - .02f * dt;
+    if (b.Y.y < .55f) c.w += cross(b.Y, vec3{0, 1, 0}) * (5 * dt);  // boats come upright again
+  } else
+    rightUp(c, b.Y, norm(vec3{0, 1, 0} + flat(b.X) * -.10f), 11, 4.2f, dt);  // in the air he keeps her level
+  c.contact[0] = c.contact[1] = c.contact[2] = c.contact[3] = wet > 0;
+  c.rpm = damp(c.rpm, run ? 800 + (MOTOR[c.kind].red - 800) * std::min(1.08f, .12f * fabsf(c.thr) + lerp(.34f, .92f, sat(a / s.vmax)) * fabsf(c.thr) + (wet > .1f ? 0 : .35f * fabsf(c.thr))) : 0, wet > .1f ? 5 : 11, dt);
+  // what one sees of it: spray from the forefoot, foam along the sides, a white road behind the screw
+  k.slam += dt;
+  const bool seen_ = len(c.p - hero.p) < 160;
+  Rng &r = debris.r;
+  if (worst > 2.6f && k.slam > .35f && wy > -1e8f) {
+    k.slam = 0;
+    const float h = sat((worst - 2) / 6);
+    if (seen_) {
+      for (float z : {-1.f, 1.f}) fx.burst(b.world({s.half.x * .35f, -.1f, z * s.half.z}), c.v * .55f + b.Z * (z * (2 + 3 * h)) + vec3{0, 1.6f + 2.4f * h, 0}, 8 + (int)(16 * h), 1.3f, {.86f, .93f, 1}, .6f, .028f, Fx::DROP, 9.8f, .9f);
+      fx.foam({b.O.x, wy, b.O.z}, s.half.x * .5f, .4f);
+    }
+    noiseAt(SX_SPLASH, b.G, .10f + .35f * h, 1.25f);
+    if (worst > 9) c.health = std::max(0.f, c.health - (worst - 9) * .02f);
+  }
+  if (seen_ && wet > .05f && a > 1.2f && wy > -1e8f) {
+    k.wake -= a * dt, k.spray -= a * dt;
+    if (k.wake < 0) {
+      k.wake = lerp(.55f, 1.15f, sat(a / 20));
+      const float u = sat(a / 14);
+      fx.foam(vec3{0, wy, 0} + flat(b.world({-s.half.x - .3f, 0, r.r(-.3f, .3f) * s.half.z})), s.half.z * lerp(.45f, .75f, u), .18f + .28f * u * (.4f + .6f * sat(c.thr + .3f)));
+      for (float z : {-1.f, 1.f}) fx.foam(vec3{0, wy, 0} + flat(b.world({s.axR + r.r(0, .8f), 0, z * s.half.z * (1.05f + .25f * u)})), s.half.z * .30f, .10f + .22f * u);
+    }
+    if (k.spray < 0 && a > t.hump * .7f) {
+      k.spray = .8f;
+      const float u = sat(a / s.vmax), x = lerp(s.half.x * .55f, -s.half.x * .1f, plane);
+      for (float z : {-1.f, 1.f})
+        fx.burst(b.world({x, -.08f, z * s.half.z * .92f}), c.v * .45f + b.Z * (z * (1.6f + 3.2f * u)) + vec3{0, .8f + 1.6f * u, 0}, 2 + (int)(4 * u * t.spray), .8f, {.86f, .93f, 1}, .42f, .020f * t.spray + .006f, Fx::DROP, 9.8f, .55f);
+    }
+  }
+  meetShips(b, k);
+  // nobody at the wheel and no way on her: she lies where she is
+  k.still = c.driver == DR_NONE && a < .25f && fabsf(side) < .25f && wet > .5f && b.Y.y > .9f && !dead ? k.still + dt : 0;
+  if (k.still > 2) {
+    c.mode = VM_PARKED, c.v = c.w = {0, 0, 0}, c.p.y = wy, c.q = qaxis({0, 1, 0}, -c.yaw());
+    k.still = 0;
+  }
+  c.lights = (c.lights & ~(VL_BRAKE | VL_HEAD | VL_REVERSE | VL_HORN | VL_FIRE)) | (gEnv.lamps() && run ? VL_HEAD : 0) | (c.in.horn ? VL_HORN : 0);
+  if (k.sink > .98f && b.O.y < wy - 6) c.on = false;
+}
+
+// Something the blades have met. They do not cut: they break, and what is left shakes the machine.
+static void bladeStrike(Vehicle &c, Craft &k, vec3 at, vec3 d, float how) {
+  if (k.strike > 0) return;
+  k.strike = .13f;
+  c.health = std::max(0.f, c.health - .13f * how);
+  c.blame = c.driver == DR_NONE ? DR_NONE : c.driver;
+  c.v -= d * (3.2f * how);
+  c.w += cross(vec3{0, 1, 0}, d) * (-.8f * how) + vec3{0, debris.r.r(-1, 1) * how, 0};
+  k.turn *= 1 - .16f * how;
+  fx.sparks(at, d * -5.f, 16);
+  noiseAt(SX_CRASH, at, .7f, 1.5f);
+  c.hitT = 0, c.hitV = 6 * how;
+  gEvents.push(EV_CRASH, at, 7 * how, c.id, 0);
+}
+static void heliStep(Shell &b, float dt) {
+  Vehicle &c = *b.c;
+  Craft &k = craftOf(c);
+  const VehSpec &s = c.s();
+  const float wy = waterY(b.O.x, b.O.z);
+  const bool dead = c.wrecked || c.health <= 0, soaked = c.wetT > 1.2f, run = c.driver != DR_NONE && !dead && !soaked;
+  c.engine = run;
+  k.strike -= dt;
+  k.turn += clampf((run ? 1.f : 0.f) - k.turn, -dt / (dead ? 3.5f : 8), dt / 3.6f);
+  k.angle = fmodf(k.angle + k.turn * 40 * dt, TAU), k.tail = fmodf(k.tail + k.turn * 170 * dt, TAU);
+  const float fit = lerp(.62f, 1.f, sat(c.health / .35f)), power = smooth(.62f, .96f, k.turn) * (dead ? .45f : fit);
+  for (int i = 0; i < 3; i++) k.asked[i] = damp(k.asked[i], !run ? 0 : i == 0 ? c.in.thr : i == 1 ? c.in.lift : c.in.steer, i == 2 ? 5 : 3.2f, dt);
+  c.steer = k.asked[2] * .4f;
+  const Ground g = W.ground(b.O.x, b.O.z, b.O.y + .8f);
+  const float floor_ = std::max(g.y, wy), high = std::max(0.f, b.O.y - floor_);
+  c.v.y -= CAR_G * dt;
+  // the skids: four springs on whatever is firm under them
+  k.down = 0;
+  for (int i = 0; i < 4; i++) {
+    const vec3 p = b.world({i < 2 ? 1.45f : -1.35f, 0, i & 1 ? 1.04f : -1.04f});
+    const Ground q = W.ground(p.x, p.z, p.y + .7f);
+    const float in = q.y - p.y;
+    c.contact[i] = in > -.02f;
+    if (in <= 0) continue;
+    k.down++;
+    const vec3 v = b.vel(p), t = v - q.n * dot(v, q.n);
+    if (const float vn = -v.y; vn > 4.6f && c.hitT > .2f) {
+      c.hitT = 0, c.hitV = vn;
+      c.health = std::max(0.f, c.health - (vn - 4) * (vn - 4) * .012f);
+      noiseAt(SX_CRASH, p, clampf(vn * .05f, .2f, .8f), .9f);
+      gEvents.push(EV_CRASH, p, vn, c.id, 0);
+      fx.dust(p, {0, .5f, 0}, .5f);
+    }
+    const float N = std::min(CAR_G * .25f * in / .05f, 30.f) - v.y * 3.2f;
+    b.push(p, vec3{0, std::max(0.f, N) * dt * s.mass, 0} - t * (std::min(2.6f * dt, .24f) * s.mass * (1 - .7f * power * sat(k.asked[1]))));
+  }
+  const bool sits = k.down > 1;
+  // What he asks for is a speed over the ground, and the machine leans as far as it takes to get it. Hands off, it slows down and hangs in the air.
+  const vec3 F = norm(flat(b.X) + vec3{1e-4f, 0, 0}), S{-F.z, 0, F.x}, v = flat(c.v);
+  const float fw = k.asked[0], sp = len(v), slide = c.in.lean;
+  const vec3 want = F * (fw * (fw > 0 ? s.vmax : 15.f)) + S * (slide * 15);
+  vec3 ac = (want - v) * (fabsf(fw) + fabsf(slide) > .1f ? .85f : .50f);
+  if (const float l = len(ac), most = 8.5f; l > most) ac = ac * (most / l);
+  if (sits && k.asked[1] < .05f) ac = {0, 0, 0};
+  const float cd = 4.6f / (s.vmax * s.vmax);
+  const vec3 lean = norm(ac * (sits ? .3f : 1.f) + v * (sp * cd) + vec3{sinf(gTime * 1.3f + c.id) * .16f, CAR_G, cosf(gTime * 1.7f) * .16f} * 1.f);
+  if (power > .02f && !(sits && k.asked[1] < .05f)) rightUp(c, b.Y, lean, 9.5f * power, 4.8f * power, dt);
+  const float yaw = k.asked[2] * lerp(1.7f, .95f, sat(sp / 40)), turn = -dot(c.w, b.Y);
+  if (!sits || k.asked[1] > .05f) c.w -= b.Y * ((yaw - turn) * std::min(1.f, 3.4f * dt) * power);
+  if (c.health < .16f && !dead && !sits) c.w -= b.Y * (3.2f * sat((.16f - c.health) / .1f) * dt);  // the tail rotor gives out: it begins to turn on its own
+  if (dead && !sits) c.w -= b.Y * (3.0f * dt);
+  // climbing, sinking; the air under the blades cushions a landing, and gets too thin far above the roofs
+  float vy = k.asked[1] * (k.asked[1] > 0 ? 9.f : 10.f);
+  if (vy > 0) vy *= smooth(360, 300, b.O.y);
+  if (vy < 0) vy = std::max(vy, -(1.1f + high * .75f));
+  if (dead) vy = -14;
+  if (power > .02f) {
+    float ay = clampf((vy - c.v.y) * 2.1f, -7, 7.5f);
+    const float T = sits && k.asked[1] < .05f ? CAR_G * .30f * power : (CAR_G + ay) * power / std::max(.5f, b.Y.y);
+    c.v += b.Y * (T * dt);
+  }
+  c.v -= v * (sp * cd * dt);
+  c.v.y -= c.v.y * .05f * dt;
+  c.w *= 1 - .25f * dt;
+  // the blades sweep a disc of five metres round the mast: two feelers a tick, over a dozen ticks all the way round
+  if (k.turn > .25f) {
+    const vec3 hub = b.world(HUB);
+    for (int i = 0; i < 2; i++) {
+      const float q = TAU * ((lround(gTime * 120.) * 5 + i * 12) % 24) / 24.f;
+      const vec3 d = b.X * cosf(q) + b.Z * sinf(q);
+      if (const float t = W.sight(hub, d, ROTOR_R, true); t < ROTOR_R - .12f) bladeStrike(c, k, hub + d * t, flat(d), k.turn);
+    }
+    const vec3 end = b.world({-6.5f, 2.3f, 0}), from = b.world({-2.6f, 1.95f, 0}), e = end - from;
+    if (const float L = len(e), t = W.sight(from, e / L, L, true); t < L - .1f) {
+      bladeStrike(c, k, from + e / L * t, e / L, .7f);
+      c.w -= b.Y * (dot(cross(b.X * -1.f, vec3{0, 1, 0}), flat(c.v)) * .05f);
+    }
+  }
+  if (b.O.y < wy + .1f) {  // it cannot swim
+    if (c.wetT == 0) {
+      fx.splash({b.O.x, wy, b.O.z}, clampf(1 + fabsf(c.v.y) * .2f, 1, 3), v);
+      noiseAt(SX_SPLASH, b.G, 1, .8f);
+      gEvents.push(EV_SPLASH, b.O, -c.v.y, c.id, c.driver);
+    }
+    c.wetT += dt;
+    const float deep = sat((wy + .4f - b.O.y) / 2.2f), full = sat(c.wetT / 9);
+    c.v.y += (CAR_G * deep * lerp(1.35f, .72f, full) - c.v.y * 2.4f * deep) * dt;
+    c.v *= 1 - .9f * deep * dt;
+    c.w *= 1 - 1.6f * deep * dt;
+    c.w += b.X * (.35f * full * dt);
+  }
+  // It has come down as a wreck, or somebody has flown it into a wall
+  if (dead && !c.wrecked && (k.down || c.hitT < .1f || b.O.y < wy)) cars.explode(c.id, c.blame);
+  // downwash: dust, leaves and spray in a ring that runs outwards
+  if (power > .3f && high < 16 && len(c.p - hero.p) < 150 && (k.dust -= dt) < 0) {
+    k.dust = .035f;
+    Rng &r = debris.r;
+    const float near_ = sat(1.15f - high / 16) * power, q = r.r(0, TAU), R = r.r(2.5f, 6.5f);
+    const vec3 d{cosf(q), 0, sinf(q)}, p = flat(b.O) + d * R;
+    const Ground e = W.ground(p.x, p.z, b.O.y + 1);
+    if (const float w = waterY(p.x, p.z); w > e.y) {
+      fx.foam({p.x, w, p.z}, r.r(.4f, 1.1f), .16f * near_);
+      if (r.chance(.6f)) fx.burst({p.x, w + .05f, p.z}, d * (5 * near_) + vec3{0, .9f, 0}, 3, 1.2f, {.86f, .93f, 1}, .35f, .018f, Fx::DROP, 9.8f, .6f);
+      fx.ripple(p.x, p.z);
+    } else if (b.O.y - e.y < 16) {
+      const bool soft = e.surf == SF_GRASS || e.surf == SF_DIRT;
+      if (soft || r.chance(.45f)) fx.dust({p.x, e.y + .1f, p.z}, d * (6 * near_) + vec3{0, .5f, 0}, (soft ? .8f : .35f) * near_);
+    }
+  }
+  c.rpm = k.turn * MOTOR[c.kind].red;
+  c.thr = run ? .45f + .3f * std::max(0.f, k.asked[1]) + .25f * sat(sp / s.vmax) : 0;
+  k.still = !run && k.down > 2 && k.turn < .01f && len(c.v) < .15f && len(c.w) < .15f && b.Y.y > .8f ? k.still + dt : 0;
+  if (k.still > 1) c.mode = VM_PARKED, c.v = c.w = {0, 0, 0}, k.still = 0;
+  c.lights = (c.lights & ~(VL_BRAKE | VL_HEAD | VL_REVERSE | VL_HORN | VL_FIRE)) | (run ? VL_HEAD : 0);
+}
+static void craftStep(Shell &b, float dt) { b.c->s().boat() ? boatStep(b, dt) : heliStep(b, dt); }
+static void moored(vec3 &p, quat &q) {
+  const float e = 1.4f;
+  const vec3 f = qrot(q, {e, 0, 0}), r = qrot(q, {0, 0, e});
+  auto h = [&](vec3 d) { return swellAt(p.x + d.x, p.z + d.z); };
+  q = qnorm(qmul(qmul(q, qaxis({0, 0, 1}, (h(f) - h(-f)) / (2 * e))), qaxis({1, 0, 0}, (h(-r) - h(r)) / e)));
+  p.y = waterY(p.x, p.z) + h({0, 0, 0});
+}
+static void craftWrite(const Vehicle &c, VehS &o) {
+  const Craft &k = craftOf(c);
+  o.ex[0] = k.angle, o.ex[1] = k.turn, o.ex[2] = k.tail, o.ex[3] = k.wet;
+  if (c.s().boat() && c.mode == VM_PARKED) {  // at its mooring it rides on the swell
+    moored(o.p, o.q);
+  }
+}
+
+// ---- drawing them ----
+static const vec3 JET_BARS{.38f, .86f, 0};
+static quat jetBars(float steer) { return qmul(qaxis({0, 0, 1}, .42f), qaxis({0, 1, 0}, -steer * .55f)); }
+static Skel jetSkel(const VehS &o) {  // astride, bent forward, hands on the bars
+  const VehSpec &s = VEH[o.kind];
+  BikeFrame R{o.p, o.q};
+  BodyIn b;
+  const vec3 fw = R.dir({1, 0, 0}), up = R.dir({0, 1, 0}), rt = R.dir({0, 0, 1});
+  const float turn = o.steer, hard = sat(o.thr);
+  b.pelvis = R.at(s.seat + vec3{0, .10f, 0});
+  b.spine = norm(up + fw * (.50f + .16f * hard) + rt * (turn * .30f));
+  b.up = up;
+  b.hipR = b.shR = rt;
+  b.look = norm(fw - up * .04f + rt * (turn * .5f));
+  for (int q = 0; q < 2; q++) {
+    const float z = q ? 1.f : -1.f;
+    const vec3 bar = JET_BARS + qrot(jetBars(turn), {.022f, .059f, z * .335f}), pal = norm(vec3{.30f, -.95f, 0});
+    (q ? b.anR : b.anL) = R.at({-.02f, .30f + ANKLE, z * .36f});
+    (q ? b.toeR : b.toeL) = R.at({.14f, .30f + .02f, z * .40f});
+    (q ? b.upR : b.upL) = up;
+    (q ? b.kneeR : b.kneeL) = R.dir({.55f, .9f, z * .55f});
+    (q ? b.elbR : b.elbL) = R.dir({-.5f, -.5f, z * .8f});
+    (q ? b.haR : b.haL) = R.at(bar - pal * .055f - vec3{.035f, 0, 0});
+    (q ? b.pmR : b.pmL) = R.dir(pal) * .125f;
+  }
+  return solveBody(b);
+}
+static Skel craftSkel(const VehS &o, const Look &L) { return o.kind == VK_JETSKI ? jetSkel(o) : carSkel(o, L, 0, 0); }
+static void drawCraft(const VehS &o, const Snap &s, const View &v, float D, MB &people) {
+  craftArt.make();
+  const auto &P = craftArt.part[craftIdx(o.kind)];
+  const VehSpec &sp = VEH[o.kind];
+  const float Z = D * tanf(v.fov * .5f) / .55f / R.q().near, night = gEnv.night();
+  const int q = Z < 26 ? 2 : Z < 95 ? 1 : 0;
+  const float char_ = sat(o.burn * 1.4f);
+  const mat4 X = mTrans(o.p) * mQuat(o.q);
+  const vec3 c = lerp(o.col, vec3{.030f, .026f, .024f}, char_ * .94f);
+  const vec4 tint = char_ > .6f ? vec4{1, 1, 1, -char_} : vec4{c.x, c.y, c.z, 1}, plain = char_ > .6f ? tint : vec4{1, 1, 1, 0};
+  auto put = [&](int i, const mat4 &M, vec4 col) {
+    if (P[i][q].n) R.inst(&P[i][q], M, col);
+  };
+  put(CP_BODY, X, tint);
+  if (char_ < .5f) put(CP_GLASS, X, plain);
+  if (o.lights & VL_HEAD && night > .1f) {
+    put(CP_NIGHT, X, plain);
+    if (D < 90 && sp.heli() && fmodf(s.t, 1.2f) < .08f) R.light(o.p + qrot(o.q, vec3{-6.8f, 3.4f, 0}), {3, 2.8f, 2.4f}, 10);
+  }
+  if (sp.boat()) {
+    if (o.kind == VK_JETSKI) {
+      put(CP_BARS, X * mTrans(JET_BARS) * mQuat(jetBars(o.steer)), plain);
+    } else if (Z < 32) {
+      const WheelPose w = steeringWheel(o.kind);
+      mat4 sc;
+      sc.m[0] = sc.m[5] = sc.m[10] = w.r;
+      R.inst(&carArt.helm, X * mTrans(w.c) * mQuat(qmul(qaxis({0, 0, 1}, -asinf(w.n.y)), qaxis({1, 0, 0}, -o.steer * 2.6f))) * sc);
+    }
+    if (o.kind == VK_HARBOR && o.lights & VL_SIREN && char_ < .5f) {
+      const float fl = fmodf(s.t * 2.1f, 1.f);
+      if (fmodf(fl * 6, 1.f) < .55f) put(fl < .5f ? CP_RED : CP_BLUE, X, plain), R.light(o.p + qrot(o.q, vec3{.5f, 2.6f, fl < .5f ? -.4f : .4f}), (fl < .5f ? vec3{1, .08f, .06f} : vec3{.10f, .22f, 1}) * lerp(1.2f, 5.f, night), 17);
+    }
+    if (o.lights & VL_HEAD && night > .15f && D < 130) R.light(o.p + qrot(o.q, vec3{sp.half.x + .1f, .9f, 0}), vec3{1, .93f, .78f} * (night * 3.2f), 26, norm(qrot(o.q, {1, -.10f, 0})), .92f);
+  } else {
+    const float fast = smooth(.35f, .75f, o.ex[1]);  // blades one can count, or what the eye makes of them
+    const mat4 M = X * mTrans(HUB), T = X * mTrans(TAIL_HUB);
+    if (fast < .98f) put(CP_ROTOR, M * mQuat(qaxis({0, 1, 0}, o.ex[0])), plain), put(CP_TAIL, T * mQuat(qaxis({0, 0, 1}, o.ex[2])), plain);
+    if (fast > .02f && char_ < .5f) {
+      put(CP_BLUR, M * mQuat(qaxis({0, 1, 0}, -s.t * 7.3f)), plain), put(CP_TAILBLUR, T * mQuat(qaxis({0, 0, 1}, s.t * 9.1f)), plain);
+      if (fast > .98f && Z < 60) put(CP_ROTOR, M * mQuat(qaxis({0, 1, 0}, o.ex[0])), {1, 1, 1, 0});
+    }
+    if (o.lights & VL_HEAD && night > .15f && D < 200) R.light(o.p + qrot(o.q, vec3{2.1f, .5f, 0}), vec3{1, .95f, .82f} * (night * 7), 60, norm(qrot(o.q, {1, -.55f, 0})), .90f);
+  }
+  if (o.lights & VL_FIRE && D < 160) {
+    const float left_ = o.burn > 1 ? o.burn - 1 : 1;
+    for (int i = 0; i < 6; i++) fx.torch(o.p + qrot(o.q, vec3{lerp(-.75f, .55f, i / 5.f) * sp.half.x, bodyTop(o.kind, 0) - .15f, (i & 1 ? .35f : -.35f) * sp.half.z}), .8f + .3f * (i & 1), left_ * smooth(i * .1f, i * .1f + .2f, sat(o.burn) + .04f), i * 7.3f + o.gen % 50);
+    R.light(o.p + vec3{0, sp.cy + 1, 0}, vec3{1, .42f, .10f} * (2.6f + .7f * sinf(s.t * 23)), 13);
+  }
+  if (Z < 40 && o.driver >= 0 && char_ < .5f) {
+    const bool me = o.driver == DR_PLAYER;
+    if (!me || s.flags & SNF_HIDE) {
+      const Look l = CarArt::crewLook(o.gen, o.driver);
+      drawPerson(people, craftSkel(o, l), l, Z < 7 ? 0 : 1);
+    }
+  }
 }
 
 // ============================================================================
@@ -53177,7 +54265,7 @@ struct Pilot {
   static Can can(const Vehicle &c, bool rude) {
     const VehSpec &s = c.s();
     Can k;
-    k.two = s.cls != VC_CAR;
+    k.two = s.two();
     float wet = 1 - .24f * gEnv.wet;
     k.lat = k.two ? BG * BTUNE[bikeIdx(c.kind)].turn * tanf(BTUNE[bikeIdx(c.kind)].lean) * (rude ? .56f : .36f) * wet
                   : CAR_G * s.grip * (rude ? .70f : .46f) * wet *
@@ -53194,7 +54282,7 @@ struct Pilot {
   static float wheel(const Vehicle &c, float k) {
     const VehSpec &s = c.s();
     float v = std::max(1.f, fabsf(c.speed())), wb = s.axF - s.axR;
-    if (s.cls != VC_CAR) {
+    if (s.two()) {
       const BikeTune &t = BTUNE[bikeIdx(c.kind)];
       float gl = BG * t.turn, lock = tanf(t.steer), lim = std::min(t.lean, atanf(v * v * lock / (wb * gl)));
       return clampf(atanf(v * v * k / gl) / std::max(lim, .02f), -1, 1);
@@ -56202,7 +57290,7 @@ struct Life {
   // What the owner has to say depends on what he has just lost.
   static const Lines &robbed(int car) {
     const int k = car >= 0 ? cars.v[car].kind : 0;
-    return k >= VK_SPORTBIKE ? L_JACKBIKE : k == VK_BUS ? L_JACKBUS : k == VK_TRUCK || k == VK_VAN ? L_JACKTRUCK : k == VK_POLICE ? L_JACKCOP : L_JACKED;
+    return VEH[k].two() ? L_JACKBIKE : k == VK_BUS ? L_JACKBUS : k == VK_TRUCK || k == VK_VAN ? L_JACKTRUCK : k == VK_POLICE ? L_JACKCOP : L_JACKED;
   }
   // Puts somebody on the ground here who was somewhere else until now: a driver pulled out of his car. from: his pose this instant; car: what he fell out of.
   int eject(vec3 p, float yaw, const Look &k, const Skel *from = nullptr, vec3 v = {0, 0, 0}, int car = -1) {
@@ -58191,9 +59279,10 @@ struct Actor {  // slot k is person NPC_N + k for everybody else (life.npc, Snap
     BOARD,
     POST,
     FLEE,
-    MARCH
+    MARCH,
+    DECK
   };  // walking his round or standing about; after the player; back to his car; keeping to a spot and shooting from there; running for his life; on his way to
-      // `post`, whoever may be about: a job has sent him there
+      // `post`, whoever may be about: a job has sent him there; on the foredeck of a launch
   bool on = false, hostile = false, out = false;
   int id = 0, role = AR_COP, job = BEAT, unit = -1, weapon = WP_PISTOL, rag = -1, turn = 0, blow = 0, shots = 0,
       block = -1;  // out: he will not get up again. unit: the car he belongs to. turn: which way round he goes about an obstacle
@@ -58214,6 +59303,7 @@ struct Squad {  // a car with people in it who act together
   uint32_t gen = 0;
   Pilot pilot;
   float t = 0, still = 0, fire = 2, over = 0, toT = 0, wound = 0, daze = 0;  // wound: what whoever sits in front has taken; daze: nobody steers for a moment
+  float way = 0, look = 0, hold = 0, tack = 0;  // a launch: the heading it has chosen, seconds until it chooses again; how long it has lain alongside him; its own clock
   vec3 to, was;  // crew: how many are inside; boots: a Boot Boy's crew; rank: 0 the closest pursuer; foe: vehicle it is after, -1 the player; CROOK: runs from
                  // the police; ANSWER: somebody has called them to that place. was: velocity a tick ago
 };
@@ -58247,7 +59337,7 @@ struct Police {
   float unseen = 0, evade = 0, shown = 0, armed = 0, fought = 0, crimeT[4] = {}, spawnT = 0, blockT = 12, heliT = 0, rankT = 0, crookT = 140, answerT = 0,
         hurtT = 0, hp0 = 1, talkT = 0, beatT = 0;
   uint32_t known = 0;
-  float gasT = 0, stillT = 0;  // until the next canister of gas; how long he has stayed where he is
+  float gasT = 0, stillT = 0, seaT = 0;  // until the next canister of gas; how long he has stayed where he is; until the next launch may come
   vec3 stillAt;
   int shooters = 0, melee = 0, quick = 0;
   long tick = 0;
@@ -58314,6 +59404,9 @@ struct Police {
   void act(int k, float dt);
   void brawl(int k, vec3 h, float d, float dt);
   void shootout(int k, vec3 h, float d, float dt);
+  void reload(Actor &n, float dt);
+  void fireOn(int k, float d, float dt);
+  void deck(int k, float dt);
   void go(Actor &n, vec3 to, float sp, float dt, bool face = true);
   vec3 course(Actor &n, vec3 d, float L);
   void shoot(int k);
@@ -58327,6 +59420,9 @@ struct Police {
   }
   int unit(int kind, vec3 p, float yaw, int crew, int task);
   void drive(int i, float dt);
+  void sail(int i, float dt);
+  float fairway(const Vehicle &c, float want, float L);
+  void launches(float dt);
   void getOut(int i);
   void dispatch(float dt);
   bool spot(float r0, float r1, int side, vec3 &p, float &yaw);
@@ -60844,7 +61940,7 @@ struct Player {
     c.locked = false;
     c.in = VehCtl();
     hero.veh = target;
-    mode(c.s().cls == VC_CAR ? PM_CAR : PM_BIKE);
+    mode(c.s().two() ? PM_BIKE : PM_CAR);
     wire = c.engine || c.s().cls == VC_BICYCLE ? 0 : .5f;
     c.engine = c.s().cls != VC_BICYCLE;
     if (wire > 0) snd.play(SX_START, .7f);
@@ -61138,7 +62234,7 @@ struct Player {
         vec3 cv = carVel(c, at);
         float close = dot(cv - hero.v, f), own = dot(cv, f);
         if (close > 3.4f && own > 2.4f) {
-          bool two = c.s().cls != VC_CAR;
+          bool two = c.s().two();
           hero.hurt(std::max(0.f, close - 4) * (two ? .018f : .030f));
           gEvents.push(EV_PED_HIT, at, close, -2, c.driver);
           shake = std::max(shake, sat(close / 12));
@@ -61545,9 +62641,9 @@ struct Player {
       if (fast) fx.burst({q.x, wy, q.z}, vec3{0, .9f, 0}, 4, .6f, {.86f, .93f, 1}, .5f, .014f, Fx::DROP, 9.8f, .4f);
     }
     if ((in.hit[K_OLLIE] || (wl > .1f && fmodf(clock, .2f) < dt)) && climbOut(wl > .1f ? norm(w) : yawDir(hero.yaw))) return;
-    if (in.hit[K_ENTER]) {
-      nearVeh = canEnter();
-    }
+    nearVeh = canEnter();
+    if (nearVeh >= 0 && !cars.v[nearVeh].s().boat()) nearVeh = -1;  // nobody gets into a car from the water
+    if (in.hit[K_ENTER] && sinceMode > .3f && nearVeh >= 0) beginEnter(nearVeh);
   }
   // Up a bank, a pier or the river wall. The land's own edge has no solid, so it is found by its height.
   bool climbOut(vec3 d) {
@@ -62491,7 +63587,7 @@ struct Player {
   vec3 stallP;
   float stallT = 0;
   bool swapped = false;  // where he last made headway on his way to a door
-  static bool twoWheels(const Vehicle &c) { return c.s().cls != VC_CAR; }
+  static bool twoWheels(const Vehicle &c) { return c.s().two(); }
   float homeSide(const Vehicle &c) const { return c.s().door.z < 0 ? -1.f : 1.f; }
   vec3 doorLocal(const Vehicle &c, float sd) const {
     const VehSpec &s = c.s();
@@ -62535,6 +63631,28 @@ struct Player {
     target = i;
     stage = S_WALK;
     stT = 0;
+    if (c.s().boat()) {  // over the rail from where he is, a quay or the water
+      stage = S_IN;
+      st0 = hero.p;
+      sitD = .42f + .10f * len(c.p - hero.p);
+      mode(PM_ENTER);
+      act = A_MOVE;
+      aiming = false;
+      aimW = 0;
+      blend(.12f);
+      oldMode = c.mode;
+      if (c.driver > 0) {  // whoever is at the wheel goes over the side
+        jacked = true;
+        const Look who = crewOf(c);
+        const Skel seat = seated(c, who);
+        c.driver = DR_NONE;
+        gEvents.push(EV_JACK, c.p, 0, i, 0);
+        life.eject(c.at({0, 0, side * (c.s().half.z + .8f)}), c.yaw(), who, &seat, c.v + c.right() * (side * 3.2f) + vec3{0, 1.6f, 0}, i);
+        snd.play(SX_SHOUT, .7f, 0, who.fem ? 1.6f : 1);
+      }
+      snd.play(SX_PUSH, .4f, 0, .9f);
+      return;
+    }
     sitD = twoWheels(c) ? .40f : side == h ? .48f : .74f;  // from the other side he has to slide across
     mode(PM_ENTER);
     act = A_MOVE;
@@ -62818,10 +63936,14 @@ struct Player {
       c.in = VehCtl();
       c.in.hand = true;
       hero.p = lerp(st0, c.p, smooth(0, D, stT));
+      if (c.s().boat()) hero.p.y += .5f * sinf(PI * sat(stT / D));
       hero.yaw = lerpAng(hero.yaw, c.yaw(), 1 - expf(-12 * dt));
       if (stT > D) {
         takeWheel();
-        if (!two) snd.play(SX_DOOR, .6f, 0, .9f);
+        if (c.s().boat())
+          c.w += c.fwd() * (side * .5f), snd.play(SX_LAND, .5f, 0, .8f);
+        else if (!two)
+          snd.play(SX_DOOR, .6f, 0, .9f);
       }
     }
   }
@@ -62851,8 +63973,12 @@ struct Player {
   void beginExit() {
     Vehicle &c = cars.v[hero.veh];
     const float v = len(c.v);
-    if (v > (twoWheels(c) ? 4.5f : 6.5f)) {
+    if (v > (twoWheels(c) ? 4.5f : 6.5f) || (c.s().heli() && !(c.contact[0] || c.contact[1] || c.contact[2] || c.contact[3]))) {
       bailOut();
+      return;
+    }
+    if (c.s().boat()) {
+      ashore(c);
       return;
     }
     bool up = c.up().y > .5f;
@@ -62938,6 +64064,48 @@ struct Player {
       shift(q);
     }
   }
+  // Off a boat: onto a quay, a deck or a bank if one is within a step, else into the water beside it.
+  void ashore(Vehicle &c) {
+    const int i = hero.veh;
+    const Skel k = sk;
+    const float y = c.yaw();
+    vec3 best;
+    float bd = 1e9f;
+    for (float R : {.7f, 1.4f, 2.1f, 2.8f})
+      for (int a = 0; a < 16; a++) {
+        const float q = TAU * a / 16;
+        const vec3 n{cosf(q), 0, sinf(q)}, h = c.s().half, l{clampf(n.x * 9, -h.x * .8f, h.x * .8f), 0, clampf(n.z * 9, -h.z, h.z)};
+        vec3 p = c.at(l) + flat(c.dir(n)) * R;
+        if (const vec3 in = c.local(p); fabsf(in.x) < h.x + .25f && fabsf(in.z) < h.z + .25f) continue;  // her own deck is no shore
+        p.y = floorAt(p, c.p.y + 3.3f);
+        if (p.y < waterY(p.x, p.z) + .05f || p.y > c.p.y + 3.2f || !roomAt(p, i) || !W.clear(vec3{c.p.x, std::max(p.y, c.p.y) + 1.0f, c.p.z}, p + vec3{0, 1.0f, 0})) continue;
+        const float d = R + .4f * fabsf(p.y - c.p.y) - .8f * dot(flat(c.dir(n)), norm(flat(hero.look)));
+        if (d < bd) bd = d, best = p;
+      }
+    c.driver = DR_NONE;
+    c.in = VehCtl();
+    gEvents.push(EV_EXIT, c.p, 0, i, 0);
+    ignoreCar = i;
+    if (bd < 1e8f) {
+      toFoot(best, atan2f(best.z - c.p.z, best.x - c.p.x));
+      slide = k.j[J_PELVIS] - hero.p - vec3{0, .9f, 0};
+      loc = moved(k, hero.p + slide, hero.yaw, {0, 0, 0}, 0);
+      blend(.5f);
+      ignoreT = .6f;
+      snd.play(SX_PUSH, .4f, 0, .9f);
+      return;
+    }
+    side = dot(c.right(), flat(hero.look)) > 0 ? 1.f : -1.f;
+    hero.veh = -1;
+    hero.p = c.at({c.s().seat.x, 0, side * (c.s().half.z + .55f)});
+    hero.p.y = waterY(hero.p.x, hero.p.z) - 1.1f;
+    hero.yaw = y;
+    loc = moved(k, hero.p, y, {0, 0, 0}, 0);
+    vy = -3.5f;
+    hv = flat(c.v);
+    swim0();
+    ignoreT = 1.2f;
+  }
   float closeT = 0;
   int closing = -1;
   void bailOut() {  // out of a moving car: hits the road at the speed it was doing
@@ -63008,10 +64176,10 @@ struct Player {
     }
     wire = std::max(0.f, wire - dt);
     if (c.door != 0) c.door = sgn(c.door) * std::max(0.f, fabsf(c.door) - dt * 3.6f);
-    const bool two = c.s().cls != VC_CAR, air = !(c.contact[0] || c.contact[1] || c.contact[2] || c.contact[3]);
+    const bool two = c.s().two(), air = !(c.contact[0] || c.contact[1] || c.contact[2] || c.contact[3]);
     VehCtl k;
     float v = c.speed(), go_ = in.go();
-    if (smash(c, v, two)) return;
+    if (smash(c, v, two || c.s().craft())) return;
     if (wire <= 0 && !hero.dead) {
       if (go_ > 0) {
         if (v < -1.5f)
@@ -63029,16 +64197,22 @@ struct Player {
     k.steer = in.side();
     k.hand |= in.down[K_OLLIE];
     k.jump = in.down[K_OLLIE];
-    k.horn = in.down[K_HORN] && c.kind != VK_POLICE;
-    if (in.hit[K_HORN] && c.kind == VK_POLICE) c.siren = !c.siren;
+    k.horn = in.down[K_HORN] && !patrol(c.kind);
+    if (in.hit[K_HORN] && patrol(c.kind)) c.siren = !c.siren;
     if (k.horn && in.hit[K_HORN]) gEvents.push(EV_HORN, c.p, 1, c.id, 0);
     k.lean = two ? (in.down[K_MANUAL] || in.down[K_X] ? 1.f : air ? -go_ : 0) : 0;
     if (in.hit[K_RESET] && len(c.v) < 3 && c.up().y < .7f) {  // else it loads, see mounted
       vec3 f = flat(c.fwd());
       if (len(f) < .1f) f = {1, 0, 0};
       c.q = qbasis(norm(f), {0, 1, 0});
-      c.p.y = floorAt(c.p, c.p.y + 1.5f) + .35f;
+      c.p.y = std::max(floorAt(c.p, c.p.y + 1.5f), c.s().boat() ? waterY(c.p.x, c.p.z) : -1e9f) + .35f;
       c.v = c.w = {0, 0, 0};
+    }
+    if (c.s().boat()) k.thr = go_, k.brk = 0;  // there are no brakes: he goes astern
+    if (c.s().heli()) {  // ahead and back by leaning, SPACE and SHIFT up and down; with a gamepad the triggers
+      k.thr = in.ahead(), k.brk = 0, k.lean = 0;
+      k.lift = in.gas != 0 ? in.gas : (in.down[K_OLLIE] ? 1.f : 0) - (in.down[K_MANUAL] ? 1.f : 0);
+      k.horn = false;
     }
     c.in = two ? bikeCtl(in, c) : k;
     mounted(in, dt);
@@ -63047,7 +64221,7 @@ struct Player {
     hero.yaw = two ? bikeHeading(c) : c.yaw();
     if (two && waterY(c.p.x, c.p.z) > c.p.y + .4f)
       thrown(c.v * .6f);
-    else if (waterY(c.p.x, c.p.z) > c.p.y + c.s().cy + c.s().half.y * .9f) {
+    else if (waterY(c.p.x, c.p.z) > c.p.y + c.s().cy + c.s().half.y * (c.s().boat() ? 1.3f : .9f)) {
       vec3 p = c.p;
       p.y = waterY(p.x, p.z) - 1.3f;
       c.driver = DR_NONE;
@@ -63265,7 +64439,7 @@ struct Player {
         sk8.pos += f * std::min(d, .15f);
         float vn = dot(sk8.vel - cv, f);
         if (vn < -SLAM) {
-          sk8.bail(c.s().cls == VC_CAR ? "Hit a car!" : "Hit a bike!");
+          sk8.bail(c.s().two() ? "Hit a bike!" : "Hit a car!");
           return;
         }
         if (vn < 0) sk8.vel -= f * (vn * 1.15f);
@@ -63655,6 +64829,11 @@ struct Player {
     vec3 q = st0;
     a = moved(a, hero.p, hero.yaw, q, hero.yaw);
     float u = sat(stT / sitD);
+    if (c.s().boat()) {
+      Skel k = blendSkel(a, s, smooth(.15f, 1, u));
+      for (vec3 &j : k.j) j.y += .45f * sinf(PI * u);
+      return k;
+    }
     return u < .42f ? blendSkel(a, d, smooth(0, .42f, u)) : blendSkel(d, s, smooth(.42f, 1, u));
   }
   void hold(BodyIn &b) const {
@@ -64210,11 +65389,7 @@ void Police::brawl(int k, vec3 h, float d, float dt) {
     snd.play(SX_SWING, .4f, 0, bat ? .8f : 1.1f);
   }
 }
-void Police::shootout(int k, vec3 h, float d, float dt) {
-  Actor &n = a[k];
-  const int most[] = {1, 1, 2, 3, 4, 5};
-  const float R = n.weapon == WP_RIFLE ? 30.f : n.weapon == WP_SHOTGUN ? 9.f : longGun(n.weapon) ? 20.f : 16.f;
-  vec3 e = norm(flat(h - n.p) + vec3{1e-3f, 0, 0});
+void Police::reload(Actor &n, float dt) {
   if (n.load > 0) {  // changing the magazine: head down, and everybody hears it
     const float t0 = n.load, D = n.weapon == WP_SHOTGUN ? 2.4f : ARMS[n.weapon].reload * 1.25f;
     n.load -= dt;
@@ -64226,6 +65401,40 @@ void Police::shootout(int k, vec3 h, float d, float dt) {
     n.load = n.weapon == WP_SHOTGUN ? 2.4f : ARMS[n.weapon].reload * 1.25f;
     if (r.chance(.4f)) say(n, "Reloading!");
   }
+}
+// His gun is up: he takes aim, and fires when it is his turn and nothing stands in the way.
+void Police::fireOn(int k, float d, float dt) {
+  static const int most[] = {1, 1, 2, 3, 4, 5};
+  Actor &n = a[k];
+  vec3 m = mark();
+  n.pitch = damp(n.pitch, atan2f(m.y - eye(n).y + .1f, std::max(1.f, d)), 9, dt);
+  n.at = m;
+  n.fire -= dt;
+  if (n.aim > .85f && n.fire <= 0 && shooters < most[std::min(5, hero.stars())] + (n.role == AR_THUG) && !hero.dead && !hero.busted &&
+      hero.mode != PM_RAGDOLL) {
+    n.open = lineFree(eye(n) - vec3{0, .24f, 0}, m, NPC_N + k);
+    if (!n.open && !hero.low && hero.mode == PM_FOOT && lineFree(eye(n), hero.p + vec3{0, 1.6f, 0}, NPC_N + k)) n.open = true;  // the head over the wall is enough
+    if (!n.open) {
+      n.fire = .4f;
+      n.think = std::min(n.think, .15f);
+      return;
+    }
+    shoot(k);
+    if (ARMS[n.weapon].automatic && n.mag > 0 && ++n.blow % (n.weapon == WP_RIFLE ? 3 : 4))
+      n.fire = .11f;
+    else {
+      n.fire = n.weapon == WP_SHOTGUN ? r.r(1.2f, 2.0f) : n.weapon == WP_RIFLE ? r.r(1.0f, 2.0f) : r.r(.95f, 1.7f);
+      if (n.weapon == WP_SHOTGUN) noiseAt(SX_PUMP, eye(n), .7f);
+      if (n.block >= 0 && r.chance(.5f)) n.duck = r.r(.9f, 1.7f);
+    }
+  }
+  if (n.fire < 1.0f && n.aim > .5f && n.open) shooters++;
+}
+void Police::shootout(int k, vec3 h, float d, float dt) {
+  Actor &n = a[k];
+  const float R = n.weapon == WP_RIFLE ? 30.f : n.weapon == WP_SHOTGUN ? 9.f : longGun(n.weapon) ? 20.f : 16.f;
+  vec3 e = norm(flat(h - n.p) + vec3{1e-3f, 0, 0});
+  reload(n, dt);
   const bool ready = n.sees && d < R * 1.7f && n.stun <= 0 && n.load <= 0;
   n.aim = damp(n.aim, ready && n.duck <= 0 ? 1.f : 0.f, 9, dt);
   n.duck -= dt;
@@ -64268,29 +65477,7 @@ void Police::shootout(int k, vec3 h, float d, float dt) {
   }
   n.yaw = lerpAng(n.yaw, atan2f(e.z, e.x), 1 - expf(-10 * dt));
   go(n, n.job == Actor::POST ? n.p : n.post, len(flat(n.post - n.p)) > 3 ? 4.6f : 1.7f, dt, false);
-  vec3 m = mark();
-  n.pitch = damp(n.pitch, atan2f(m.y - eye(n).y + .1f, std::max(1.f, d)), 9, dt);
-  n.at = m;
-  n.fire -= dt;
-  if (n.aim > .85f && n.fire <= 0 && shooters < most[std::min(5, hero.stars())] + (n.role == AR_THUG) && !hero.dead && !hero.busted &&
-      hero.mode != PM_RAGDOLL) {
-    n.open = lineFree(eye(n) - vec3{0, .24f, 0}, m, NPC_N + k);
-    if (!n.open && !hero.low && hero.mode == PM_FOOT && lineFree(eye(n), hero.p + vec3{0, 1.6f, 0}, NPC_N + k)) n.open = true;  // the head over the wall is enough
-    if (!n.open) {
-      n.fire = .4f;
-      n.think = std::min(n.think, .15f);
-      return;
-    }
-    shoot(k);
-    if (ARMS[n.weapon].automatic && n.mag > 0 && ++n.blow % (n.weapon == WP_RIFLE ? 3 : 4))
-      n.fire = .11f;
-    else {
-      n.fire = n.weapon == WP_SHOTGUN ? r.r(1.2f, 2.0f) : n.weapon == WP_RIFLE ? r.r(1.0f, 2.0f) : r.r(.95f, 1.7f);
-      if (n.weapon == WP_SHOTGUN) noiseAt(SX_PUMP, eye(n), .7f);
-      if (n.block >= 0 && r.chance(.5f)) n.duck = r.r(.9f, 1.7f);
-    }
-  }
-  if (n.fire < 1.0f && n.aim > .5f && n.open) shooters++;
+  fireOn(k, d, dt);
 }
 
 // His round: along the pavement, now and then a stop to look about. Never over the road, and never standing in it.
@@ -64366,6 +65553,8 @@ void Police::act(int k, float dt) {
       drop(k);
       return;
     }
+  } else if (n.job == Actor::DECK) {
+    deck(k, dt);
   } else {
     const bool law = n.role != AR_THUG, wantd = law ? hero.heat > 0 : n.hostile;
     const float hv = len(flat(hero.v));
@@ -64546,7 +65735,7 @@ int Police::witness(vec3 p) {  // 0: nobody saw it, 1: passers-by, 2: the police
   for (auto &n : a)
     if (n.on && !n.out && n.role != AR_THUG && len(n.p - p) < 55 && W.clear(eye(n), p + vec3{0, 1.2f, 0})) return 2;
   for (auto &c : cars.v)
-    if (c.on && c.kind == VK_POLICE && c.driver > 0 && len(c.p - p) < 70 && W.clear(c.p + vec3{0, 1.3f, 0}, p + vec3{0, 1.2f, 0})) return 2;
+    if (c.on && patrol(c.kind) && c.driver > 0 && len(c.p - p) < 70 && W.clear(c.p + vec3{0, 1.3f, 0}, p + vec3{0, 1.2f, 0})) return 2;
   return life.witness(p, 34) > 0;
 }
 void Police::crime(float stars, int least, vec3 p, bool certain) {
@@ -64623,8 +65812,8 @@ void Police::hear() {
       crime(.8f, 3, e.p);
     } else if (e.type == EV_JACK && me) {
       crime(.9f, 1, e.p);
-      if (c && c->kind == VK_POLICE) crime(.5f, 2, e.p, true);
-    } else if (e.type == EV_ENTER && me && c && c->kind == VK_POLICE && !c->stolen)
+      if (c && patrol(c->kind)) crime(.5f, 2, e.p, true);
+    } else if (e.type == EV_ENTER && me && c && patrol(c->kind) && !c->stolen)
       crime(.5f, 2, e.p);
     else if (e.type == EV_CRASH && me && c && c->driver == DR_COP && c->id != hero.veh && e.mag > 3) {
       vec3 cv = c->v;
@@ -64727,7 +65916,7 @@ int Police::unit(int kind, vec3 p, float yaw, int crew, int task) {
   if (i == UNITS) return -1;
   if (kind == VK_VAN)
     while (((cars.gens + 1) * 2654435761u) >> 17 & 3) cars.gens++;  // a plain van without a plumber's name on it
-  int c = cars.spawn(kind, p, yaw, task == Squad::BLOCK ? VM_PARKED : VM_SIM, kind == VK_POLICE ? vec3{-1, 0, 0} : vec3{.016f, .018f, .024f});
+  int c = cars.spawn(kind, p, yaw, task == Squad::BLOCK ? VM_PARKED : VM_SIM, patrol(kind) ? vec3{-1, 0, 0} : vec3{.016f, .018f, .024f});
   if (c < 0) return -1;
   Vehicle &v = cars.v[c];
   v.driver = DR_COP;
@@ -64735,7 +65924,8 @@ int Police::unit(int kind, vec3 p, float yaw, int crew, int task) {
   v.engine = true;
   v.siren = task != Squad::PATROL;
   if (task != Squad::BLOCK) v.v = v.fwd() * 11;
-  for (float &w : v.wv) w = 11 / v.s().wheelR;
+  if (v.s().wheelR > 0)
+    for (float &w : v.wv) w = 11 / v.s().wheelR;
   Squad n;
   n.on = true;
   n.car = c;
@@ -64743,8 +65933,10 @@ int Police::unit(int kind, vec3 p, float yaw, int crew, int task) {
   n.crew = crew;
   n.task = task;
   n.fire = r.r(1, 3);
-  n.weapon = kind == VK_POLICE ? WP_PISTOL : WP_SMG;
+  n.weapon = patrol(kind) ? WP_PISTOL : WP_SMG;
   u[i] = n;
+  if (kind == VK_HARBOR)
+    if (const int k = person(AR_COP, v.at(BOW_POST), yaw, hero.stars() >= 4 ? WP_RIFLE : hero.stars() >= 3 ? WP_SMG : WP_PISTOL, i); k >= 0) a[k].job = Actor::DECK, a[k].p = v.at(BOW_POST);
   return i;
 }
 int Police::gang(int kind, vec3 p, float yaw, int crew, int weapon) {
@@ -64922,7 +66114,7 @@ void Police::drive(int i, float dt) {
   for (int w = VP_WHEEL_FL; w <= VP_WHEEL_RR; w++) wheels += c.broken >> w & 1;
   const bool dead = c.wrecked || c.health < .10f || m.over > 2 || wheels > 1 || (wheels && c.s().cls != VC_CAR);
   if ((i + tick) % 30 == 0 &&
-      (d > (m.task == Squad::BLOCK ? 420
+      (d > (m.task == Squad::BLOCK || c.s().boat() ? 560
             : hv > 10 && m.law     ? 145
                                    : 215) ||
        !tileReady(c.p) ||
@@ -64935,7 +66127,7 @@ void Police::drive(int i, float dt) {
     return;
   }
   if (dead) {
-    if (m.crew > 0 && !c.wrecked) getOut(i);
+    if (m.crew > 0 && !c.wrecked && !c.s().boat()) getOut(i);
     m.crew = c.wrecked ? 0 : m.crew;
     for (auto &n : a)
       if (n.on && n.unit == i) n.unit = -1;
@@ -64969,6 +66161,7 @@ void Police::drive(int i, float dt) {
   }
   if (m.task == Squad::BLOCK) return;
   if (c.mode == VM_PARKED) c.mode = VM_SIM;
+  if (c.s().boat()) return sail(i, dt);
   const int st = m.law ? hero.stars() : 3;
   vec3 goal = hero.p, gv = hero.v;
   float top = 26;
@@ -65160,6 +66353,125 @@ void Police::drive(int i, float dt) {
   } else if (len(flat(c.p - goal)) < 60 && v < 1.5f && m.pilot.jams > 2)
     m.toT = 0;
   c.in = m.pilot.drive(c, goal, gv, top, true, dt);
+}
+
+// ---- on the water ----
+// Is he where only a boat can follow him?
+static bool atSea() { return hero.p.y < WATER_Y + 5 && inRiver(hero.p.x) && W.ground(hero.p.x, hero.p.z, hero.p.y + 1).y < WATER_Y - 1; }
+// Deep water for r metres on every side: no shore, no pier, no ship.
+static bool seaRoom(vec3 p, float r) {
+  for (int k = 0; k < 9; k++) {
+    const vec3 q = k ? p + yawDir(k * PI / 4) * r : p;
+    if (!inRiver(q.x) || W.ground(q.x, q.z, WATER_Y + 4).y > WATER_Y - 1.2f) return false;
+  }
+  for (const Ship &s : SHIPS)
+    if (fabsf(s.x - p.x) < s.B + r && fabsf(s.z(gTime) - p.z) < s.L + r) return false;
+  return true;
+}
+// Which way? Straight there if nothing lies in between, else along the free heading nearest to that. L: how far ahead it matters.
+float Police::fairway(const Vehicle &c, float want, float L) {
+  static const float fan[] = {0, .22f, -.22f, .5f, -.5f, .85f, -.85f, 1.3f, -1.3f, 1.9f, -1.9f};
+  const vec3 o{c.p.x, WATER_Y + .35f, c.p.z};
+  const float B = c.s().half.z + .7f, now = c.yaw();
+  float best = want, least = 1e9f;
+  for (float q : fan) {
+    const vec3 d = yawDir(want + q), side = vec3{-d.z, 0, d.x} * B;
+    float f = L;
+    for (float k : {0.f, 1.f, -1.f}) f = std::min(f, W.sight(o + side * k, d, f, true));
+    for (const Ship &s : SHIPS)
+      for (float t = 4; t < f; t += 8)
+        if (const vec3 p = o + d * t; fabsf(p.x - s.x) < s.B * .5f + B + 2 && fabsf(p.z - s.z(gTime + t / 15)) < s.L * .5f + 5) f = t;
+    if (const float cost = fabsf(q) + 2.4f * (1 - f / L) + .22f * fabsf(wrapPi(want + q - now)); cost < least) least = cost, best = want + q;
+  }
+  return best;
+}
+// A launch has no road to follow and nobody can get out of it. It runs him down, lies alongside until he has no way on and takes him over the rail.
+void Police::sail(int i, float dt) {
+  Squad &m = u[i];
+  Vehicle &c = cars.v[m.car];
+  const int st = hero.stars();
+  const float d = len(flat(hero.p - c.p)), hv = len(flat(hero.v)), sp = dot(c.v, c.fwd());
+  if (st > 0 && atSea()) m.t = 0;
+  const bool home = st == 0 || m.t > 25;  // nothing to do for her, or he has been ashore for a while
+  m.task = home ? Squad::LEAVE : Squad::CHASE;
+  c.siren = !home;
+  if (!home && (i + tick) % 26 == 0 && d < 90 + 12 * st && W.clear(c.p + vec3{0, 2.2f, 0}, hero.p + vec3{0, 1, 0}) && (known == 0 || !hero.riding() || known == cars.v[hero.veh].gen + 1 || d < 25)) spotted();
+  vec3 goal;
+  float top;
+  if (home) {
+    const float mid = c.p.x > 0 ? SHORE_E + 60 : (SHORE_W + NJ_SHORE) * .5f - 60;
+    goal = c.p + norm(vec3{mid - c.p.x, 0, c.p.z < hero.p.z ? -200.f : 200.f}) * 90.f, top = 13;
+  } else if (unseen > 1.2f) {  // looks for him round the place where he was last seen
+    if ((m.toT -= dt) <= 0 || len(flat(m.to - c.p)) < 18) m.toT = 14, m.to = last + turned({1, 0, 0}, r.r(-PI, PI)) * r.r(10, std::max(20.f, gDash.searchR * .7f));
+    goal = m.to, top = 15;
+  } else {  // the nearest runs up his wake, the others come up on both sides
+    const vec3 f = hv > 2 ? flat(hero.v) / hv : norm(flat(hero.p - c.p) + vec3{.01f, 0, 0}), rt{-f.z, 0, f.x};
+    const bool gives = hv < 3 || (hero.riding() && hero.veh >= 0 && fabsf(cars.v[hero.veh].in.thr) < .1f), ram = !gives && st >= 3 && m.rank == 0 && fmodf(m.tack += dt, 9) > 4;
+    goal = hero.p + hero.v * clampf(d / 26, 0, 3) + (m.rank ? rt * ((m.rank & 1 ? 1.f : -1.f) * (gives ? 5.f : 9.f)) : vec3{0, 0, 0});
+    top = ram ? 40 : gives ? (d - 6.5f) * .5f : hv + (d - 9) * .42f;  // once he lets himself drift she comes up slowly, or she would push him on for ever
+  }
+  if ((m.look -= dt) <= 0) {
+    m.look = .2f;
+    const vec3 e = goal - c.p;
+    m.way = fairway(c, atan2f(e.z, e.x), clampf(fabsf(sp) * 2.6f, 20, 60));
+  }
+  const float off = wrapPi(m.way - c.yaw()), want = std::max(0.f, top) * (fabsf(off) > 1 ? .5f : 1.f);
+  VehCtl k;
+  k.steer = clampf(off * 2.2f, -1, 1);
+  k.thr = clampf((want - sp) * .4f, sp > 2 ? -1.f : -.3f, 1);
+  m.still = m.still > 2.5f || (fabsf(sp) < 1 && want > 4) ? m.still + dt : 0;  // aground, or her bow against a wall: she backs off
+  if (m.still > 2.5f) k.thr = -1, k.steer = -k.steer;
+  if (m.still > 5.5f) m.still = 0;
+  c.in = k;
+  if (!home && d < 9.5f && hv < 2.5f && fabsf(sp) < 5 && !hero.dead && !hero.busted && atSea()) {
+    if (static int told = 0; m.hold < .4f && m.hold + dt >= .4f && told < 4) told++, gDash.hint("Keep moving or they pull you out", 1.6f);
+    if ((m.hold += dt) > (st < 3 ? 3.4f : 2.4f) * grip) bust();
+  } else
+    m.hold = std::max(0.f, m.hold - 2 * dt);
+}
+// The man on her foredeck goes where she goes, and fires over the rail.
+void Police::deck(int k, float dt) {
+  Actor &n = a[k];
+  const Squad *m = n.unit >= 0 && u[n.unit].on ? &u[n.unit] : nullptr;
+  const Vehicle *c = m && cars.v[m->car].on && cars.v[m->car].gen == m->gen ? &cars.v[m->car] : nullptr;
+  if (!c) return drop(k);
+  n.v = c->v, n.sp = 0;
+  if (c->wrecked || c->health <= 0 || c->up().y < .5f || c->driver == DR_PLAYER) return n.unit = -1, n.job = Actor::HUNT, hit(k, n.p + vec3{0, 1, 0}, vec3{r.r(-2, 2), 3.4f, r.r(-2, 2)}, 2);  // over the side
+  n.p = c->at(BOW_POST);
+  const int st = hero.stars();
+  const vec3 e = hero.p - n.p;
+  const float d = len(e);
+  if ((k + tick) % 22 == 0) n.sees = d < 80 + 6 * st && W.clear(eye(n), hero.p + vec3{0, .9f, 0});
+  reload(n, dt);
+  const bool on_ = st > 0 && n.sees && d < 70 && !hero.dead && !hero.busted, ready = on_ && n.load <= 0 && dot(norm(flat(e)), c->fwd()) > -.6f;  // not through the wheelhouse
+  n.aim = damp(n.aim, ready ? 1.f : 0.f, 6, dt);
+  n.crouch = damp(n.crouch, .3f, 6, dt);
+  n.yaw = lerpAng(n.yaw, on_ ? atan2f(e.z, e.x) : c->yaw(), 1 - expf(-8 * dt));
+  if (ready && d < 45 && n.sayT < -7) say(n, r.chance(.5f) ? "Police! Cut your engine!" : "Stop right there!");
+  if (ready && (st >= 3 || armed > 0))
+    fireOn(k, d, dt);
+  else
+    n.pitch = damp(n.pitch, atan2f(hero.p.y - n.p.y, std::max(1.f, d)), 9, dt), n.at = mark();
+}
+// Out of the dark of the river, where he does not look.
+void Police::launches(float dt) {
+  const int st = hero.stars();
+  if ((seaT -= dt) > 0 || st < 2 || !atSea()) return;
+  seaT = 1;
+  int n = 0;
+  for (auto &q : u) n += q.on && q.law && q.crew > 0 && cars.v[q.car].s().boat();
+  if (n >= (st < 3 ? 1 : st < 5 ? 2 : 3) || room() < 2) return;
+  const float hv = len(flat(hero.v));
+  for (int k = 0; k < 40; k++) {
+    const bool meet = hv > 8 && r.chance(.65f);  // whoever runs is met from ahead, from so far off that nobody sees her begin
+    const vec3 d = meet ? turned(flat(hero.v) / hv, r.r(-.8f, .8f)) : turned({1, 0, 0}, r.r(-PI, PI)), e = d * (meet ? r.r(390, 520) : r.r(130, 300)), p{hero.p.x + e.x, WATER_Y, hero.p.z + e.z};
+    if (!meet && (dot(d, norm(flat(hero.look) + vec3{1e-3f, 0, 0})) > .2f || !::unseen(p, 110))) continue;
+    if (!seaRoom(p, 8) || !tileReady(p) || cars.nearest(p, 12) >= 0) continue;
+    if (unit(VK_HARBOR, p, atan2f(-e.z, -e.x), 1, Squad::CHASE) < 0) return;
+    if (!n && talkT <= 0) gDash.talk("DISPATCH", "He has taken to the water. Harbor Unit, cut him off."), talkT = 4;
+    seaT = 8;
+    return;
+  }
 }
 
 // Cruisers across the road where he is heading, barriers in the gaps, a spike strip on the open lane.
@@ -65373,18 +66685,19 @@ void Police::dispatch(float dt) {
     for (size_t i = 0; i < q.size(); i++) u[q[i].second].rank = (int)i;
   }
   if (st == 0) return;
+  launches(dt);
   blockT -= dt * (unseen < 1.5f);
   static const int cars_[] = {0, 1, 2, 3, 4, 7}, suvs[] = {0, 0, 0, 0, 1, 2}, vans[] = {0, 0, 0, 0, 0, 2};
   int n = unseen > 5 ? std::max(0, cars_[st] - 3) : 0, big = 0, van = 0;
   for (auto &q : u)
-    if (q.on && q.law && q.task == Squad::CHASE) {
+    if (q.on && q.law && q.task == Squad::CHASE && !cars.v[q.car].s().boat()) {
       n += q.crew > 0 || insiders((int)(&q - u)) > 0;
       big += cars.v[q.car].kind == VK_SUV;
       van += cars.v[q.car].kind == VK_VAN;
     }
   if (spawnT <= 0) {
     spawnT = .5f;
-    if (n < cars_[st]) {
+    if (n < (atSea() ? std::min(2, cars_[st]) : cars_[st])) {  // two are enough to stand on the quay
       vec3 p;
       float yaw;
       if (adopt())
@@ -65527,6 +66840,7 @@ void Police::fly(float dt) {
 // ---- tyres ----
 void Police::puncture(int car, int w) {
   Vehicle &c = cars.v[car];
+  if (c.s().wheelR <= 0) return;
   if (holesGen[car] != c.gen) {
     holesGen[car] = c.gen;
     holes[car] = 0;
@@ -65733,7 +67047,7 @@ void Police::write(Snap &s) const {
   for (int i = 0; i < STRIPS; i++) l.strip[i] = strip[i];
   int n = 0;
   for (auto &m : u)
-    if (m.on && m.law && n < 6 && cars.v[m.car].on && cars.v[m.car].gen == m.gen && cars.v[m.car].kind != VK_POLICE) l.armour[n++] = (int16_t)m.car;
+    if (m.on && m.law && n < 6 && cars.v[m.car].on && cars.v[m.car].gen == m.gen && !patrol(cars.v[m.car].kind)) l.armour[n++] = (int16_t)m.car;
 }
 static void chopperMesh(Mesh &o, Mesh &blades, Mesh &strip) {
   MB m(&o);
@@ -66255,15 +67569,34 @@ void Skater::animate() {
 // ---- the harbour in motion ---------------------------------------------------
 // River traffic, buoys, gulls and the lights of the crossing. Everything here is a function of gTime and gEnv alone, so a replay shows it as it was.
 struct Harbor {
-  enum { RING, FERRY, TUG, BARGE, SAIL_A, SAIL_B, BUOY_R, BUOY_G, N };
-  GpuMesh mesh[N];
+  enum { RING = SK_RING, FERRY = SK_FERRY, TUG = SK_TUG, BARGE = SK_BARGE, SAIL_A = SK_SAIL_A, SAIL_B = SK_SAIL_B, BUOY_R = SK_BUOY_R, BUOY_G = SK_BUOY_G, N = SK_N };
+  GpuMesh mesh[N], arms[std::size(SHIPS)];
   bool built = false;
-  struct Run {
-    int mesh;
-    float x, z0, v, L, B;
-  };  // v: metres a second along +z
+  // The two arms of a wake as hills of river lying on the flat river, so that one sees what will throw a boat up. The shader paints both alike, wherever they are.
+  void hills(int n) {
+    const Ship &s = SHIPS[n];
+    Mesh m;
+    MB b(&m);
+    b.st = S(0x2a4a50, M_RIVER, .05f, 0, .3f);
+    const int A = 54, D = 11;
+    auto at = [&](int i, int j, float side) {
+      const float back = .5f + (WAKE_L - 1) * powf((float)i / A, 1.25f), d = lerp(-1.25f, 2.4f, (float)j / D), x = s.B * .46f + back * WAKE_SLOPE + d * WAKE_W;
+      return vec3{side * x, wakeAt(s, x, back) - .02f, sgn(s.v) * (s.L * .3f - back)};
+    };
+    for (float side : {-1.f, 1.f})
+      for (int i = 0; i < A; i++)
+        for (int j = 0; j < D; j++) {
+          vec3 q[4] = {at(i, j, side), at(i + 1, j, side), at(i + 1, j + 1, side), at(i, j + 1, side)};
+          if (cross(q[1] - q[0], q[3] - q[0]).y < 0) std::swap(q[1], q[3]);
+          b.quad(q[0], q[1], q[2], q[3]);
+        }
+    arms[n].upload(m);
+    static GpuMesh nothing;
+    arms[n].caster = &nothing;
+  }
   void build() {
     built = true;
+    for (size_t i = 0; i < std::size(SHIPS); i++) hills((int)i);
     for (int i = 0; i < N; i++) {
       Kit k;
       MB m = k.mb();
@@ -66328,16 +67661,6 @@ struct Harbor {
     b.st = S(c, M_GLOW, .5f, e);
     b.quad(p - u, p + s, p + u, p - s);
   }
-  void wake(MB &b, vec3 p, float dir, float B, float v) {
-    b.st = S(0xa8bcc0, M_PLAIN, .5f);
-    float y = WATER_Y + .04f;
-    for (float s : {-1.f, 1.f}) {
-      vec3 a{p.x + s * B * .42f, y, p.z}, c{p.x + s * (B * .42f + v * 2.2f), y, p.z - dir * v * 6};
-      b.quad(a, a + vec3{0, 0, dir * .1f}, c, c + vec3{-s * .5f, 0, 0});
-    }
-    b.st = S(0x93aab0, M_PLAIN, .5f);
-    b.quad({p.x - B * .3f, y, p.z}, {p.x + B * .3f, y, p.z}, {p.x + B * .16f, y, p.z - dir * v * 4}, {p.x - B * .16f, y, p.z - dir * v * 4});
-  }
   void gulls(MB &b, vec3 eye) {
     float x = eye.x < -300 ? clampf(eye.x, NJ_SHORE + 30, SHORE_W - 30) : eye.x > 1750 ? SHORE_E + 12.f : 1e9f;
     if (x > 1e8f || eye.y > 90) return;
@@ -66366,20 +67689,24 @@ struct Harbor {
   }
   void draw(MB &b, const View &v) {
     if (!built) build();
-    static const Run run[] = {{RING, -880, 300, 5.2f, 44, 9.5f},     {FERRY, -960, -500, -7.5f, 32, 9},    {TUG, -1020, 700, 2.6f, 22, 7.4f},
-                              {RING, -1000, -1300, -5.0f, 44, 9.5f}, {SAIL_A, -920, -200, 1.8f, 11, 3.3f}, {SAIL_B, -1060, 120, -1.5f, 9, 2.7f},
-                              {SAIL_A, -850, 560, -1.7f, 11, 3.3f},  {SAIL_B, -1080, -620, 1.6f, 9, 2.7f}, {FERRY, 1985, 200, 6.4f, 32, 9}};
     float n = gEnv.night();
-    for (auto &r : run) {
-      float z = fmodf(r.z0 + r.v * gTime + 1900 + 38000, 3800.f) - 1900, dir = sgn(r.v), t = gTime + r.x;
+    std::pair<float, const Ship *> near_[std::size(SHIPS)];
+    for (size_t i = 0; i < std::size(SHIPS); i++) near_[i] = {len(vec3{SHIPS[i].x, WATER_Y, SHIPS[i].z(gTime)} - v.eye), &SHIPS[i]};
+    std::sort(std::begin(near_), std::end(near_));
+    for (int i = 0; i < 4; i++) {
+      const Ship &q = *near_[i].second;
+      R.ship[i * 2] = {q.x, q.z(gTime), q.v, near_[i].first < 900 ? q.B : 0}, R.ship[i * 2 + 1] = {q.L, wakeHigh(q), 0, 0};
+    }
+    for (auto &r : SHIPS) {
+      float z = r.z(gTime), dir = sgn(r.v), t = gTime + r.x;
       vec3 p{r.x, .12f * sinf(t * .8f), z};
       if (len(p - v.eye) > 1700) continue;
       float yaw = dir > 0 ? PI / 2 : -PI / 2;
-      bool sail = r.mesh == SAIL_A || r.mesh == SAIL_B;
+      const bool sail = r.sail();
       mat4 X = mAt(p - vec3{0, 0, dir * r.L * .5f}, yaw) * mQuat(qaxis({1, 0, 0}, sinf(t * .6f) * (sail ? .05f : .012f) + (sail ? .09f : 0.f)));
-      R.inst(&mesh[r.mesh], X);
-      wake(b, p - vec3{0, 0, dir * r.L * .5f}, dir, r.B, fabsf(r.v));
-      if (r.mesh == TUG) R.inst(&mesh[BARGE], mAt(p + vec3{0, 0, dir * (r.L * .5f + .5f)}, yaw));
+      R.inst(&mesh[r.kind], X);
+      if (len(p - v.eye) < 520) R.inst(&arms[&r - SHIPS], mTrans({r.x, WATER_Y, z}));
+      if (r.kind == TUG) R.inst(&mesh[BARGE], mAt(p + vec3{0, 0, dir * (r.L * .5f + .5f)}, yaw));
       if (n > .05f) {
         vec3 f{0, 0, dir}, s{-dir, 0, 0}, m = p + vec3{0, sail ? 10.f : 9.4f, 0};
         bulb(b, m, v.eye, rgb(0xfff2d8), .1f, n);
@@ -66387,9 +67714,9 @@ struct Harbor {
         bulb(b, p + f * (r.L * .3f) - s * (r.B * .5f) + vec3{0, 2, 0}, v.eye, rgb(0xff3020), .08f, n);
       }
     }
-    for (int i = 0; i < 14; i++) {
+    for (int i = 0; i < BUOYS; i++) {
       bool red = i & 1;
-      vec3 p{red ? -1090.f : -835.f, WATER_Y + .1f * sinf(gTime * .9f + i), -1180 + (i / 2) * 370.f};
+      const vec3 p = buoyAt(i) + vec3{0, .1f * sinf(gTime * .9f + i), 0};
       if (len(p - v.eye) > 900) continue;
       R.inst(&mesh[red ? BUOY_R : BUOY_G], mTrans(p) * mQuat(qaxis({sinf((float)i), 0, cosf((float)i)}, .09f * sinf(gTime * 1.1f + i * 2))));
       if (fmodf(gTime + i * .7f, 4.f) < .5f) bulb(b, p + vec3{0, 3.35f, 0}, v.eye, rgb(red ? 0xff3020 : 0x20ff70), .13f, .3f + .7f * n);
@@ -67838,7 +69165,7 @@ static Body bodyAt(const Star &w, long i) {
   if (id >= 0 && recd.veh(i, id).kind >= 0) {
     const VehS &o = recd.veh(i, id), &p = recd.veh(i - 4, id), &n = recd.veh(i + 4, id);
     const VehSpec &q = VEH[o.kind];
-    bool car = q.cls == VC_CAR;
+    bool car = !q.two();
     float h = car ? q.cy : .80f;
     vec3 v;
     if (p.gen == o.gen && n.gen == o.gen && p.kind >= 0 && n.kind >= 0) v = (n.p - p.p) * 15.f;
@@ -67969,7 +69296,7 @@ struct Replay {
     const VehSpec &q = VEH[o.kind];
     vec3 h = q.half;
     float z = s.side;
-    bool car = q.cls == VC_CAR;
+    bool car = !q.two();
     const auto &f = carArt.info[o.kind];
     if (s.type == SH_CABIN) {
       vec3 st = q.seat;
@@ -69075,7 +70402,7 @@ struct ModeCam {
     }
     over = ended ? over + dt : 0;
     const float sp = len(flat(s.vel)), big = vs ? VEH[vs->kind].half.x : 0, tall = vs ? VEH[vs->kind].half.y : 0;
-    const bool bike = vs && VEH[vs->kind].cls != VC_CAR;
+    const bool bike = vs && VEH[vs->kind].two();
     vec3 o = vs                     ? vs->p + vec3{0, VEH[vs->kind].cy + tall * .55f + (bike ? .55f : .25f), 0}
              : s.mode == PM_RAGDOLL ? lerp(s.sk.j[J_PELVIS] + vec3{0, .55f, 0}, s.sk.j[J_HEAD] + vec3{0, .1f, 0}, .5f)
              : s.mode == PM_SWIM    ? s.pos + vec3{0, 1.75f, 0}
@@ -69129,19 +70456,21 @@ struct ModeCam {
       spin = damp(spin, fabsf(wrapPi(s.heading - hd0)) / std::max(dt, 1e-3f), 6, dt);
       hd0 = s.heading;
       const bool tumble = up < .55f || spin > 3.2f;
-      revT = fw < -2.2f && !tumble ? revT + dt : fw > .5f || sp < .3f ? 0 : revT;
+      revT = fw < -2.2f && !tumble && !VEH[vs->kind].heli() ? revT + dt : fw > .5f || sp < .3f ? 0 : revT;
       back = damp(back, revT > .8f ? 1 : 0, 5, dt);
       if (freeT < 0 && sp > (tumble ? 4.f : 1.2f) && !ended) {
         float a = revT > .8f ? s.heading + PI
                              : lerpAng(s.heading, atan2f(s.vel.z, s.vel.x),
-                                       tumble   ? 1.f
-                                       : sp > 4 ? .5f
-                                                : 0.f),
+                                       VEH[vs->kind].heli() ? 0.f
+                                       : tumble             ? 1.f
+                                       : sp > 4             ? .5f
+                                                            : 0.f),
               d = wrapPi(a - yaw), q = 3.0f * dt;
         yaw = wrapPi(yaw + clampf(d * (1 - expf(-(tumble ? 1.8f : 2.2f + sp * .10f) * dt)), -q, q));
-        pitch = damp(pitch, bike ? .15f : .13f + big * .012f, 2, dt);
+        pitch = damp(pitch, bike ? .15f : VEH[vs->kind].heli() ? .20f + .10f * sat((vs->p.y - 30) / 90) : .13f + big * .012f, 2, dt);
       }
-      D = (bike ? 3.3f : 3.0f + big * 1.25f) * (mode == 1 ? 1.65f : 1);
+      const bool flies = VEH[vs->kind].heli();
+      D = (bike ? 3.3f : flies ? 10.5f : 3.0f + big * 1.25f) * (mode == 1 ? 1.65f : 1);
       if (big > 3.5f) D += (big - 3.5f) * .6f;
       wantFov = 1.02f + .30f * smooth(8, 48, sp);
       D *= 1 - .10f * smooth(8, 48, sp);
@@ -69581,7 +70910,8 @@ struct Moments {
   static std::string money(long v) { return "$" + commas(v); }
   static std::string a_(int kind) {
     static const char *n[VK_N] = {"A CAB", "A SEDAN", "A COMPACT", "A SPORTS CAR", "A MUSCLE CAR", "AN SUV",    "A LIMO",   "A POLICE CAR",
-                                  "A VAN", "A TRUCK", "A BUS",     "A MOTORCYCLE", "A CHOPPER",    "A SCOOTER", "A BICYCLE"};
+                                  "A VAN", "A TRUCK", "A BUS",     "A MOTORCYCLE", "A CHOPPER",    "A SCOOTER", "A BICYCLE",
+                                  "A SPEEDBOAT", "A JET SKI", "A POLICE BOAT", "A HELICOPTER"};
     return n[kind];
   }
   void close() {
@@ -69765,7 +71095,7 @@ struct Moments {
   void flight(float dt) {
     const long t = recd.count - 1;
     const int id = hero.riding() ? hero.veh : -1;
-    if (id < 0 || cars.v[id].s().cls == VC_BICYCLE) {
+    if (id < 0 || cars.v[id].s().cls == VC_BICYCLE || cars.v[id].s().heli()) {
       air = Air();
       return;
     }
@@ -69848,11 +71178,12 @@ struct Moments {
     if (flips) d += flips > 1 ? fmt(", %d flips", flips) : ", flip";
     if (turns) d += fmt(", %d turn", turns * 180);
     const char *n = S > 620 ? "LEGENDARY STUNT" : S > 330 ? "INSANE STUNT" : S > 170 ? "HUGE AIR" : "BIG AIR";
-    std::string name = rolls ? "BARREL ROLL" : flips ? "CAR FLIP" : fmt("%.0f FT JUMP", dist * 3.28f);
+    std::string name = rolls ? "BARREL ROLL" : flips ? c.s().boat() ? "BOAT FLIP" : "CAR FLIP" : fmt("%.0f FT JUMP", dist * 3.28f);
     if (!good) name = !rolls && !flips && up < 0 ? "LANDED ON THE ROOF" : name + " GONE WRONG";
-    long cash = good && car ? (long)(S / 2) * 5 : 0;
+    const bool counts = good && !c.s().two();
+    long cash = counts ? (long)(S / 2) * 5 : 0;
     if (S > 60) {
-      if (good && car) {
+      if (counts) {
         pay(cash, n, d);
         style(name, S * 5);
         gEvents.push(EV_AIR, c.p, T, id, 0);
@@ -70397,8 +71728,8 @@ inline int Traffic::kindFor(int id) {
                      hell[] = {33, 22, 9, .5f, 4, 9, .8f, 1.7f, 9, 5, 0, 1.4f, 2.0f, 1.0f, 1.6f},
                      nj[] = {3, 36, 17, 1.2f, 6, 18, .8f, 1.6f, 9, 6, 0, 1.4f, 2.2f, .6f, 0};
   const float *t = q.kind == RK_JERSEY ? nj : ds == DS_HELLS || ds == DS_PIERS || ds == DS_BRIDGE || ds == DS_TURTLE ? hell : city;
-  float w[VK_N], sum = 0;
-  for (int k = 0; k < VK_N; k++) w[k] = t[k];
+  float w[VK_ROAD], sum = 0;
+  for (int k = 0; k < VK_ROAD; k++) w[k] = t[k];
   if (l.right < 0 && (q.kind == RK_AVENUE || q.hw > 8) && !fast && ds != DS_JERSEY) w[VK_BUS] = night ? 3 : 11;
   if (night) {
     w[VK_CAB] *= 1.4f;
@@ -70417,7 +71748,7 @@ inline int Traffic::kindFor(int id) {
   if (hero.heat > 0) w[VK_POLICE] = 0;
   for (float x : w) sum += x;
   float f = r.f() * sum;
-  for (int k = 0; k < VK_N; k++)
+  for (int k = 0; k < VK_ROAD; k++)
     if ((f -= w[k]) < 0) return k;
   return VK_CAB;
 }
@@ -70862,7 +72193,7 @@ inline void Traffic::parked(vec3 c) {
       if (t->state == Tile::LIVE && t->nlot && t->dist(c) < 200)
         for (int i = t->lot0; i < t->lot0 + t->nlot; i++) {
           Spot &k = W.lot[i];
-          if (tiles != W.version && k.car < 0) k.p.y = W.ground(k.p.x, k.p.z, k.p.y + .5f).y;  // the paving is drawn a little above the ground that carries a wheel
+          if (tiles != W.version && k.car < 0 && !VEH[k.kind].boat()) k.p.y = W.ground(k.p.x, k.p.z, k.p.y + .5f).y;  // the paving is drawn a little above the ground that carries a wheel
           near_.push_back(LOT + i);
         }
     if (tiles != W.version)  // a tile has gone with a real car standing in it: nobody's any more
@@ -72101,7 +73432,8 @@ inline void Traffic::gather(const Snap &s, const View &v) {
     o.kind = k.kind;
     o.gen = PARKED + i;
     for (float &q : o.susp) q = VEH[k.kind].cls == VC_CAR ? SUSP_REST : BIKE_SAG;
-    if (VEH[k.kind].cls != VC_CAR) o.ex[BX_KICK] = 1, o.steer = .30f;
+    if (VEH[k.kind].two()) o.ex[BX_KICK] = 1, o.steer = .30f;
+    if (VEH[k.kind].boat()) moored(o.p, o.q);
     extra.push_back(o);
   }
 }
@@ -72167,7 +73499,7 @@ struct SignalArt {
 static SignalArt signalArt;
 inline void Traffic::drawSignals(MB &b, vec3 eye) {
   for (auto &o : extra)
-    if (o.kind >= VK_SPORTBIKE && o.driver >= 0)
+    if (VEH[o.kind].two() && o.driver >= 0)
       if (float L = len(o.p - eye); L < 150) {
         bool lid = o.kind != VK_BMX;
         Look l = driverLook(o);
@@ -74243,7 +75575,7 @@ struct Missions {
     if (i < 0 || hero.mode != PM_FOOT) return false;
     const Vehicle &c = cars.v[i];
     vec3 l = c.local(hero.p + vec3{0, .5f, 0}), h = c.s().half;
-    return c.on && !c.wrecked && (c.up().y > .35f || c.s().cls != VC_CAR) && len(c.v) < 7 && fabsf(l.x) < h.x + 2 && fabsf(l.z) < h.z + 2 && fabsf(l.y) < 2;
+    return c.on && !c.wrecked && (c.up().y > .35f || c.s().two()) && len(c.v) < 7 && fabsf(l.x) < h.x + 2 && fabsf(l.z) < h.z + 2 && fabsf(l.y) < 2;
   }  // beside car i, and it can be got into
 
   // The last good moment of a long job: T goes back to it, in the same car.
@@ -76678,7 +78010,7 @@ void Missions::cross(float dt) {
     race.count = 0;
   }
   Vehicle *c = mine();
-  if (!c || c->s().cls == VC_CAR) {
+  if (!c || !c->s().two()) {
     if ((num[0] += dt) > 12) {
       fail("The track is for things with two wheels.");
       return;
@@ -76910,7 +78242,7 @@ void Missions::idle(float dt) {
       return;
     }
   }
-  if (spot(LAP_AT, 0xff8a4a, BI_JOB, "THE PIT", best > 0 ? fmt("one lap (best %.2f)", best) : "one lap against the clock", c && c->s().cls != VC_CAR,
+  if (spot(LAP_AT, 0xff8a4a, BI_JOB, "THE PIT", best > 0 ? fmt("one lap (best %.2f)", best) : "one lap against the clock", c && c->s().two(),
            "bring anything with two wheels", 5)) {
     sideBegin(CROSS);
     return;
@@ -77081,6 +78413,8 @@ enum Icon {
   IC_WRENCH,
   IC_CHEV,
   IC_SWIM,
+  IC_BOAT,
+  IC_HELI,
   IC_MAP,
   IC_KEY,
   IC_KNIFE,
@@ -77696,6 +79030,26 @@ struct Ink {
           bar(20 + k * 28.f, 30, 34 + k * 28.f, 22, 7);
         }
         break;
+      case IC_BOAT:
+        p.poly(W_, {{4, 48}, {92, 54}, {80, 26}, {18, 24}});
+        p.poly(W_, {{30, 52}, {50, 78}, {58, 78}, {62, 54}});
+        p.poly(K, {{41, 56}, {51, 70}, {53, 70}, {54, 57}});
+        for (int k = 0; k < 3; k++) {
+          bar(6 + k * 28.f, 8, 20 + k * 28.f, 16, 7);
+          bar(20 + k * 28.f, 16, 34 + k * 28.f, 8, 7);
+        }
+        break;
+      case IC_HELI:
+        p.disc(W_, 34, 46, 21);
+        p.poly(W_, {{34, 67}, {52, 62}, {92, 56}, {92, 48}, {56, 34}, {38, 25}});
+        p.poly(K, {{30, 60}, {30, 45}, {16, 45}, {19, 53}, {25, 59}});
+        bar(90, 40, 90, 68, 6);
+        bar(40, 64, 40, 80, 7);
+        bar(4, 82, 78, 82, 7);
+        bar(14, 12, 62, 12, 6);
+        bar(28, 28, 25, 12, 5);
+        bar(47, 30, 50, 12, 5);
+        break;
       case IC_MAP:
         p.poly(W_, {{4, 16}, {32, 6}, {32, 80}, {4, 90}});
         p.poly(W_, {{36, 6}, {60, 16}, {60, 90}, {36, 80}});
@@ -78039,7 +79393,7 @@ static Ink ink;
 // ============================================================================
 
 // ---- what every key does, by what the player is doing ----
-enum Guide { GU_FOOT, GU_BOARD, GU_BMX, GU_MOTO, GU_CAR, GU_SWIM, GU_TAPE, GU_N };
+enum Guide { GU_FOOT, GU_BOARD, GU_BMX, GU_MOTO, GU_CAR, GU_BOAT, GU_HELI, GU_SWIM, GU_TAPE, GU_N };
 struct KeyRow {
   const char *k, *d;
 };
@@ -78172,6 +79526,21 @@ static const KeySheet &keySheet(int g) {
         {"CAR", {{"F", "Get out, bail at speed"}, {"H", "Horn, siren in a patrol car"}, {"R", "Back on the wheels"}, {"C", "Chase, far, hood view"}}},
         {"SHOOT", {{"CLICK", "Fire, right: aim"}, {"WHEEL", "Next weapon"}, {"R", "Reload"}}},
         DIAL}},
+      {"BOAT",
+       IC_BOAT,
+       {{"W", "Ahead"}, {"S", "Astern"}, {"A D", "Steer"}, {"F", "Get out"}, {"B", "Radio"}, {"M", "Map"}, {"H", "Horn"}},
+       {{"AT THE HELM", {{"W", "Ahead"}, {"S", "Astern"}, {"A D", "Steer"}, {"V", "Look back"}, {"MOUSE", "Look around"}}},
+        {"BOAT", {{"F", "Step ashore, or overboard"}, {"H", "Horn, siren in a police launch"}, {"R", "Turn it upright"}, {"C", "Chase, far, helm view"}}},
+        {"SHOOT", {{"CLICK", "Fire, right: aim"}, {"WHEEL", "Next weapon"}, {"R", "Reload"}}},
+        DIAL}},
+      {"HELICOPTER",
+       IC_HELI,
+       {{"SPACE", "Climb"}, {"SHIFT", "Sink"}, {"W S", "Ahead, back"}, {"A D", "Turn"}, {"F", "Get out"}, {"B", "Radio"}, {"M", "Map"}},
+       {{"FLY",
+         {{"SPACE", "Climb"}, {"SHIFT", "Sink, land"}, {"W S", "Lean ahead, back"}, {"A D", "Turn"}, {"V", "Look back"}, {"MOUSE", "Look around"}}},
+        {"HELICOPTER", {{"F", "Get out. In the air: jump"}, {"C", "Chase, far, cockpit view"}}},
+        {"SHOOT", {{"CLICK", "Fire, right: aim"}, {"WHEEL", "Next weapon"}, {"R", "Reload"}}},
+        DIAL}},
       {"IN THE WATER",
        IC_SWIM,
        {{"W A S D", "Swim"}, {"SHIFT", "Faster"}, {"SPACE", "Climb out"}, {"M", "Map"}},
@@ -78220,7 +79589,7 @@ struct Hud {
   static bool gun() { return deadly(hero.weapon); }
   static int guide(int mode, int veh) {
     return mode == PM_BOARD  ? GU_BOARD
-           : mode == PM_CAR  ? GU_CAR
+           : mode == PM_CAR  ? (veh < 0 ? GU_CAR : cars.v[veh].s().boat() ? GU_BOAT : cars.v[veh].s().heli() ? GU_HELI : GU_CAR)
            : mode == PM_SWIM ? GU_SWIM
            : mode == PM_BIKE ? (veh >= 0 && cars.v[veh].s().cls == VC_BICYCLE ? GU_BMX : GU_MOTO)
                              : GU_FOOT;
@@ -78764,7 +80133,8 @@ struct Hud {
     ink.disc(cx, cy, r, C(0x1b1920, .90f));
     ink.ring(cx, cy, r + 3.4f, 1.3f, C(Ink::CAB, .95f));
     if (!pedal) {
-      float red = c->kind < VK_SPORTBIKE    ? FEEL[c->kind].red
+      float red = q.craft()                 ? MOTOR[c->kind].red
+                  : c->kind < VK_SPORTBIKE  ? FEEL[c->kind].red
                   : c->kind == VK_SPORTBIKE ? 11500.f
                   : c->kind == VK_CHOPPER   ? 5600.f
                                             : 8200.f,
@@ -78789,7 +80159,10 @@ struct Hud {
     }
     ink.text(FN_STEN, 35, cx, cy + 35, C(0xffffff), fmt("%.0f", mph), 0, ol(2.4f, 0x1b1920));
     ink.text(FN_CAPS, 10.5f, cx, cy + 57, C(Ink::CAB), "MPH", 0);
-    if (!pedal) {
+    if (q.heli()) {
+      const float up_ = c->p.y - std::max(W.ground(c->p.x, c->p.z, c->p.y + 1).y, waterY(c->p.x, c->p.z));
+      ink.text(FN_CAPS, 13, cx, cy + 74.5f, C(Ink::PAPER), fmt("%.0f FT", std::max(0.f, up_) * 3.28f), 0);
+    } else if (!pedal && !q.boat()) {
       float back = dot(c->v, c->fwd());
       std::string g = back < -.6f ? "R" : len(c->v) < .4f && c->thr == 0 ? "N" : fmt("%d", c->gear);
       ink.box(cx - 10, cy + 65, 20, 18, 4, C(back < -.6f ? Ink::STOP : Ink::CAB));
@@ -79393,7 +80766,7 @@ struct Hud {
   }
 
   // ---- and a few things worth knowing, each told twice at most and never again once it has been done ----
-  enum { L_SWIM, L_HURT, L_SPRAY, L_GUN, L_WALL, L_CAR, L_RADIO, L_BIKE, L_MANUAL, L_MAP, L_N };
+  enum { L_SWIM, L_HURT, L_SPRAY, L_GUN, L_WALL, L_CAR, L_HELI, L_BOAT, L_RADIO, L_BIKE, L_MANUAL, L_MAP, L_N };
   struct Lesson {
     const char *s;
     bool done;
@@ -79406,6 +80779,8 @@ struct Hud {
                       {"The right mouse button aims, the left one fires. Hold [T] for all you carry", false, 0, -999},
                       {"Press SPACE at a wall or a fence to climb it", false, 0, -999},
                       {"Press F next to any car to take it", false, 0, -999},
+                      {"[SPACE] climbs, [SHIFT] sinks. Hands off, and it hangs in the air", false, 0, -999},
+                      {"Cross the wake of a ferry at full speed: the boat takes off", false, 0, -999},
                       {"Press B for the next radio station", false, 0, -999},
                       {"In the air: [S] [W] flip the bike, [J] [K] [L] are tricks", false, 0, -999},
                       {"Hold SHIFT when you land: a manual keeps the combo going", false, 0, -999},
@@ -79414,6 +80789,7 @@ struct Hud {
   float lessonT = 0, quiet = 0, wallT = 0;
   std::string heard;
   std::string teach(const Skater &k, const Snap &s, float dt, bool &done) {
+    const int g = guide(s.mode, s.veh);
     const bool foot = s.mode == PM_FOOT, wall = foot && !book[L_WALL].done && len(player.hv) < .5f && [] {
       Player::Ledge l;
       return player.findLedge(yawDir(hero.yaw), .7f, 2.35f, l);
@@ -79427,6 +80803,7 @@ struct Hud {
     }
     if (hero.riding()) book[L_CAR].done = true;
     if (hero.aim > .6f && gun()) book[L_GUN].done = true;
+    if (g == GU_HELI && hero.p.y > 25) book[L_HELI].done = true;
     if (foot && (player.act == Player::A_CLIMB || player.act == Player::A_FENCE || player.act == Player::A_VAULT)) book[L_WALL].done = true;
     if (k.manual) book[L_MANUAL].done = true;
     if (foot && book[L_SWIM].told) book[L_SWIM].done = true;
@@ -79436,6 +80813,8 @@ struct Hud {
                           foot && gun(),
                           wallT > .5f,
                           foot && modeT > 7 && player.nearVeh < 0,
+                          g == GU_HELI && modeT > 2,
+                          g == GU_BOAT && modeT > 14,
                           !heard.empty() && modeT > 7,
                           s.mode == PM_BIKE && modeT > 16,
                           s.mode == PM_BOARD && hint > 3 && modeT > 9,
@@ -79621,7 +81000,7 @@ struct Hud {
             if (gun()) row.insert(row.begin() + (long)i + 1, {{"R", "Reload"}, {"T", "Weapons"}});
             break;
           }
-      if (g == GU_CAR && s.veh >= 0 && cars.v[s.veh].kind == VK_POLICE)
+      if ((g == GU_CAR || g == GU_BOAT) && s.veh >= 0 && patrol(cars.v[s.veh].kind))
         for (auto &r : row)
           if (!strcmp(r.d, "Horn")) r.d = "Siren";
       strip((x0 + x1) * .5f, yb - 15 + 20 * (1 - stripA), x1 - x0, row);
@@ -79937,6 +81316,8 @@ struct Chart {
     }
     fill({{-488, 30}, {-618, 27}, {-690, 37}, {-702, 40}, {-702, 52}, {-690, 56}, {-638, 67}, {-512, 67}, {-488, 61}}, C(0x5c666e));
     for (vec2 h : {vec2{-502, 948}, vec2{-525, 948}, vec2{-548, 948}}) disc(h.x, h.y, 7, C(0x2c2b31));
+    rect(SHORE_W - 32, Kit::DOCK_W - 1.8f, SHORE_W + 1, Kit::DOCK_W + 1.8f, C(0x7d6c52));
+    rect(SHORE_E - 1, Kit::DOCK_E - 1.8f, SHORE_E + 27, Kit::DOCK_E + 1.8f, C(0x7d6c52));
     // New Jersey: the bank, the cliff, the town, the quarry
     Poly low = {{NJ_TOP - 10, -FAR}, {NJ_SHORE, -FAR}, {NJ_SHORE, FAR}, {NJ_TOP - 10, FAR}};
     fill(low, C(0x4f5146));
@@ -80109,7 +81490,7 @@ struct Chart {
              {"PUBLIC LIBRARY", {735, 456}, 1},      {"HERALD SQUARE", {bwayX(960), 960}, 1}, {"POST OFFICE", mid(A9, 33), 1},
              {"CROWN TOWER", mid(ALEX, 42), 1},      {"ST. PATRICK'S", mid(A5, 50), 1},       {"THE CONCERT HALL", mid(A7, 56), 1},
              {"MODERN ART", mid(A6, 53), 1},         {"GRAND PLAZA", mid(A6, 58), 1},         {"SHIP TERMINAL", {-596, -273}, 1},
-             {"HELIPORT", {-522, 946}, 1},           {"GREEN PIER", {-566, 191}, 1},          {"FERRIES", {-510, 495}, 1},
+             {"HELIPORT", {-522, 976}, 1},           {"GREEN PIER", {-566, 191}, 1},          {"FERRIES", {-510, 495}, 1},
              {"QUARRY MOTOCROSS", {-1696, 606}, 0},  {"EXPORT TERMINAL", {-1208, 585}, 0},    {"CLIFF ROAD", {-1352, 110}, 1},
              {"MARINA", {-1222, -399}, 1},           {"COFFEE WORKS", {-1240, -165}, 1},      {"TANK FARM", {-1291, 830}, 1},
              {"SLANT TOWER", mid(ALEX, 53), 1}};
@@ -80123,6 +81504,9 @@ struct Chart {
       }
     }
     fixed.push_back({{-33, 0, -1}, 0x62d884, BI_SKATE, false, "THE SKATE BLOCK"});
+    for (vec3 p : {vec3{SHORE_W - 20, 0, Kit::DOCK_W}, vec3{SHORE_E + 18, 0, Kit::DOCK_E}}) fixed.push_back({p, 0x37b6d6, BI_BOAT, false, "BOAT DOCK"});
+    fixed.push_back({{-1200, 0, -399}, 0x37b6d6, BI_BOAT, false, nullptr});
+    fixed.push_back({{-525, 0, 948}, 0x37b6d6, BI_HELI, false, nullptr});
   }
 
   // ---- views ----
@@ -80264,8 +81648,8 @@ struct Chart {
   // ---- blips ----
   static int iconOf(int b) {
     static const int k[] = {IC_DOT,    IC_FLAG, IC_PHONE, IC_COP,  IC_CAR,   IC_SPRAY, IC_PISTOL, IC_CROSS,
-                            IC_SHIELD, IC_JOB,  IC_RAMP,  IC_CASH, IC_SKULL, IC_SMILE, IC_BOARD};
-    return b >= 0 && b < 15 ? k[b] : (int)IC_DOT;
+                            IC_SHIELD, IC_JOB,  IC_RAMP,  IC_CASH, IC_SKULL, IC_SMILE, IC_BOARD, IC_BOAT, IC_HELI};
+    return b >= 0 && b < BI_N ? k[b] : (int)IC_DOT;
   }
   static bool pale(unsigned c) {
     vec3 k = rgb(c);
@@ -80491,9 +81875,9 @@ struct Chart {
     std::vector<std::pair<int, std::string>> leg;
     std::vector<unsigned> lc;
     static const char *what[] = {"",         "Destination", "Phone job", "Police", "Vehicle", "Spray shop", "Weapons", "Hospital", "Police station",
-                                 "Side job", "Stunt",       "Money",     "Enemy",  "Friend",  "Skate spot"};
+                                 "Side job", "Stunt",       "Money",     "Enemy",  "Friend",  "Skate spot", "Boats",      "Helicopters"};
     auto note = [&](const Blip &b) {
-      if (b.icon <= 0 || b.icon >= 15) return;
+      if (b.icon <= 0 || b.icon >= BI_N) return;
       for (auto &q : leg)
         if (q.first == b.icon) return;
       leg.push_back({b.icon, what[b.icon]});
