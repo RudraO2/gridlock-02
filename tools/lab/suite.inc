@@ -143,7 +143,20 @@ static void partStory() {
   for (int m = 0; m < DEF_N; m++) {
     const Told o = job(m);
     court.must(o.done, fmt("%s leads to its end (got to stage %d after %.0f s: \"%s\")", DEF[m].name, o.st, o.secs, o.task.c_str()));
+    if (!o.mouse.empty()) court.must(false, fmt("%s has words of its own for a gamepad and for fingers: \"%s\"", DEF[m].name, o.mouse.c_str()));
   }
+}
+static void partLots() {
+  const Pound o = pound();
+  court.least("cars in the tow pound", (float)o.all, 60);
+  court.must(o.near.real == o.near.spaces && o.near.spaces > 4, fmt("whatever stands within 25 m is a real car (%d of %d)", o.near.real, o.near.spaces));
+  court.must(!o.near.twice && !o.near.hollow && !o.back.twice && !o.back.hollow, "a parked car is either real or a box, never both and never neither");
+  court.most("one of them, woken, moves", o.hop, .06f, " m");
+  court.must(o.shot, "a bullet from 72 m away hurts a car that was only drawn");
+  court.least("cars hurt by a rocket at the far end", (float)o.blown, 2);
+  court.must(o.taken, "one of them can be taken");
+  court.must(o.empty, "and its space is empty then");
+  court.most("real ones left behind when he is gone", (float)o.left, 0);
 }
 static void partKerb() {
   for (int k : {VK_SEDAN, VK_SPORT, VK_SUV})
@@ -634,6 +647,7 @@ static const struct Part {
   void (*f)();
 } PARTS[] = {
     {"story", partStory},
+    {"lots", partLots},
     {"road", partRoad},
     {"crash", partCrash},
     {"kerb", partKerb},

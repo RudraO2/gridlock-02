@@ -37,7 +37,7 @@ static void burn(float hour, int only, float rain) {
       float best = 1e9f;
       vec3 o = p;
       for (const Emitter &e : W.emit)
-        if (e.kind == 7 && len(flat(e.p - p)) < best) best = len(flat(e.p - p)), o = {e.p.x, p.y, e.p.z};
+        if (e.kind == EM_AWNING && len(flat(e.p - p)) < best) best = len(flat(e.p - p)), o = {e.p.x, p.y, e.p.z};
       p = o;
     }
     if (k == 4) {
