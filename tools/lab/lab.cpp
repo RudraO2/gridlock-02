@@ -7,6 +7,7 @@
 #include "looks.inc"
 #include "cost.inc"
 #include "cut.inc"
+#include "ear.inc"
 
 int main(int n, char **a) {
   const std::string what = n > 1 ? a[1] : "";
@@ -20,7 +21,7 @@ int main(int n, char **a) {
     lab::screen(w, h);
   } else
     gwLoadGL(nullptr, false);
-  snd.begun = true;  // no sound is made
+  snd.begun = what.compare(0, 4, "hear");  // sounds are only made for the tests that record them
   if (const char *t = getenv("LAB_TIER")) R.tier = atoi(t);
   lab::cutShaders();
   game.init();
@@ -49,10 +50,15 @@ int main(int n, char **a) {
   else if (what == "icon") lab::icon();
   else if (what == "park") lab::park();
   else if (what == "tiers") lab::tiers();
+  else if (what == "hear-guns") lab::hearGuns();
+  else if (what == "hear-car") lab::hearCar((int)num(2, VK_SEDAN));
+  else if (what == "hear-street") lab::hearStreet();
+  else if (what == "hear-trouble") lab::hearTrouble();
+  else if (what == "hear-hits") lab::hearHits();
   else if (what == "smooth") lab::smoothness();
   else if (what == "hitch") lab::hitch(num(2, 110));
   else if (what == "cost" || what == "passes") lab::cost(n > 2 ? a[2] : nullptr);
-  else printf("lab drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hitch [km/h] | cost [place] | passes [place]\n");
+  else printf("lab drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hear-guns | hear-car [kind] | hear-street | hear-trouble | hear-hits | hitch [km/h] | cost [place] | passes [place]\n");
   fflush(stdout);
   W.shut();
   _exit(0);

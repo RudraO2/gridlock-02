@@ -39232,12 +39232,18 @@ enum Sfx {
   SX_LAUNCH,
   SX_TICK,
   SX_SLASH,
+  SX_WHIZ,  // a bullet that passes close by
+  SX_TUNK,  // bullets that hit: sheet metal, iron, soil, wood; SX_RICO is stone
+  SX_CLINK,
+  SX_THUP,
+  SX_PLANK,
   SX_VOX,  // recorded lines, one id each
   SX_VOX_END = SX_VOX + 160,
   SX_N
 };
 
 static bool isShot(int s) { return s == SX_SHOT || s == SX_SMG || (s >= SX_MAGNUM && s <= SX_SNIPE); }
+static bool isHit(int s) { return s == SX_RICO || (s >= SX_TUNK && s <= SX_PLANK); }
 static int gunSfx(int w) {
   return w == WP_SMG ? SX_SMG : w == WP_REVOLVER ? SX_MAGNUM : w == WP_SHOTGUN ? SX_SHOTGUN : w == WP_RIFLE ? SX_RIFLE : w == WP_SNIPER ? SX_SNIPE : w == WP_ROCKET ? SX_LAUNCH : SX_SHOT;
 }
@@ -40357,6 +40363,49 @@ struct Noises : Foley {
       w[i0 + i] += s.bp(nz()) * powf(sinf(PI * u), 1.7f) * amp;
     }
   }
+  // A shot, put together the way it happens. The blast is one sharp swing of the pressure, the longer the bigger the bore; the gas hisses after it for a few
+  // thousandths; then the body rolls off, much weaker, and the chest feels the bass. Only the very front is loud: squashed to one level all guns sound alike, and
+  // in a burst no shot stands apart from the next.
+  struct Gun {
+    float sec, swing;             // length of the sound, and of the first swing
+    float gas, gasFall;           // middle of the hiss (Hz), and how fast it is gone (1/s)
+    float bark, barkFall, barkA;  // the middle voice that tells one weapon from another
+    float body0, body1, bodyFall, bodyA;
+    float bass0, bass1, bassFall, bassA;
+    float drop;                   // seconds the bass takes to fall
+    float whip = 0;               // the crack of a bullet faster than sound
+  };
+  Wave gun(const Gun &g, int v) {
+    Wave w = len(g.sec);
+    const float k = 1 + .045f * (v - 1.5f), m = 1 - .03f * (v % 3);
+    for (float q : {1.f, 4.2f}) {  // the swing itself and a slower one from the ground
+      const float T = g.swing * q * k, a = q > 1 ? .8f : 2.6f;
+      for (size_t i = q > 1 ? 40 : 0, i0 = i; i < w.size() && (i - i0) / SR < T * 9; i++) {
+        const float t = (i - i0) / SR / T;
+        w[i] += a * (1 - t) * expf(-1.05f * t) * std::min(1.f, (i - i0 + 1) / 3.f);
+      }
+    }
+    burst(w, 0, g.gas * k, .42f, g.gasFall, 2.1f, .00008f);
+    burst(w, .0004f, g.bark * m, .7f, g.barkFall, g.barkA * 1.5f, .0002f);
+    float ph = 0;
+    for (size_t i = 0; i < w.size(); i++) {
+      const float t = i / SR, e = expf(-t * g.bassFall);
+      if (e < .001f) break;
+      ph += (g.bass1 + (g.bass0 * m - g.bass1) * expf(-t / g.drop)) / SR;
+      w[i] += osc(ph) * e * g.bassA * std::min(1.f, t * 700);
+    }
+    if (g.whip > 0) whip(w, 0, g.whip);
+    for (size_t i = 0; i < w.size(); i++) w[i] = tanhf(w[i] * 1.5f) / 1.5f;  // the very front gives way: a spike of a thousandth of a second must not set the level for all the rest
+    roar(w, .003f, g.body0 * k, g.body1, g.bodyFall * 1.6f, g.bodyFall, g.bodyA);
+    return w;
+  }
+  void whip(Wave &w, float at, float a) {  // a bullet faster than sound: two cracks a hair apart
+    for (float t : {at, at + .00028f}) {
+      const size_t i0 = (size_t)(t * SR);
+      for (size_t i = i0; i < std::min(w.size(), i0 + 60); i++) w[i] += a * (t > at ? -1.f : 1.f) * expf(-(float)(i - i0) * .22f);
+    }
+    burst(w, at, 6800, .7f, 420, a * .8f, .00005f);
+  }
   void bell(Wave &w, float at, float f, float d, float a) {
     static const float q[] = {1, 2.01f, 2.98f, 4.2f, 5.43f}, g[] = {1, .5f, .36f, .22f, .12f};
     for (int i = 0; i < 5; i++) mode(w, at, f * q[i], d * (1 + i * .7f), a * g[i]);
@@ -40437,18 +40486,12 @@ struct Noises : Foley {
         break;
       case SX_BOOM:
         for (int v = 0; v < 2; v++) {
-          Wave w = len(4.2f);
-          float ph = 0;
-          for (size_t i = 0; i < w.size(); i++) {
-            float t = i / SR;
-            ph += (30 + 74 * expf(-t * 7) + 160 * expf(-t * 60)) / SR;
-            w[i] = osc(ph) * expf(-t * 1.9f) * 1.5f * std::min(1.f, t * 900);
-          }
-          burst(w, 0, 2600, .4f, 34, 2.6f, .0002f);
-          roar(w, 0, 5200, 110, 3.4f - v * .5f, 1.35f, 2.6f, .5f);
-          roar(w, .16f, 1500, 90, 1.8f, 1.1f, 1.2f, .8f);
-          crumple(w, .01f, .5f, 26, .7f, .8f);
-          drive(w, 1.9f);
+          // the front of the blast, then fire that rolls away over itself. The middle carries it on speakers that have no bass
+          Wave w = gun({4.2f, .0050f, 2100, 44, 330, 12, 2.2f, 5200, 260, 2.6f - v * .3f, 2.0f, 118, 34, 2.6f, 1.25f, .10f}, v);
+          roar(w, .05f, 1900, 240, 1.9f, 1.35f, 2.3f, .6f);
+          roar(w, .16f, 700, 100, 1.8f, .95f, 1.2f, .8f);
+          crumple(w, .02f, .5f, 26, .5f, .8f);
+          drive(w, .8f);
           for (int k = 0; k < 4; k++) clatter(w, .7f + k * .38f + v * .1f, .13f, .8f + .3f * k, 6);
           tinkle(w, .5f, 2.2f, 70, .07f);
           room(w, .22f);
@@ -40456,30 +40499,21 @@ struct Noises : Foley {
         }
         break;
       case SX_SHOT:
-        for (int v = 0; v < 3; v++) {
-          Wave w = len(.85f);
-          burst(w, 0, 3300 + v * 260, .4f, 95, 2.4f, .0001f);
-          burst(w, .0008f, 1100, .5f, 42, 1.7f, .0002f);
-          sweep(w, 0, .09f, 230, 84, .5f, .75f);
-          roar(w, .002f, 5200, 420, 16, 9, 1.0f);
-          drive(w, 2.2f);
-          mode(w, .055f, 2350, 120, .06f);
-          burst(w, .056f, 4200, .9f, 260, .12f);
-          mode(w, .46f + v * .06f, 5100, 40, .022f);
-          mode(w, .55f + v * .05f, 5100, 48, .013f);
-          add(w, .95f);
+        for (int v = 0; v < 4; v++) {
+          Wave w = gun({.75f, .00045f, 3100, 210, 930, 50, .95f, 2700, 420, 16, .46f, 225, 98, 34, .42f, .028f}, v);
+          mode(w, .055f, 2350, 120, .05f);
+          burst(w, .056f, 4200, .9f, 260, .09f);
+          mode(w, .46f + v * .06f, 5100, 40, .020f);
+          mode(w, .55f + v * .05f, 5100, 48, .012f);
+          add(w, .97f);
         }
         break;  // last: the empty case on the pavement
       case SX_SMG:
-        for (int v = 0; v < 4; v++) {
-          Wave w = len(.42f);
-          burst(w, 0, 3900 + v * 310, .4f, 130, 2.2f, .0001f);
-          burst(w, .0006f, 1500, .6f, 66, 1.5f, .0002f);
-          sweep(w, 0, .06f, 230, 88, .5f, 1.0f);
-          roar(w, .002f, 4400, 600, 24, 17, .7f);
-          drive(w, 2);
-          mode(w, .034f, 1900, 150, .08f);
-          add(w, .9f);
+        for (int v = 0; v < 5; v++) {
+          Wave w = gun({.34f, .00036f, 3900, 300, 1350, 88, .85f, 2300, 620, 40, .36f, 235, 118, 58, .36f, .022f}, v);
+          mode(w, .028f, 1900, 170, .10f);
+          burst(w, .029f, 3300, 1, 330, .10f);
+          add(w, .93f);
         }
         break;
       case SX_PUNCH:
@@ -40554,53 +40588,34 @@ struct Noises : Foley {
         break;
       case SX_MAGNUM:
         for (int v = 0; v < 3; v++) {
-          Wave w = len(1.2f);
-          burst(w, 0, 2700 + v * 220, .35f, 72, 2.7f, .0001f);
-          burst(w, .0008f, 820, .5f, 30, 2.0f, .0002f);
-          sweep(w, 0, .13f, 190, 58, .5f, 1.1f);
-          roar(w, .002f, 4600, 260, 10, 5.5f, 1.2f);
-          drive(w, 2.6f);
-          room(w, .08f);
-          add(w, .97f);
+          Wave w = gun({1.3f, .0009f, 2500, 150, 620, 34, 1.15f, 2900, 260, 8.5f, .60f, 150, 56, 21, .70f, .05f}, v);
+          room(w, .07f);
+          add(w, .98f);
         }
         break;
       case SX_SHOTGUN:
         for (int v = 0; v < 3; v++) {
-          Wave w = len(1.3f);
-          burst(w, 0, 2200 + v * 180, .35f, 46, 2.9f, .0001f);
-          burst(w, .001f, 610, .5f, 24, 2.2f, .0003f);
-          sweep(w, 0, .16f, 150, 46, .5f, 1.3f);
-          roar(w, .002f, 4200, 220, 8, 4.8f, 1.4f, .3f);
-          drive(w, 2.8f);
-          room(w, .10f);
+          Wave w = gun({1.4f, .0018f, 1700, 100, 390, 25, 1.35f, 2500, 200, 7, .80f, 112, 46, 16, .80f, .06f}, v);
+          room(w, .09f);
           add(w, 1);
         }
         break;
       case SX_RIFLE:
-        for (int v = 0; v < 4; v++) {
-          Wave w = len(.8f);
-          burst(w, 0, 4300 + v * 300, .4f, 112, 2.6f, .0001f);
-          burst(w, .0006f, 1700, .55f, 52, 1.8f, .0002f);
-          sweep(w, 0, .07f, 260, 88, .5f, .95f);
-          roar(w, .002f, 6000, 480, 14, 8.5f, 1);
-          drive(w, 2.4f);
-          mode(w, .04f, 2100, 150, .05f);
-          add(w, .95f);
+        for (int v = 0; v < 5; v++) {
+          Wave w = gun({.7f, .0005f, 4100, 230, 1250, 52, 1.15f, 4200, 520, 26, .58f, 215, 92, 38, .55f, .028f, 1.1f}, v);
+          mode(w, .036f, 2100, 160, .06f);
+          burst(w, .037f, 3600, 1, 300, .06f);
+          add(w, .97f);
         }
         break;
       case SX_SNIPE:
         for (int v = 0; v < 2; v++) {
-          Wave w = len(2.2f);
-          burst(w, 0, 6200, .5f, 200, 2.2f, .0001f);
-          burst(w, .0018f, 1500 + v * 160, .45f, 30, 2.4f, .0002f);
-          sweep(w, .001f, .12f, 210, 62, .5f, 1.1f);
-          roar(w, .004f, 5200, 180, 6, 2.4f, 1.3f);
-          roar(w, .34f + v * .05f, 1800, 160, 3, 3, .35f, .5f);
-          drive(w, 2.2f);
-          room(w, .2f);
+          Wave w = gun({2.4f, .0010f, 3300, 120, 700, 24, 1.3f, 3800, 190, 4.6f, .70f, 142, 48, 16, .80f, .07f, 1.6f}, v);
+          roar(w, .31f + v * .05f, 1700, 160, 3, 3, .16f, .5f);
+          room(w, .14f);
           add(w, 1);
         }
-        break;  // the second roar: the street answers
+        break;  // the roar: the street answers
       case SX_PUMP: {
         Wave w = len(.42f);
         burst(w, 0, 1500, .8f, 150, .9f);
@@ -40710,6 +40725,64 @@ struct Noises : Foley {
           whoosh(w, 0, .12f, 1500 + v * 200, 4200, .5f);
           burst(w, .05f, 1300, .6f, 70, .9f, .004f);
           burst(w, .06f, 3400, .8f, 95, .4f, .003f);
+          add(w, .75f);
+        }
+        break;
+      case SX_WHIZ:
+        for (int v = 0; v < 5; v++) {  // two that are faster than sound: a crack, and the air closing behind it. Three slower ones only tear the air
+          Wave w = len(v < 2 ? .22f : .19f);
+          if (v < 2) {
+            whip(w, .0005f, 1.5f);
+            whoosh(w, .001f, .11f, 6400 - v * 900, 2600, .30f);
+          } else {
+            const float d = .075f + .016f * v;
+            whoosh(w, 0, d, 2100 + v * 260, 5200 - v * 300, 1.1f);
+            sweep(w, .006f, d * .8f, 2500 - v * 210, 1050, .55f, .16f);
+            burst(w, d * .42f, 3600, .7f, 130, .5f, .004f);
+          }
+          add(w, .8f);
+        }
+        break;
+      case SX_TUNK:
+        for (int v = 0; v < 4; v++) {  // through the skin of a car: the tick of the hole, the panel round it, crumbs falling inside the door
+          Wave w = len(.40f);
+          const float p = .84f + .12f * v;
+          burst(w, 0, 6000, .8f, 480, .9f, .0001f);
+          burst(w, .0004f, 2300 * p, .9f, 190, 1.2f, .0002f);
+          static const float f[] = {168, 311, 455, 716, 1090, 1790}, a[] = {.60f, .74f, .52f, .38f, .24f, .13f}, d[] = {25, 27, 35, 47, 62, 86};
+          for (int i = 0; i < 6; i++) mode(w, .0006f, f[i] * p * r.r(.95f, 1.05f), d[i], a[i]);
+          for (int k = 0; k < 3 + v; k++) burst(w, .035f + r.r(0, .22f), r.r(2400, 5000), 1, 260, r.r(.03f, .10f));
+          drive(w, 1.3f);
+          add(w, .75f);
+        }
+        break;
+      case SX_CLINK:
+        for (int v = 0; v < 3; v++) {  // a post, a hydrant, a railing: thick iron rings
+          Wave w = len(.75f);
+          burst(w, 0, 6400, .8f, 420, .9f, .0001f);
+          burst(w, .0003f, 1900, .8f, 170, .7f, .0002f);
+          ring(w, 0, .75f, 1.05f + .21f * v, .8f + .35f * v);
+          mode(w, 0, 236 + 41 * v, 34, .35f);
+          add(w, .7f);
+        }
+        break;
+      case SX_THUP:
+        for (int v = 0; v < 3; v++) {  // soil or lawn swallows it and throws up some crumbs
+          Wave w = len(.34f);
+          mode(w, 0, 92 + v * 13, 42, .9f);
+          burst(w, 0, 380 + v * 60, .7f, 62, 1.5f, .0006f);
+          burst(w, 0, 2600, .6f, 240, .5f, .0003f);
+          for (int k = 0; k < 9; k++) burst(w, .05f + r.r(0, .2f), r.r(1500, 3400), .8f, 300, r.r(.03f, .09f));
+          add(w, .7f);
+        }
+        break;
+      case SX_PLANK:
+        for (int v = 0; v < 3; v++) {  // wood: a hollow knock, and splinters
+          Wave w = len(.32f);
+          burst(w, 0, 3000, .7f, 260, 1.2f, .0002f);
+          deck(w, 0, .9f, .72f + .1f * v);
+          mode(w, 0, 138 + 16 * v, 44, .6f);
+          for (int k = 0; k < 6; k++) burst(w, .008f + r.r(0, .10f) * r.f(), r.r(1700, 4200), 1.1f, 340, r.r(.10f, .32f), .0002f);
           add(w, .75f);
         }
         break;
@@ -41404,7 +41477,7 @@ static const MotorSpec MOTOR[VK_N] = {
     {0, {}, 0, 0, 0, 1, 1, 0, 100, 100, 100, 100, 100, 0, 100, 0, 0, 100, 0, 1, 0, 1, 0}};
 struct Motor {
   enum { CAP = 1024 };
-  float tone = 0, ph = 0, carry[2] = {}, p1[2] = {}, p2[2] = {}, ret[2] = {}, line[2][CAP] = {}, tilt[8] = {}, env = 0, kn = 0, s1 = 0, s2 = 0, dc = 0, walk = 0, wob = 0;
+  float tone = 0, ph = 0, carry[2] = {}, p1[2] = {}, p2[2] = {}, ret[2] = {}, line[2][CAP] = {}, tilt[8] = {}, env = 0, kn = 0, s1 = 0, s2 = 0, dc = 0, walk = 0, wob = 0, jit = 0;
   int w = 0, k = 0;
   Svf box, air, tap, shell;
   Hiss nz{4711};
@@ -41433,7 +41506,7 @@ struct Motor {
     tap.set(m.knockF, 1.1f);
     shell.set(m.knockF * 2.3f, 1.4f);
     const float inG = m.intakeG * load * load * (.3f + .7f * rev) * 1.4f, bg = m.bodyG * .55f, wh = m.whine * (.25f + .75f * load) * sat(rev * 2.5f),
-                rs = m.rasp, irs = 1 / (.4f + .6f * rs), two = m.bank ? 1.f : 0.f, breath = (.05f + .13f * load) * (.4f + rev),
+                rs = m.rasp, irs = 1 / (.4f + .6f * rs), two = m.bank ? 1.f : 0.f, breath = (.09f + .25f * load) * (.4f + rev),
                 kg = m.knock * (.65f + .35f * calm + .3f * load);
     const float turns = r1 / 60, d1 = smooth(22, 62, turns) * (.35f + .65f * load), d2 = smooth(14, 40, turns * 2) * (.35f + .65f * load);  // nobody hears 12 Hz, it only uses up the loudspeaker
     for (int i = 0; i < n; i++) {
@@ -41441,13 +41514,15 @@ struct Motor {
       float x[2] = {carry[0], carry[1]};
       carry[0] = carry[1] = 0;
       ph += d;
-      while (k < m.cyl ? ph >= m.at[k] : ph >= 1) {
+      while (k < m.cyl ? ph >= m.at[k] + jit : ph >= 1) {
         if (k >= m.cyl) {
           ph -= 1;
           k = 0;
           continue;
         }
-        float late = d > 0 ? sat((ph - m.at[k]) / d) : 0, amp = push * (1 + m.uneven * tilt[k] + (.05f + .10f * calm) * nz());
+        // no two strokes are alike, in time or in strength: exactly even ones make an organ, not an engine
+        float late = d > 0 ? sat((ph - m.at[k] - jit) / d) : 0, amp = push * (1 + m.uneven * tilt[k] + (.09f + .10f * calm + .06f * load) * nz());
+        jit = (.0030f + .0045f * calm) * nz();
         int b = m.bank >> k & 1;
         x[b] += amp * late;
         carry[b] += amp * (1 - late);
@@ -43783,6 +43858,7 @@ struct Scene {
   float inside = 0, radio = 0, radioPan = 0, radioDull = 0,
         theme = 0;  // inside: 1 in a shut car. radio: how loud the car's set is from here. theme: the tape as music of the title, from no place at all
   float slow = 1, tape = 1, master = .85f;  // pitch of the world in slow motion, speed of the music
+  float daze = 0;                           // ears dulled by a blast
 };
 struct Post {
   Scene s[3];
@@ -43855,6 +43931,7 @@ struct Mixer {
   std::vector<float> echo = std::vector<float>(ECHO, 0.f);
   uint32_t ew = 0;
   float eTap[6] = {9000, 9000, 9000, 9000, 9000, 9000}, eGain[6] = {}, eLp = 0;
+  float dazed = 0, dz[4] = {}, dzP[2] = {};
 
   float uni() { return .5f + .5f * nz(); }
   // Start a one-shot. If every voice is busy the one nearest its end is replaced and its last sample fades out instead of clicking.
@@ -43893,7 +43970,7 @@ struct Mixer {
     b->echo = t == SX_BOOM                                                         ? loudEcho[0]
               : isShot(t) || t == SX_LAUNCH                                         ? loudEcho[1]
               : t == SX_CRASH || t == SX_BACKFIRE                                  ? loudEcho[2]
-              : t == SX_SCREAM || t == SX_WHISTLE || t == SX_GLASS || t == SX_RICO ? loudEcho[3]
+              : t == SX_SCREAM || t == SX_WHISTLE || t == SX_GLASS || isHit(t) ? loudEcho[3]
                                                                                    : 0;
   }
   // Sound of urethane on each surface: three noise bands (Hz, gain), loose grit, and the seams that go by underneath.
@@ -44052,6 +44129,24 @@ struct Mixer {
     for (int i = 0; i < n; i++) {
       wl[i] += wetL[i];
       wr[i] += wetR[i];
+    }
+    // Right after a blast close by the ears let only the low notes through, and sing a little. The blast itself still comes in clear: it takes them a tenth of a second.
+    const float z0 = ease(dazed, in.daze, in.daze > dazed ? 9 : 5);
+    if (dazed > .004f || z0 > .004f) {
+      const float a = 1 - expf(-TAU * lerp(15000, 420, powf(dazed, .4f)) / SR);
+      for (int i = 0; i < n; i++) {
+        const float u = z0 + (dazed - z0) * (i + 1) * inv, w = sat(u * 6), k = 1 - .30f * u;
+        dz[0] += (wl[i] + nl[i] - dz[0]) * a;
+        dz[1] += (dz[0] - dz[1]) * a;
+        dz[2] += (wr[i] + nr[i] - dz[2]) * a;
+        dz[3] += (dz[2] - dz[3]) * a;
+        dzP[0] += 2870 / SR, dzP[1] += 2894 / SR;
+        const float s = (osc(dzP[0]) + osc(dzP[1])) * .006f * u * u;
+        wl[i] = lerp(wl[i] + nl[i], dz[1], w) * k + s;
+        wr[i] = lerp(wr[i] + nr[i], dz[3], w) * k + s;
+        nl[i] = nr[i] = 0;
+      }
+      for (float &p : dzP) p -= floorf(p);
     }
     for (Svf &q : rumble) q.set(34, .75f);
     for (int i = 0; i < n; i++) {
@@ -44272,7 +44367,7 @@ struct Mixer {
       gust = uni();
     }
     roll2 += (gust - roll2) * (1 - expf(-.9f * dt));
-    const float wash = (.45f + .55f * in.day) * (.7f + .3f * osc(lfo[1]) * osc(lfo[2] * .5f)), swl = .5f + .5f * osc(lfo[4]),
+    const float wash = .72f * (.45f + .55f * in.day) * (.7f + .3f * osc(lfo[1]) * osc(lfo[2] * .5f)), swl = .5f + .5f * osc(lfo[4]),
                 swr = .5f + .5f * osc(lfo[5] + .3f), gs = .35f + .9f * roll2;
     fc[0].set(105, .7f);
     fc[1].set(430, .6f);
@@ -44280,7 +44375,7 @@ struct Mixer {
     fc[3].set(170, .7f);
     fc[4].set(720, .6f);
     fc[5].set(300 + 240 * swl, .9f);
-    const float bed = (.085f + .020f * in.rain) * (.55f + .45f * in.core);
+    const float bed = .74f * (.085f + .020f * in.rain) * (.55f + .45f * in.core);
     const float whole = am.sub;
     ease(am.sub, subE * in.subway, 3);
     fa[2].set(72, 1.4f);
@@ -44878,7 +44973,7 @@ struct Audio : Mixer {
   }
   // The ear is sharpest between 2 and 5 kHz. Whatever is piercing there is turned down until it sits with the rest.
   void soothe(int k) {
-    if (k == SX_CRASH || isShot(k) || k == SX_LAUNCH || k == SX_BOOM || k == SX_THUNDER || k == SX_START) return;  // short and meant to hit
+    if (k == SX_CRASH || isShot(k) || isHit(k) || k == SX_WHIZ || k == SX_LAUNCH || k == SX_BOOM || k == SX_THUNDER || k == SX_START) return;  // short and meant to hit
     for (Wave &w : bank[k]) {
       Svf f;
       f.set(3200, .7f, SR);
@@ -45042,10 +45137,10 @@ struct Ears {
       n -= 1;
       return true;
     }
-  } horns{2, 2, .28f}, voices{3, 3, .55f}, wings{1, 1, .35f}, sparks{2, 2, 5}, bangs{4, 4, 9};
+  } horns{2, 2, .28f}, voices{3, 3, .55f}, wings{1, 1, .35f}, sparks{3, 3, 9}, bangs{4, 4, 9};
   Audio::Note lately[8];
   int late = 0;
-  float busy = 0, airWall = 0, copT = 4;
+  float busy = 0, airWall = 0, copT = 4, daze = 0;  // daze: what a blast close by has done to his ears, 0..1
   bool title = false, away = false;
   vec3 airP, airV;  // busy: how much has just gone off; the more, the less each new bang adds
   struct Spot {
@@ -45116,7 +45211,11 @@ struct Ears {
         return 20;
       case SX_CHATTER:
         return 7;
+      case SX_THUP:
+        return 8;
       case SX_PHONE:
+      case SX_TUNK:
+      case SX_CLINK:
         return 14;
       default:
         return 11;
@@ -45151,6 +45250,7 @@ struct Ears {
         vol *= .72f;
       }
       if (d > 12) wait = d / 340;
+      if (sfx == SX_BOOM && !rp) daze = std::max(daze, sat(1.35f - d / 9));
     }
     if (sfx == SX_SKID || sfx == SX_SCRAPE_CAR || sfx == SX_SCRAPE) {
       int b = -1;
@@ -45185,7 +45285,7 @@ struct Ears {
       if (!(sfx == SX_HORN ? horns : sfx == SX_FLUTTER ? wings : voices).take(vol > .28f ? 1.5f : 0)) return;
     } else if (world && (sfx == SX_CRASH || sfx == SX_THUD || sfx == SX_GLASS) && !bangs.take(vol > .4f ? 3.f : 0))
       return;
-    else if (sfx == SX_RICO && !sparks.take())
+    else if (isHit(sfx) && !sparks.take())
       return;
     const float lp = slow * pitch;
     auto go = [&](int f, float v, float pa, float pi, float w, int k) {
@@ -45293,6 +45393,8 @@ struct Ears {
     o.slow = slow;
     o.tape = rp ? .72f : paused ? .5f : 1;
     o.master = away ? 0 : paused ? .36f : .85f;
+    o.daze = daze * cold;
+    daze = std::max(0.f, daze - .30f * dt);
     const bool own = (s.mode == PM_CAR || s.mode == PM_BIKE) && s.veh >= 0 && s.veh_[s.veh].kind >= 0, brd = s.mode == PM_BOARD;
     const float sp = len(s.vel);
 
@@ -45627,6 +45729,16 @@ struct Ears {
         }
         if (c.kind == VK_POLICE && c.burn < .3f && t.d < 26 && (cop < 0 || t.d < tr[cop].d)) cop = i;
       }
+    float all = 0, side_ = 0;
+    for (const Fx::Hearth &q : fx.hearth) {  // burning ground: all the pools together
+      const float u = s.t - q.t, a = u < 0 || u > q.life ? 0 : fall(len(q.p - eye), 4.5f * q.r) * smooth(0, .4f, u) * smooth(q.life, q.life - 2.5f, u);
+      all += a * a;
+      side_ += a * a * pan(q.p);
+    }
+    if (const float a = std::min(1.f, sqrtf(all)) * cold; a > o.fire) {
+      o.fire = a;
+      o.firePan = side_ / std::max(all, 1e-6f);
+    }
     if (cop >= 0 && cold > 0 && (copT -= dt) < 0) {
       const bool mine = own && cop == s.veh;
       const float d = tr[cop].d;
@@ -58925,7 +59037,7 @@ struct Player {
     if (const vec3 e = m - chest; hero.mode == PM_FOOT && W.ray(chest, norm(e), len(e), true) < len(e) - .02f) m = chest;  // pressed against a wall the muzzle would be behind it
     if (scope > .8f) m = camEye + camDir * .5f, d = camDir;
     const float sp = cone();
-    snd.play(gunSfx(w), .8f, 0, r.r(.96f, 1.04f));
+    snd.play(gunSfx(w), 1.15f, 0, r.r(.965f, 1.035f));
     fx.flash(muzzle(), d, w == WP_SHOTGUN || w == WP_SNIPER ? 1.8f : w == WP_REVOLVER ? 1.6f : w == WP_ROCKET ? 2.4f : w == WP_RIFLE ? 1.25f : 1, hero.v);
     gEvents.push(EV_SHOT, m, 1, -1, 0);
     shake = std::max(shake, clampf(s.climb * 5, .05f, .24f));
@@ -59055,14 +59167,33 @@ struct Player {
       }
       if (by == 0) softSpot(h.car, at, d, dmg), cabin(h.car, at, d, dmg);
       fx.sparks(at, d * -3, 7);
-      if (loud) noiseAt(SX_RICO, at, .35f, r.r(.9f, 1.2f));
+      if (loud) noiseAt(SX_TUNK, at, .55f, r.r(.9f, 1.15f));
     } else if (h.t < 400) {
-      if (h.sol >= 0 && W.sol[h.sol].surf == SF_METAL)
+      const float wy = waterY(at.x, at.z);
+      if (at.y < wy && d.y < -.01f) {  // into the river: it goes in at the surface, not at the bed
+        const vec3 q = at + d * ((wy - at.y) / d.y);
+        fx.splash({q.x, wy, q.z}, .28f);
+        if (loud) noiseAt(SX_SPLASH, q, .22f, r.r(1.7f, 2.2f));
+        return;
+      }
+      const int s = h.sol >= 0 ? W.sol[h.sol].surf : W.ground(at.x, at.z, at.y + .3f).surf;
+      const bool soil = s == SF_GRASS || s == SF_DIRT;
+      if (s == SF_METAL)
         fx.sparks(at, d * -4, 9);
       else
-        fx.burst(at - d * .05f, d * -.8f, 6, .8f, {.62f, .58f, .52f}, .35f, .06f, Fx::VAPOUR, .2f, .6f);
-      if (loud) noiseAt(SX_RICO, at, .26f, r.r(.9f, 1.3f));
+        fx.burst(at - d * .05f, d * -.8f + vec3{0, soil ? 1.2f : 0, 0}, soil ? 8 : 6, .8f, soil ? vec3{.17f, .13f, .09f} : s == SF_WOOD ? vec3{.46f, .34f, .21f} : s == SF_BRICK ? vec3{.50f, .30f, .23f} : vec3{.62f, .58f, .52f}, .35f, .06f, Fx::VAPOUR, .2f, .6f);
+      if (loud) noiseAt(s == SF_METAL ? SX_CLINK : soil ? SX_THUP : s == SF_WOOD ? SX_PLANK : SX_RICO, at, s == SF_METAL || soil ? .42f : .34f, r.r(.9f, 1.2f));
     }
+  }
+  // A bullet that misses him is heard on the side it passes, before the shot it came from.
+  void whizz(vec3 o, vec3 d, float far) {
+    const bool in = hero.mode == PM_CAR;
+    const vec3 ear = hero.p + vec3{0, in ? 1.1f : 1.6f, 0};
+    const float t = dot(ear - o, d);
+    const vec3 by = o + d * t - ear;
+    if (t < 3 || t > far + 1.5f || dot(by, by) > 2.4f * 2.4f) return;
+    snd.play(SX_WHIZ, (.85f - .22f * len(by)) * (in ? .5f : 1), clampf(dot(norm(by + vec3{0, 1e-3f, 0}), norm(cross(flat(camDir) + vec3{1e-3f, 0, 0}, vec3{0, 1, 0}))), -.85f, .85f), r.r(.88f, 1.12f));
+    shake = std::max(shake, .05f);
   }
   // One bullet from anybody's gun. by is a DriverKind (0 the player), self the pedestrian who fired it, or -1. Returns how far it went.
   // Goes past people on the shooter's own side, who know to keep out of the line of fire.
@@ -59077,6 +59208,7 @@ struct Player {
       wound(h.npc, at, d, dmg * (h.zone == 1 ? 1.6f : h.zone == 2 ? .6f : 1), 2.2f, by, h.zone);
     else if (h.t < range - .1f)
       strike(h, at, d, dmg, by, true);
+    if (by != 0 && !h.me && !hero.dead) whizz(o, d, h.t);
     return h.t;
   }
 
@@ -61100,7 +61232,7 @@ void Police::shoot(int k) {
   vec3 e = norm(to - o), sd{-e.z, 0, e.x};
   if (!r.chance(ok)) to += sd * (r.r(.5f, 1.3f) * (r.chance(.5f) ? 1 : -1)) + vec3{0, r.r(-.1f, .7f), 0};
   e = norm(to - o);
-  noiseAt(gunSfx(n.weapon), o, .75f, r.r(.9f, 1.02f));
+  noiseAt(gunSfx(n.weapon), o, 1.15f, r.r(.94f, 1.03f));
   fx.flash(o + e * .2f, e);
   gEvents.push(EV_SHOT, o, 1, NPC_N + k, n.role == AR_THUG ? DR_GANG : DR_COP);
   float t = player.bullet(o, e, 70, (n.weapon == WP_SHOTGUN ? .38f * falloff(gun, d) : n.weapon == WP_RIFLE ? .13f : smg ? .11f : .20f) * (hero.mode == PM_CAR ? .5f : 1.f), n.role == AR_THUG ? DR_GANG : DR_COP, NPC_N + k);
@@ -62065,7 +62197,7 @@ void Police::drive(int i, float dt) {
       if (lineFree(o, to, -1)) {
         vec3 e = norm(to - o + r.dir() * .85f);
         fx.flash(o + e * .3f, e);
-        noiseAt(gunSfx(m.weapon), o, .7f, r.r(.9f, 1));
+        noiseAt(gunSfx(m.weapon), o, 1.1f, r.r(.94f, 1.03f));
         gEvents.push(EV_SHOT, o, 1, m.car, m.law ? DR_COP : DR_GANG);
         float t = player.bullet(o, e, 60, m.weapon == WP_SMG ? .055f : .10f, m.law ? DR_COP : DR_GANG, -1);
         if (tyre && car)
