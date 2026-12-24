@@ -1,5 +1,7 @@
 # Combat attacks world.md and feel.md
 
+> **Of 23 December, before anything was built.** Kept because the arguments still help whoever builds the parts of `world.md` that are missing. What has become of combat and driving stands at the top of `combat.md` and `feel.md`.
+
 Written by the author of combat.md. Line numbers are those of `gridlock.cpp` at tag `baseline`.
 
 STATUS: interrupted on request, because graphics comes first. Both reports were read in full. Every point below says how it was checked:

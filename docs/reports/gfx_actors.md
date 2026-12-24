@@ -1,5 +1,15 @@
 # gfx-actors: people, vehicles, effects
 
+> **State on 24 December 2026: merged, and gone on from there.** Sections 1 to 9 are of the 23rd. Since then, seen without a graphics card and **not timed**:
+>
+> - Lamps of real glass (V2 of section 5): coloured plastic, smooth outside, prisms moulded into the back, dark while nothing shines behind it (2ccb265). Paint is darker under a stronger coat of lacquer.
+> - People in the colours of people (debb56e): the orange skin came from a palette made more colourful twice. Clothes duller, as dyes are in daylight.
+> - Fire with tongues, explosions that roll, blacken and rise (E3; 65a88f0), and fire that spreads (`wild.md` 2). Foam made of bubbles, muzzle flashes that lie along the barrel (f90f007).
+> - People are built on several cores (4cbd8db; section 9 asked whether that works: it does, the thread checker found nothing).
+> - Hands lie on what they hold, for the player, the police and the gangs (166a463).
+>
+> **Open, by how much it catches the eye:** faces, skin and hair (P3, designed in section 7: no mouth line, eyes too wide, hair like a cap); car glass that is too clear (V3); rain that lands (E2); leaves and paper in the wind (E5).
+
 Status on 23 December, 20:45: car paint and clothes are built, seen and measured. Next is faces and skin (P3); its design is finished, no code yet.
 To take over, read section 8 first.
 

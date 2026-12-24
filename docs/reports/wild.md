@@ -1,17 +1,17 @@
 # Animals, fire and the land outside the city
 
-What lives in the game besides people, how fire spreads, and what lies beyond the town. Everything is made at start by the program itself; nothing was downloaded.
+State: 24 December 2026. What lives in the game besides people (1), how fire spreads (2), and what lies beyond the town (3). Everything is made at start by the program itself; nothing was downloaded.
 
 ## 1. Animals
 
 Two sections of `gridlock.cpp`: **25 ANIMALS: THEIR BODIES** and **26 ANIMALS: HOW THEY LIVE**.
 
 ### Bodies
-- `zoo::Build` is the table of measures of a kind: joints, lengths of the leg bones, slices of trunk and head, girths of the limbs, ears, eyes, tail. Cat, dog, squirrel, rat, raccoon, fox, rabbit, deer, horse. A new kind is a new row.
+- `zoo::Build` is the table of measures of a kind: joints, lengths of the leg bones, slices of trunk and head, girths of the limbs, ears, eyes, tail. Cat, dog, squirrel, rat, raccoon, fox, rabbit, deer, horse, bear. A new kind is a new row.
 - `zoo::Tailor` cuts a skin from the table once at the start, in three finenesses (about 3,000, 1,100 and 350 triangles), and hangs every point on one or two bones.
 - `zoo::posed` gives the pose: standing, walk, trot and gallop out of one formula (stride by speed measured in leg lengths, so a rat and a horse both move right), sitting, lying, on its side, washing, stretching, stalking, arched back, eating, upright, leaping, rubbing along a leg. Two poses melt into each other. `zoo::setBones` finds knees and elbows and keeps tails and elbows above the ground; near the eye every paw stands on what lies under it.
 - `zoo::Coat` colours the skin by zones; the material `M_FUR` draws hair, stripes, patches, rings, a mane, white with a ragged edge, eyes with a slit that opens at night. Nine coats of cats, seven of dogs, five of horses, one to three of the others.
-- `zoo::drawFowl` builds ducks, geese, swans, crows and hawks: afloat, on foot, dabbling, preening, asleep, flying.
+- `zoo::drawFowl` builds ducks, geese, swans, crows, hawks, turkeys, a heron and an owl: afloat, on foot, dabbling, preening, asleep, flying.
 - `Coach` is the open carriage with a coachman and two fares.
 - The dogs on leashes are drawn with the same body.
 
@@ -23,13 +23,20 @@ Two sections of `gridlock.cpp`: **25 ANIMALS: THEIR BODIES** and **26 ANIMALS: H
 - Nobody can hurt them. They get out of the way in time; this is a limit in the suite.
 - Voices: `Foley::call` is a throat with a pitch that goes through given points. Meow, purr, hiss, chitter, quack, honk, snort, hoof, crow, hawk. Seldom, and only within 60 m.
 
-### Limits (`lab suite zoo`)
-Triangles per kind, how many are about in four places, time spent on the roadway (at most 5 %, 14 s at a stretch), nobody in a wall or off the floor, all flee from a shot, room left before cars at 30 to 130 km/h, a tame cat is at the player's feet within 14 s, processor time.
+### The hills
+Each comes at its hour, and only where he cannot see it appear: deer at dusk and dawn, fox and raccoon at night; rabbits, squirrels, crows, turkeys and a circling hawk by day; a heron and five ducks on the lake; an owl after dark that sits on a sign, a post or a stump and turns its head after him.
+- **The bear** minds its own business near four dens. Whoever comes close is warned: it looks up, rises to its full height and blows, makes a rush that stops short, and stands there for a moment each time so that he can think again. Its anger (`Beast::air`, `warns`) grows with nearness and sinks as soon as he walks away. Only who stays is knocked down (a third of his health), and then it goes its way.
+- **Deer** lift their heads when somebody moves, throw up the white tail and take one way as a herd. They clear guard rails, logs and stones in their stride (`Nature::over`, `hurdle`), as foxes do, and cross a road before a car, but only if the last one is over when it comes.
+- Whoever flees looks where the way is free (`clearWay`), and neither crosses the road a car is coming on nor runs along its edge (`cuts`: its turning circle needs two metres). Who has no way out crouches and waits for a gap.
+
+### Limits (`lab suite zoo`, 81)
+Triangles per kind, how many are about in four places, time spent on the roadway (at most 5 %, 14 s at a stretch), nobody in a wall or off the floor, all flee from a shot, room left before cars at 30 to 130 km/h, a tame cat is at the player's feet within 14 s, the bear's warnings in their order, a herd that runs within a second after a shot, room between deer and cars at 40 to 160 km/h (93 cm at the least, of eighty deer), processor time.
 
 ### Seen and measured
-- Seen (drawn by the processor): every kind and pose close by at 15:00, cats in the street by day and at 22:00, eyes in the headlamps, rats by rubbish bags, squirrels on a trunk, ducks, geese and swans on the pond, the carriage stand by day and at 21:30, the carriage in the park, dogs on leashes.
+- Seen (drawn by the processor): every kind and pose close by at 15:00, cats in the street by day and at 22:00, eyes in the headlamps, rats by rubbish bags, squirrels on a trunk, ducks, geese and swans on the pond, the carriage stand by day and at 21:30, the carriage in the park, dogs on leashes; bear, deer, turkeys, heron, hawk and owl in the street and in the hills at 8:00, 14:00, 17:30 and 22:30.
 - Processor, on the cloud machine at -O1: all animals of a place 0.004 ms a tick at most, a picture with 28 of them close by 0.3 ms.
 - Not measured: time on a graphics card. Not heard: the voices were judged by pitch and spectrum only.
+- **Open:** bear and owl have no voice of their own (`Fauna::voice`: the bear snorts like a deep horse, the owl is silent). Where the bear's foreleg enters the trunk one sees an edge from close by.
 
 ## 2. Fire
 
@@ -57,3 +64,32 @@ Squares burnt, seconds until it is out and reach of a bottle on dry grass, on we
 - Processor, cloud machine at -O1, twenty bottles: 0.001 ms a tick, 0.17 ms a picture, 1,535 particles.
 - Not measured: time on a graphics card. The sheets are three noise look-ups a pixel; at most 110, 230 or 380 of them by tier.
 - Not there: house fronts do not burn, and the wide awnings of the department stores hang too high to catch.
+
+## 3. The land outside the city
+
+West of Palisade Heights the map goes on for a mile and a half: hills with ravines and ridges, **Knuckle Mountain** (379 m, bare rock on top) and **Lake Wannago** below a cirque. Sections 4 (heights, roads: `Hills`), 28 THE WOODS, 5 (tiles, places) and 29 (the dock) of the code.
+
+### Ground and roads
+- One net of heights every two metres serves the picture and the feet: at three million points what is drawn lies at most 5 mm off what carries (`lab land`).
+- Roads are cut into it (`HR_*`): Knuckle Mountain Rd to a lot below the top (4.2 km, at most 13 % steep), Lake Rd to a boat landing and back into town, gravel Fire Road 9 round the mountain, six trails. They are in the net of lanes, so the route finder and the police know them; ordinary traffic is thin there.
+- The material `M_LAND` draws rock, leaves, moss, grass, gravel and shore.
+- From the city the hills are eight meshes. Within 650 m the workers build their tiles as seen from afar, within 150 m in full (`World::Massif` lets them change places). Neither the start nor the city pays for more.
+- Beyond the edge of play ridge follows ridge into the haze.
+
+### Woods
+- Some fifty thousand trees: oak, maple, birch, pine, spruce, dead snags, each in the colour its slope and its kind have in October; ferns, grass, reed, bushes, boulders, logs, stumps. One table of measures for the trees (`Flora`), one place that says what grows where (`Nature`).
+- Near the eye a tree is a model, farther off a simpler one with the same limbs, beyond that its portrait, a card with the light of its place. The portraits are taken of the models at the start, also from straight above; the roof of the wood is a photograph of eighty metres of the same models (`CANOPY_GLSL`). So nothing changes its colour or shape on the way, from the ground or from a helicopter.
+- `lab portraits`, `lab plants` show them.
+
+### Places, and a reason to go there
+Lake Wannago Leap (a jump from the hairpin, 206 m far in a sports car), the lookout with its mast on the top, a cabin with a shotgun, a camp with a rifle, picnic lots, boards, viewers for a dollar (`PR_VIEWER`), a landing place for the helicopter beside the summit (-2992, -303), a floating dock with two Marlins and two Skeeters on the lake. The map draws hills, lake, trails and marks.
+
+### Seen and measured
+- Seen (drawn by the processor, Medium): roads, rim, lake, lot, top, woods from 60, 150 and 300 m above and from the forest floor, all places; by day, at 18:00, at night, in rain. From the air at Low and High as well.
+- Without a driver: 380,000 triangles and 370 calls in the wood, 1.1 million and 595 on the rim with all of the city in view. Midtown as before.
+- Not measured: time on a graphics card.
+
+### Open
+- The Falls Trail beside the lake has no falls yet: a gorge, falling water, mist, its sound.
+- The sound of the woods: wind in the crowns, water at the shore, birds by the hour, owls, insects.
+- A part "land" for the suite. A close look at LOW and HIGH in the wood.

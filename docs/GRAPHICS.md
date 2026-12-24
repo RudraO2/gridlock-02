@@ -1,32 +1,35 @@
-# Phase 1: graphics, and nothing else
+# Graphics: how it hangs together, and how to work on it
 
-The owner decided: everybody works on ONE subject at a time. Order: 1 graphics, 2 sound design, 3 Android, 4 weapons, missions and the rest. "Good graphics but still well optimised." BRIEF.md stays in force.
+State: 24 December 2026. The four areas of 23 December (light, city, actors, speed) are merged; their reports `reports/gfx_*.md` keep the reasons, the measurements on the GTX 1650 and designs that are not built yet.
 
-Goal: the city should look clearly better at first sight, by day, dusk, night and rain, in the game's own 2002 New York style, without costing smoothness.
+## A picture, step by step (`Renderer::render`)
+Shadow maps (four, for sun or moon; the wide ones are kept and only moving things are drawn again), the roof that keeps rain out, the mirror of the puddles, depth of the big walls first, the main view with four samples a pixel, depth in half size, reflections found on the screen, bullet holes and burnt ground, light in the air and halos round lamps, occlusion, glow, tone and sharpening, then the HUD (`Ink`).
+- One shader for solid things (`FS_SCENE`) in families: `P_BASE P_GROUND P_WALL P_RICH P_CUT P_PANE`. A surface says what it is by its material `M_*` and one parameter; the shader draws the rest, so there are hardly any textures. `lab what x y z yaw pitch` says what a wall is made of.
+- What shines sees the street through `envAt` (house fronts, only where the map has houses), `envOpen` (sky over a low skyline, water and piers) and the reflections of the screen.
+- Lamps stand in a grid on the ground (`gridLights`, 480 at most). `R.light`, `R.halo`.
+- On phones the same shaders go through `android/es.cpp`; `tools/shaders/es_check.sh` compiles all of them for OpenGL ES.
 
-Target machine: GTX 1650 Max-Q, 60 Hz, drawn at 950 lines, now 8 to 11 ms GPU and about 5 ms CPU per frame. Hard limits after everything is merged: at most 13 ms GPU and 6 ms CPU, at most 60 MB more memory, no longer start-up. Anything costly is paid for by a saving or sits behind a quality option (LOW, MEDIUM, HIGH) in OPTIONS with old saves still loading.
+## The three qualities (table `QUALITY`, `R.tier`)
+| | LOW | MEDIUM | HIGH |
+|---|---|---|---|
+| for | built-in graphics, phones | average machines | gaming PCs |
+| shadow maps | 1024, four reads | 2048 | 3072 |
+| mirrored street in puddles, beams of light, shine of dry asphalt | no | yes | yes |
+| best shapes of cars and people | nearer by 40 % | as made | farther by 60 % |
+| rain, people far off | a third, .62 | all | all |
+| trees keep their best shape to | 18 m | 32 m | 44 m |
 
-Areas (branch and folder, all beside this file)
-- gfx-light: light, sky, clouds, shadows, ambient occlusion, reflections, wet streets, fog, night lamps and neon glow, exposure and tone mapping, colour, anti-aliasing, resolve and upscale.
-- gfx-city: buildings, facades, windows, roads, pavements, markings, water, trees, props, shop fronts, signs; textures, normals, roughness, detail near and far, repetition, pop-in.
-- gfx-actors: people, faces, clothes, animation quality as seen, vehicles, paint, glass, lamps, damage, plus effects: smoke, dust, sparks, fire, rain, skid marks, debris.
-- gfx-speed: the budget. Spikes, culling, levels of detail, draw calls, overdraw, shader cost, quality tiers, and the capture tool below. Also the judge of what the other three cost.
+Low is still the whole game. Whatever costs much gets a column here.
 
-Never bring back: glowing or dotted outlines round windows, specks on roads, shimmer, heavy traffic, showers of loose tyres.
+## Limits
+13 ms graphics and 6 ms processor on a GTX 1650 Max-Q at 950 lines, 60 MB more memory than `baseline`, no longer start. **Nothing since 23 December, 18:00 was timed on a graphics card.** Without one there are only stand-ins: triangles and calls (`lab cost`, `lab passes`), memory (`lab sizes`), and the rule that a new thing says what it adds per point of the picture.
 
-How it goes
-1. Study and design: read your area, look at shots/ (real pictures from the game), write reports/gfx_<area>.md: what looks weak and why (line numbers), what to do, cost of each item. Send it to the other three with one line each; answer their objections; agree on who edits which functions. Ranking: visible gain per millisecond.
-2. Build in your own worktree in small commits, one improvement each, so that any one can be dropped. Edit only functions of your area. Shaders shared by several areas belong to gfx-light; ask for a hook instead of editing.
-3. Review each other's commits; the author fixes. gfx-speed must sign off the cost.
-4. The lead merges, runs, measures and takes pictures.
+## How to see what one does
+- `LAB_GLSL=gridlock.cpp` takes the shader texts from the file: a change of a shader is seen in seconds, without a build.
+- `LAB_PICS=dir bash tools/lab/lab.sh tour [hour] [rain] [names]`: nineteen stops from the player's own camera. `see [places]`: fixed places from `tools/lab/scenes.txt`, or a file of one's own (`LAB_SCENES`). `cars folk plants portraits crafts wakes zoo burn holes blasts armory` show one thing from close by.
+- `LAB_TIER=0|1|2`, `LAB_ES=1` (as a phone draws it), `LAB_SIZE=1280x720`.
+- By day, in the evening, at night, in rain, at Low. Before and after beside each other: `tools/dev/sheet.py`, `tools/dev/crop.py`.
+- `python3 tools/shaders/glsl_check.py gridlock.cpp` before every commit: it also finds a `//` that swallows the rest of a line.
 
-Seeing the result: only the lead runs the game. gfx-speed first writes devtools/capture (kept on its branch, never merged into the game): a scratch build switch that loads the city, sets fixed places, hours and weather, saves PNG pictures and GPU and CPU times, then exits; hidden window, no sound, no input, own save folder. Tell the lead when it is ready. Ask the lead for pictures of a commit by ending your turn with that request.
-Shaders must be validated by compiling them offline where possible. Say plainly what has not been seen.
-
-Off-screen test programs (not the game): allowed only while no gridlock.exe is running (checked by the program at start and before each picture, exit at once otherwise), with agents/.lock held, at most 30 s, below-normal priority, no window, sound, input or access to the owner's save folder, output under shots/<area>. One shared tool, not four.
-
-Update: the owner is away and has given the lead full control of the game; it is closed. Off-screen tools and the capture build may now be run by the agents themselves under the conditions above (check for gridlock.exe, hold the lock, one at a time, time limit, no input, never the owner's save folder). A capture run may take up to 90 s. The owner's folder gridlock-02 stays off limits; only the lead installs and starts the real game.
-
-Update: the owner is building the game, not just playing it. Their save game does not matter, so the save format may change freely where that makes a better game. Quality of the build comes first.
-
-WARNING, shadows: gfx-light commit cb9b5c7 switched off all sun and moon shadows by mistake; 499f336 repairs it. Never take the first without the second. GPU times measured on gfx-speed after it merged cb9b5c7 are void, including those in the message of 40af838. Rule from now on: after every merge, compare the merged pictures with shots/base by eye before believing any time.
+## Never again
+Glowing or dotted outlines round windows, specks on roads, shimmer, heavy traffic, showers of loose tyres. A pattern has to fade to its mean **before** it gets as fine as the pixels (at four pixels, not at two), and it needs numbers small enough to be exact (`paneUV`): most of what flickered broke one of these two.

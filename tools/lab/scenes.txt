@@ -35,3 +35,21 @@ dawn       796 ~2.0  640  -90    4   62   6.3 0
 rainday    -66 ~1.7    1    0    1   60  15   1
 rainnight  611 ~2.0  330  -90    5   62  22   1
 raintimes  497 ~2.0  352  -96   10   66  21.5 1
+# the land outside the city
+wood      -2700 ~1.7 -900  200    0   60  15   0
+lake      -2262 ~1.7  262  190   -4   60  15   0
+lakeview  -2210 ~26   330  200  -10   60  16.5 0
+rim       -2596 ~1.7  -34   25   -6   60  15   0
+fromtop   -2992.5 ~9 -290   20  -12   64  17.2 0
+woodair   -1900 300   200  185  -12   60  15   0
+# docks, marina, heliport
+dockwest   -528 6     384  -42  -14   55  15   0
+dockeast   1946 6     824 -140  -14   55  15   0
+marina    -1150 9    -440  135  -16   55  15   0
+heliport   -560 9     925   40  -14   60  15   0
+# the city beyond the map, from the air and at its ends
+airsouth    616 250  1000   90  -18   70  15   0
+aireast    1900 300  -300   30  -18   70  15   0
+airnorth    616 250  -900  -90  -14   70  15   0
+airnight    616 250  1000   90  -18   70  22   0
+fifthend    792 1.8  1010   92    3   60  15   0

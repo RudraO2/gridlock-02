@@ -1,5 +1,16 @@
 # GRIDLOCK '02: feel, quality and performance
 
+> **State on 24 December 2026.** Sections 1 to 7 are the study from before the work; line numbers are those of `baseline`. What has come of it:
+>
+> - **Cars** (`FEEL`, `feelOf`): each of the eleven kinds has springs, dampers, roll bars, tyres, torque curve and gearbox of its own; the table says only what is different about a car. Steering answers faster, a second of handbrake is a corner and no pirouette. Damage: dents of half a metre at most, wheels stay, nothing pulls to one side, the engine keeps its power; 0 to 100 takes as long after a wall at 100 km/h as before. Thrown through the windscreen only when more than 100 km/h are gone within a seventh of a second, never with SEAT BELT on (OPTIONS).
+> - Cars in lots, on roofs, in yards and driveways are real ones (`ParkSpot`, `World::lot`, `Traffic::stir`); 500 lines of box cars are gone.
+> - What stands in the cross hairs is hit (S1). Hits, kicks and the direction of harm are shown (S6). The wheel changes weapons (S7). Shooting from vehicles (S11). Gamepads on Windows and phones (`shared/gamepad.inc`), hints name what the player has in his hands.
+> - Even movement: a phone counts in beats of the screen like the PC, `lab smooth` holds it to a tenth of a pixel. Tiles cross to the card in slices of 1.5 MB, `lab hitch` times every picture of a drive.
+>
+> **Tests:** `lab drive crash kerb wreck why stance ride lots smooth hitch`; suite parts `road` (178 limits: the character of every car), `crash`, `kerb`, `lots`, `smooth`, `cost`.
+>
+> **Open:** traffic settles all at once after a jump across the map (S3); home is not kept loaded behind the title (S2); volume for music and effects, field of view, key binding (S7); looking left and right at the wheel, shoulder swap (S8); distance and next turn on the way to a goal (S9); replay planning in slices (S13).
+
 Status: paused, because graphics comes first (see agents/GRAPHICS.md). Everything found so far is in this file; section 7 says where to continue. Line numbers refer to `gridlock.cpp` at tag `baseline` unless a file is named.
 
 How sure each claim is:

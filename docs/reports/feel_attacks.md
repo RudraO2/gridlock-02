@@ -1,5 +1,7 @@
 # Attacks by the feel and performance critic on combat.md and world.md
 
+> **Of 23 December, before anything was built.** Kept because the arguments still help whoever builds the parts of `world.md` that are missing. What has become of combat and driving stands at the top of `combat.md` and `feel.md`.
+
 Status: saved early because the plan changed (graphics first). Both reports were read in full. Line numbers refer to `gridlock.cpp` at tag `baseline`. Entries marked **[checked]** were confirmed in the code; entries marked **[to check]** come from reading the two reports against my notes, and the cited lines must be looked up once more before anybody acts on them. Nothing here asks for a feature to be dropped: every demand is a change that makes the feature work.
 
 ## A. Against combat.md

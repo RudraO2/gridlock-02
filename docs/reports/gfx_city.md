@@ -1,5 +1,14 @@
 # gfx-city: buildings, streets, water, trees, shops, signs
 
+> **State on 24 December 2026: merged, and gone on from there.** Newest first: section 12 (the city beyond the map), section 11 (evening of the 23rd), section 10; sections 1 to 9 are the study and the first steps. Since section 11, seen without a graphics card and **not timed**:
+>
+> - **Water** (e7e296e): a picture of tens of thousands of waves, made once by a Fourier transform and laid over itself in three sizes; crests hide troughs from close by; the screen's reflections only add what stands before the sky. The pond mirrors its trees. Ships leave wakes that carry (`craft.md`).
+> - Wood says how it was cut: planks, staves, one piece, deck, pole, bark (8157a25). Ships have plated hulls with seams, rust and weed (56472db). The windows of New Jersey have curtains instead of steps (`paneUV`).
+> - Nets and chain link fade to a veil at four pixels, before they beat with the screen (5cfbb0e).
+> - The land beyond the river: `wild.md` 3.
+>
+> **Open:** baked brick (C10), neon that keeps its width far away (C11), street furniture (C14), cars in the streets of Queens.
+
 State of 23 December, 18:25: C1, C2 and C3 are built and committed, C4 is designed but not written, the rest is designed. No picture of any
 of it has been seen yet. Sections 6 to 9 hold what is built, what is agreed, the worked-out designs and where to continue.
 

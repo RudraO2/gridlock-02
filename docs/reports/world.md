@@ -1,5 +1,16 @@
 # World, missions and economy: critique and complete upgrade design
 
+> **State on 24 December 2026.** Parts A to H are the study and the design from before the work; most of the design is **not built yet** and is the largest reserve of ideas for the game. Built since:
+>
+> - **The beginning.** A new game begins on foot with a call from Murray and a stolen cab; the skateboard is an optional job (`lab first`).
+> - **Five weapon jobs from Sal** (TARGET AUDIENCE, RETURN POLICY, DRIVE-THROUGH, LONG DISTANCE, EVERYTHING MUST GO), one for each kind of gun; her shop front with a counter; SAL'S RANGE afterwards. 17 jobs in all (`DEF[]`, `Missions::script`). `Gallery` is what one shoots at, `MARCH` sends somebody to a place.
+> - **Side jobs:** six races (`RACES`), two of them on the water, all of them giving back a vehicle to whoever loses his (`regate`); scenic flights with the helicopter (`Missions::flights`); the range.
+> - Everything beyond the town: `wild.md`, `craft.md`.
+>
+> **Tests:** `lab story [job]` plays every job to its end, `lab film <job>` takes two pictures of every stage, `lab work`, `lab workshow`; suite part `story`.
+>
+> **Findings of part A that still hold** (looked up in the code on 24 December): 1 money buys little; 2 no stolen car can be kept; 3 every side job wipes the stars; 4 the spray shop does not mind officers who watch and costs a broke player nothing; B0.9 all stars vanish at once. Start with B0, then B1 (Sal's counter exists and can become the counter of everybody), then C1 and C2.
+
 Field: missions, side activities, economy, properties, shops, vehicles as possessions, gangs, the wanted system as a loop, collectables, reasons to explore.
 Source studied: `gridlock.cpp` at tag `baseline`, commit `c8a28b0`, 74,914 lines. Every line number below refers to that file.
 

@@ -1,5 +1,7 @@
 # Dialogue of the second arc, jobs 12 to 23
 
+> **Still true on 24 December 2026:** outline and openings only. The numbers of the jobs have moved: 12 to 16 are now Sal's five weapon jobs, so the second arc begins at 17.
+
 Status: outline and openings only. **The full dialogue is not written yet.** Paused because graphics comes first.
 
 Rules for the text

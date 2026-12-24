@@ -1,39 +1,69 @@
 # Working on this game
 
-An open-world crime, driving and skating game set in New York in 2002, in one C++17 file: `gridlock.cpp`, about 75,000 lines. Its city, models, textures, music and most sounds are generated at start. `windows/` is the Windows port, `voices/` and `sounds/` hold CC0 recordings. The section index is the banners: `grep -nE '^//  [0-9]+\.' gridlock.cpp`.
+An open-world crime, driving and skating game set in New York in 2002, in one C++17 file: `gridlock.cpp`, about 88,000 lines. Its city, models, textures, music and most sounds are generated at start. `windows/` and `android/` are the ports, `shared/` is what both use, `voices/` and `sounds/` hold CC0 recordings. The section index is the banners: `grep -nE '^//  [0-9]+\.' gridlock.cpp`.
 
-Read in this order: this file, `docs/STATUS.md` (what is done and what comes next), then the report of your area in `docs/reports/`.
+## The first minutes
+**All work is on the branch `ccr-6219c4dc-81r04n`.** `main` is an older state with older instructions.
+```sh
+git fetch origin ccr-6219c4dc-81r04n && git switch ccr-6219c4dc-81r04n
+bash tools/dev/ready.sh                               # a new machine: compiler, Mesa, shader compiler; two minutes
+LAB_B=1 bash tools/lab/lab.sh > work/build.log 2>&1 & # the lab, 3 to 5 minutes; meanwhile read
+```
+Read in this order: this file, `docs/STATUS.md` (what is done and what comes next), the report of your area in `docs/reports/` (the box at its top says what is built; what follows is often the older study), `tools/README.md` for the lab.
 
 ## Goal
 A full GTA-style game with original content that looks great and still runs well. Skating stays, but it is not the focus. High for gaming PCs, Medium for average ones, Low for built-in graphics and phones; Low is still the whole game.
 
-## Order of work: one subject at a time
-1. Graphics (now) 2. Sound design 3. Android 4. Weapons, missions and everything else. Several people may split one subject into areas; do not start another subject beside it.
+## What the owner wants (24 December 2026)
+- Everything gets better on a loop, one thing at a time, across all subjects: how it plays, every gun and how it handles, every car and how it drives, sound, water, buildings, people, animals, land, police, Android, speed. No jitter. Always choose next what a player would notice most.
+- Driving is fun: damage shows, but the car still drives; nobody flies out of it in a small crash.
+- **No patching.** Find the cause and repair that. Think in the long run, write what an experienced programmer would still like to read in a year, and leave a test behind that would have caught the mistake.
+- The work does not stop, and it does not wait for permission. Whatever only the owner can do goes into `docs/STATUS.md`.
+- Now and then one or two short plain sentences about what is being done. The owner is not a programmer.
 
 ## Rules
 1. Never cut a feature because of time. Order the work, do not drop it. If something is impossible, say which and why.
 2. Original names, characters, art and text only. Nothing from GTA or any other game, no real brands. Downloaded assets must be CC0, licence page checked, listed in a CREDITS.md.
-3. Commits carry the owner's configured git identity only. No co-author or "generated with" lines, and no mention of an assistant or tool as contributor in commits, pull requests or files. Set no other identity.
+3. Commits carry the owner's configured git identity only (`tools/dev/commit.sh` sees to it). No co-author or "generated with" lines, and no mention of an assistant or tool as contributor in commits, pull requests or files. Set no other identity.
 4. No private data (names, e-mail addresses, local paths, keys) in files or requests.
 5. `gridlock.cpp` keeps CRLF line ends. Match its compact style; comments say why.
 6. Old save files need not keep loading if a better design needs a new format.
 7. Never bring back: outlines or dots round windows, specks on roads, shimmer, heavy traffic, tyres flying off by the dozen, tyre squeal that sounds like yelling, robotic speech.
-8. Limits after everything is merged, on a GTX 1650 Max-Q at 950 lines: 13 ms GPU, 6 ms CPU, 60 MB more memory than the tag `baseline`, no longer start. Anything costly is paid for by a saving or sits behind a quality tier (`R.tier`).
+8. Limits on a GTX 1650 Max-Q at 950 lines: 13 ms GPU, 6 ms CPU, 60 MB more memory than the tag `baseline`, no longer start. Anything costly is paid for by a saving or sits behind a quality tier (`R.tier`).
 9. Report honestly what was seen and measured and what was not. After every merge compare pictures by eye before believing a time: a comment once switched off all shadows and made everything look faster.
+10. Never push to `main` and never force-push. `main` moves only after a test in the running game, and the owner says when.
+
+## The loop
+1. Choose the next thing (`docs/STATUS.md`, "Next", or what looked worst in the last pictures). Read how it works now before writing.
+2. Write it. `bash tools/check.sh` finds typing mistakes in half a minute.
+3. Build the lab and let it play what you made: `LAB_B=1 bash tools/lab/lab.sh`, then `bash tools/lab/lab.sh <test>`. If there is no test for it, write one (a line in `TESTS[]` of `tools/lab/lab.cpp`), and put what matters as a limit into `tools/lab/suite.inc`.
+4. Look at it: `LAB_PICS=dir bash tools/lab/lab.sh <picture test>`, by day, by night, in rain, at Low. Look critically. What is ugly has a cause.
+5. `bash tools/lab/lab.sh suite`.
+6. Write the report of the area and `docs/STATUS.md`, then `bash tools/dev/commit.sh "message" files...`: it checks what is staged, commits and pushes. Small commits, one improvement each. Every visual commit says what was seen and that its time was not measured.
+7. Some minutes later: `bash tools/dev/runs.sh` says whether GitHub's machines agree (the suite, both builds, the app in a real Android).
 
 ## Building
 - Linux: `bash tools/setup.sh` once, then `bash tools/check.sh` (types only) or `bash tools/check.sh O2` (writes `build/test.exe`).
 - Windows: `winget install MartinStorsjo.LLVM-MinGW.UCRT`, then the same script in Git Bash, or `windows\build.bat`.
-- `bash tools/check.sh` must pass before every commit. Shaders: `python tools/shaders/glsl_check.py gridlock.cpp` (needs `glslc`).
+- Android: `android/README.md`.
+- Shaders: `python3 tools/shaders/glsl_check.py gridlock.cpp` (needs `glslc`). `LAB_GLSL=gridlock.cpp` lets the lab take the shader texts from the file, so that a change of a shader needs no build.
 
-## Without a graphics card (cloud machines)
-Nothing can be timed there, but pictures can be taken: `bash tools/cloud/setup.sh` once, then `bash tools/cloud/see.sh -k <places>` draws the game with the processor, some 5 to 15 seconds a picture. Say in every visual commit what was seen that way and that its time was not measured; mark what was not looked at "not seen". Pictures of the unchanged game and of earlier states are on the branch `pictures`.
+## Traps, each of them met
+- The lab builds for 3 to 5 minutes: start it in the background, one build at a time, and do not touch `gridlock.cpp` or `tools/lab/*` meanwhile, or the change is taken for built. It ends without an error code even when the compiler complained: look for `error` in what it wrote.
+- `run()` in a test only ticks, `play()` also makes the pictures' snapshots. After `run()` things are drawn at old places.
+- A test that sets `alone` or `dummy` puts them back, or the next one breaks.
+- Processor limits (`suite cost`) break when something else is running on the machine. Repeat them when it is quiet.
+- In a scene for `lab see` a height with `~` is above the ground, without it above the sea. Yaw 0 looks along +x, 90 along +z (south).
+- `//` in the middle of a long line of shader text swallows the rest of the line; `glsl_check.py` finds it.
+- "Not a car" does not mean motorcycle: `VehSpec::two()`, `boat()`, `heli()`, `craft()` say what one is.
+- Whatever moves in the world must be in `Snap`, or replays do not show it.
 
 ## Branches
 | Branch | Holds |
 |---|---|
-| `main` | the last state that was tested in the running game, plus documents and tools |
-| `gfx-light`, `gfx-city`, `gfx-actors`, `gfx-speed` | graphics work by area, not merged yet |
+| `ccr-6219c4dc-81r04n` | everything: the four graphics branches and all that came after. Work here |
+| `main` | the last state that was tested in the running game |
+| `gfx-light`, `gfx-city`, `gfx-actors`, `gfx-speed` | older graphics work, all of it merged into the branch above |
 | `pictures` | pictures, measurements, source recordings; no code |
 
-Tag `baseline` is the state all line numbers in the reports refer to. Work on the branch of your area, or on a new one made from it. Small commits, one improvement each. Do not merge into `main`: that happens after a test in the running game. Never force-push. Update your report and `docs/STATUS.md` before you stop.
+Tag `baseline` is the state all line numbers in the older reports refer to. If a machine insists on a branch of its own, make it from `ccr-6219c4dc-81r04n` and merge back into that.

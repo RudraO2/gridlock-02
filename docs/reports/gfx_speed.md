@@ -1,5 +1,15 @@
 # gfx-speed: the budget, the capture tool, savings, spikes, quality tiers
 
+> **State on 24 December 2026: merged, and gone on from there.** The figures below are from the GTX 1650 on the 23rd; nothing later was timed on a graphics card. Built since, with the numbers of a machine without one:
+>
+> - S1 (e9a9702): the walls that hide the city are sorted by size, the search ends at the first one that is too small. S2 (4cbd8db): people and everything that moves are built on up to four cores, 4.2 to 3.1 ms a picture in Midtown. S4 (de4a9f8): simpler meshes cast the shadows of cars, 1.49 to 1.08 million triangles in Midtown.
+> - Spikes, point 2 of section 5 (ef08630): tiles cross to the card in slices of 1.5 MB, those right in front of the player at once.
+> - The three qualities (f501af9): table `QUALITY`, chosen by a measurement at the first start; see `../GRAPHICS.md`. The warning about missing shadows is over: the merged branch holds 499f336.
+>
+> **Tests:** `lab cost [place]` (processor time, calls, triangles), `lab passes`, `lab sizes` (memory by kind of tile), `lab smooth`, `lab hitch [km/h]`; suite parts `cost` (20 limits; only on a quiet machine) and `smooth`. OPTIONS, *Cost of a picture*, shows the real times to whoever plays.
+>
+> **Open:** S3 (height of light per cell), S5; spikes 1, 3, 4 and 5 of section 5: tiles kept behind the title, teleports that fade instead of waiting, traffic that settles in slices, meshes built while loading.
+
 Status, 23 December 20:40, saved because of the usage limit. The capture tool is repaired, the baseline of the unchanged game lies in `shots/base`.
 One saving is built: the depth pass of the walls (40af838). The committed form has passed the syntax check only. Nothing is half done, there is no WIP
 commit. Section 9 says where to continue.

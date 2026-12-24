@@ -1,5 +1,7 @@
 # World and missions critic: attacks on combat.md and feel.md
 
+> **Of 23 December, before anything was built.** Kept because the arguments still help whoever builds the parts of `world.md` that are missing. What has become of combat and driving stands at the top of `combat.md` and `feel.md`.
+
 Status: saved in the middle of the work, because graphics now comes first. Both reports were read in full. Entries marked **[proved]** were checked in the source at the lines given. Entries marked **[to check]** follow from their text and from what I knew of the code, but the cited lines were not opened again.
 Severity: A stops a builder or breaks the game, B wrong or badly balanced, C worth fixing.
 

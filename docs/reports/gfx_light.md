@@ -1,5 +1,15 @@
 # gfx-light: light, sky, reflections, glow, tone
 
+> **State on 24 December 2026: merged, and gone on from there.** Section 3 lists what was built on the 23rd, with its measurements on the GTX 1650. Since then, seen on machines without a graphics card and **not timed**:
+>
+> - Evenings (28d6a94): the sun is a disc of one degree, dozens of times brighter than the sky, orange when low; the sky goes from gold to blue. Below 30 degrees the sky round the sun is blue again with a warm rim (35c37f8).
+> - Reflections: `envAt` knows where houses stand on the map; elsewhere what shines sees the open sky (91ab6ea). Lacquer mirrors the windows of the fronts where the sheet metal is flat.
+> - Sharpening at half strength (`uCrisp` .065), as gfx-city had asked for: it doubled the flicker of fine ground.
+> - Rain and flashes: a lamp almost inside the camera no longer turns the picture into milk (f90f007).
+> - The three qualities stand in the table `QUALITY` (see `../GRAPHICS.md`).
+>
+> **Open:** the change of the tones (G2; its unfinished try c43283a on `gfx-light` was not merged); soft sun shadows on HIGH (G12); the light of an explosion on fronts; everything timed on a graphics card.
+
 Source: the baseline gridlock.cpp (c8a28b0), the four pictures in agents/shots. Line numbers are those of the baseline; on branch
 `gfx-light` everything after line 720 sits up to about 85 lines lower. Search by function name.
 Costs marked (e) are estimates for 1688 x 950 on the GTX 1650 Max-Q. NOTHING in this file has been measured, and NOTHING that is built has

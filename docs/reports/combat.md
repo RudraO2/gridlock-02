@@ -1,5 +1,17 @@
 # GRIDLOCK '02: combat, armed enemies and police response
 
+> **State on 24 December 2026: built.** Sections 1 to 10 are the study and the design from before; they give the reasons and the numbers one started from. What the game does today:
+>
+> - **One table, `ARMS`**, says everything about the fourteen weapons: damage by zone and distance, rate, magazine, loading, kick, spread, falloff, sound, flash. `Armory` builds the models (1,500 to 9,000 triangles, a simpler one from 7 m on), for hands, shop and pavement alike. The hands are brought to the gun (`suite models`: no more than 4 cm off).
+> - Slots, mouse wheel, circle (hold T, time nearly stands still), R loads, roll aside while aiming, scope, grenades that show their way, bottles, launcher, shooting from cars, motorcycles, BMX and board. Loss: the hospital gives weapons back, the police do not. Sal sells everything over a counter.
+> - `blastAt` is one blast for everybody; what burns belongs to `Fires` (`wild.md` 2). Bullets leave holes (`Fx::Hole`, `holesIn`), miss with a crack on their side, and sound and look different on sheet metal, soil, wood and water.
+> - The police comes with the weapon the situation asks for: pistols, a shotgun from three stars, SMG and rifle in armoured cars and vans, tear gas at whoever digs himself in at four stars. They load, take cover, run from grenades. On the water: `craft.md`.
+> - Fists and clubs: section 11.
+>
+> **Tests:** `lab arms far guns armory holes blasts boom gas siege lock law chase fists fistshow`; suite parts `arms` (68 limits), `law` (10), `holes`, `models`.
+>
+> **Open:** stars should fall one at a time (3.14; `Police::step` clears them all when `evade` is full); every side job wipes them (`world.md` B0.1); a second gun shop; pictures of the weapons from the models; crews that fight the police (3.13). Not judged: how any of it feels in the hand or sounds.
+
 All line numbers refer to `gridlock.cpp` at tag `baseline` (74,914 lines, md5 c2e377988b9430b5f1e8f18037e52a6c). Everything here comes from reading the code. Nothing was compiled, the game was never started, nothing in `base` was changed.
 
 STATUS: paused, because graphics comes first (GRAPHICS.md); weapons get their turn later. Sections 1 and 2 are finished. Sections 3 to 8 hold every design decision taken so far, but the numbers in section 3 are proposals that have not been simulated. The attacks on the other two reports are in combat_attacks.md; what they do better is taken over here and marked "round 2". Section 9 separates verified, computed and believed. Section 10 says where to continue.
