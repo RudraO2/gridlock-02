@@ -502,6 +502,41 @@ static void partSound() {
   court.must(wrong == 0, "the mixer never leaves its bounds");
   court.most("share of the time at the ceiling", loud / (float)tape.l.size(), .01f);
   alone = true;
+  // places that can be heard: music comes out of an open door whole and through a wall as its bass, nothing drowns the street, and four of them at once cost next to nothing
+  const double t0 = gwNow();
+  for (int k = 0; k < VE_N; k++) {
+    const VenueSound o = venueSound(k, false);
+    const std::string n = VENUE_NAME[k];
+    const float a = Ears::PLACE[k].loud;
+    court.want(n + ", loudness at the door", o.open * a, .010f, .11f);
+    court.most(n + ", highest point", o.peak * a, .6f);
+    if (k < VE_KITCHEN || k == VE_ARCADE) court.most(n + ", through the wall against at the door", o.shut / o.open, .85f);
+    if (k < VE_KITCHEN) court.least(n + ", share of the bass through the wall", o.low, .6f);
+  }
+  court.most("one place, a second of sound", (float)((gwNow() - t0) * 1000 / (VE_N * 24)), 6 * slowness(), " ms");
+  struct Aim {
+    const char *name;
+    vec3 at;
+    float hour;
+    bool music;
+  };
+  for (const Aim &a : {Aim{"before the bar on 10th Avenue at nine in the evening", {-79, 0, 36}, 21, true}, Aim{"the same place in the morning", {-79, 0, 36}, 9, false}, Aim{"the lawn of the park", {600, 0, -960}, 21, false}}) {
+    quiet();
+    gEnv.hour = a.hour;
+    W.stream(a.at, {0, 0, 0}, true);
+    player.toFoot(onLand(a.at + vec3{0, 1, 0}), 0);
+    mcam.init = false;
+    listen(1.5f);
+    bool music = false;
+    for (const VenueIn &v : ears.spots) music = music || (v.gain > .01f && v.kind < VE_KITCHEN);
+    court.must(music == a.music, fmt("%s %s music", a.name, a.music ? "has" : "has no"));
+  }
+  // the cathedral strikes twelve
+  quiet();
+  gEnv.hour = 11.995f, gEnv.rate = .5f;
+  int strokes = 0, was = 0;
+  listen(40, [&](int) { strokes += ears.tolls < was, was = ears.tolls; });
+  court.want("strokes of the bell at noon", strokes + (was == 0 ? 1 : 0), 12, 12);
 }
 // ---- models --------------------------------------------------------------------------------------
 static void partModels() {

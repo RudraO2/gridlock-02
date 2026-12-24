@@ -6257,6 +6257,9 @@ struct Emitter {
 };  // 0 hydrant, 1 fountain, 2 steam, 3 food cart smoke, 4 plain fountain plume, 5 lantern, 6 street lamp bulb
 static const int EM_WINDOW = 7;  // and the free place in Sal's shop window, where Places puts what stands there just now
 static const int EM_AWNING = 8;  // a stretch of an awning, which a fire below it can reach
+// Places that can be heard: a door with a band behind it, a kitchen, the dryers of a laundry, an arcade; a food cart, a neon sign. EM_VENUE + kind is its door.
+enum VenueKind { VE_BLUES, VE_HOUSE, VE_LATIN, VE_KITCHEN, VE_LAUNDRY, VE_ARCADE, VE_GRILL, VE_SIGN, VE_N };
+static const int EM_VENUE = 20;
 static const vec2 SALS{-76, 41.6f};  // the front of her shop, behind her stall
 struct Shop {
   const char *name, *sub;
@@ -9471,6 +9474,7 @@ struct Kit {
       glassSeg(dx + dw, b);
       pane.quad({dx + .1f, .12f, -.68f}, {dx + dw - .1f, .12f, -.68f}, {dx + dw - .1f, gt, -.68f}, {dx + .1f, gt, -.68f});
       const size_t v0 = m.out->v.size();
+      venue(m, si == 7 ? 'l' : si == 2 ? 'p' : si == 8 ? 'r' : si == 1 ? 'b' : ' ', si == 1 ? "RED ROOM" : s.name, dx + dw * .5f);  // the record shop plays what it sells
       shopRoom(m, a, b, si, r, open);
       if (si == SURPLUS) emit.push_back({EM_WINDOW, xform(m.X, {(a + dx) * .5f + .22f, .56f, -.60f})});
       for (size_t i = v0; i < m.out->v.size(); i++)
@@ -12111,6 +12115,16 @@ struct Kit {
     }
   }
 
+  // What is heard at the door of a shop, by what it sells.
+  void venue(MB &m, char trade, const char *name, float x) {
+    auto is = [&](const char *q) { return strstr(name, q) != nullptr; };
+    const int v = trade == 'b'                   ? is("RED ROOM") || is("SHOWBOAT") ? VE_HOUSE : VE_BLUES
+                  : trade == 'r' || trade == 'p' ? is("HABANA") || is("COYOTE") ? VE_LATIN : VE_KITCHEN
+                  : trade == 'l'                 ? VE_LAUNDRY
+                  : is("ARCADE")                 ? VE_ARCADE
+                                                 : -1;
+    if (v >= 0) emit.push_back({EM_VENUE + v, xform(m.X, {x, 1.6f, .1f})});
+  }
   // ---- ground floor modules, each x0..x0+w wide and G high ----
   void shopLite(MB &m, float x0, float w, float G, int k, unsigned trim, int seed) {
     const Fascia &s = fascias()[k];
@@ -12154,6 +12168,7 @@ struct Kit {
       rollGate(m, a, 0, b - a, gt - .3f, tGate, r.chance(.7f) ? r.i(8) : -1);
       return;
     }
+    venue(m, s.trade, s.name, dx + dw * .5f);
     m.st = S(0xffffff, M_SHOPWIN, .1f);
     auto pane = [&](float p, float q, float y0, float z) { m.quadUV({p, y0, z}, {q, y0, z}, {q, gt, z}, {p, gt, z}, {u + p - a, y0, u + q - a, gt}); };
     if (dx - a > .2f) pane(a, dx, bh, -.12f);
@@ -12192,6 +12207,7 @@ struct Kit {
     if (strchr("rbyp", s.trade)) decal(m, {dx > c ? dx - .6f : dx + dw + .1f, 1.1f, -.10f}, {.5f, 0, 0}, {0, .42f, 0}, tMenuBoard);
     if (r.chance(.45f)) {
       float q = dx > c ? a + .3f : b - 1.6f;
+      emit.push_back({EM_VENUE + VE_SIGN, xform(m.X, {q + .6f, 2.3f, 0})});
       decal(m, {q, 2.1f, -.105f}, {1.2f, 0, 0}, {0, .46f, 0}, tNeon[s.trade == 'n' && strstr(s.name, "NAIL") ? 18 : neon[tr]], .30f);
     }
     if (strchr("dgrylnc", s.trade) && r.chance(.62f)) {  // awning, striped or plain with a scalloped edge
@@ -41278,7 +41294,8 @@ enum Sfx {
   SX_HOOF,
   SX_CROW,
   SX_HAWK,
-  SX_VOX,  // recorded lines, one id each
+  SX_TOLL,  // a big church bell
+  SX_VOX,   // recorded lines, one id each
   SX_VOX_END = SX_VOX + 160,
   SX_N
 };
@@ -42943,6 +42960,13 @@ struct Noises : Foley {
         mode(w, .53f, 640, 90, .4f);
         mode(w, .53f, 2150, 120, .25f);
         add(w, .75f);
+      } break;
+      case SX_TOLL: {  // hum, prime, a minor third, fifth, octave and what rings above them; the low ones last, and pairs of them beat
+        Wave w = len(7.5f);
+        static const float part[][3] = {{.5f, .55f, .42f}, {1, .9f, .50f}, {1.19f, 1.2f, .42f}, {1.5f, 1.7f, .22f}, {2, 1.5f, .60f}, {2.51f, 2.6f, .24f}, {2.66f, 3, .20f}, {3.01f, 3.4f, .20f}, {4.16f, 5, .15f}, {5.43f, 8, .10f}, {6.8f, 12, .07f}};
+        for (auto &q : part) mode(w, .002f, 207 * q[0], q[1], q[2]), mode(w, .002f, 207 * q[0] * 1.0021f + .3f, q[1] * 1.1f, q[2] * .5f);
+        burst(w, 0, 1500, .6f, 90, .5f, .0008f);
+        add(w, .9f);
       } break;
       case SX_BELL: {
         Wave w = len(1.2f);
@@ -46055,7 +46079,193 @@ struct Radio {
 };
 // ---- everything the ear needs to know ----------------------------------------
 // Filled once a picture from the Snap on screen (45g_ears) and handed to the audio thread whole.
+// ---- places that can be heard ----
+// Through a wall only the lowest octaves come, at the open door all of it. The bands play by themselves: a table for each style says what falls on which beat, the
+// place itself chooses key, tempo and where in the piece it is.
+struct VenueIn {
+  uint32_t key = 0;  // which place; 0 none
+  int kind = 0;
+  float gain = 0, pan = 0, open = 0;  // open: 0 through the wall .. 1 at the door
+};
+struct Venue {
+  static constexpr float SR = 44100;
+  uint32_t key = 0;
+  int kind = 0, root = 45, step = -1, chord = 0;
+  float gain = 0, pan = 0, open = 0, tempo = 7, late = 0;
+  double beat = 0;
+  float kick = 9, snare = 9, hat = 9, bass = 9, comp = 9, lead = 9, hatV = 1;  // seconds since each of them was struck
+  float kickP = 0, bassP = 0, bassHz = 55, compP[3] = {}, compHz[3] = {220, 262, 330}, leadP = 0, leadHz = 440, leadTo = 440, leadLen = .3f, vib = 0;
+  float turn = 0, hum = 0, crack = 0, clinkT[2] = {9, 9}, clinkHz[2] = {2400, 3100}, clinkP[2] = {}, noteT[2] = {9, 9}, noteHz[2] = {600, 800}, noteP[2] = {}, noteLen[2] = {.1f, .1f}, sweep[2] = {},
+        rest[2] = {1, 2}, dim = 1;
+  int left[2] = {};
+  Svf door[2], f[4];
+  Hiss nz{777};
+  float uni() { return .5f + .5f * nz(); }
+  static float midi(float n) { return 440 * powf(2, (n - 69) / 12); }
+  void begin(const VenueIn &q) {
+    *this = Venue();
+    key = q.key, kind = q.kind, pan = q.pan, open = q.open;
+    nz = Hiss(key * 2654435761u | 1);
+    for (int i = 0; i < 8; i++) nz();
+    root = 40 + key % 7;
+    tempo = (kind == VE_HOUSE ? 116 + key % 10 : kind == VE_LATIN ? 90 + key % 12 : 80 + key % 30) / 60.f * (kind == VE_BLUES ? 3 : 4);  // steps a second: triplets, else sixteenths
+    beat = key % 97 * 4;
+  }
+  void chordOf(int base, float a, float b, float c) {
+    compHz[0] = midi(base + a), compHz[1] = midi(base + b), compHz[2] = midi(base + c);
+    comp = 0;
+  }
+  void strike(long n) {
+    if (kind == VE_BLUES) {  // a shuffle over twelve bars, a walking bass, somebody with a horn who also likes to rest
+      static const int BARS[12] = {0, 0, 0, 0, 5, 5, 0, 0, 7, 5, 0, 7}, WALK[4] = {0, 4, 7, 9};
+      const int s = n % 12, bar = n / 12 % 12, c = root + BARS[bar], q = s / 3;
+      if (s == 0 || s == 6) kick = 0;
+      if (s == 3 || s == 9) snare = 0;
+      if (s % 3 != 1) hat = 0, hatV = s % 3 ? .55f : 1;
+      if (s % 3 == 0) bassHz = midi(q == 3 && uni() < .4f ? c + 10 : c + WALK[(q + bar) % 4]), bass = 0;
+      if (s == 2 || s == 8 || (s == 11 && uni() < .3f)) chordOf(c + 12, 4, 10, 14);
+      if (s % 3 != 1 && n / 24 % 3 != 2 && uni() < .55f) {
+        static const int BLUE[7] = {0, 3, 5, 6, 7, 10, 12};
+        leadTo = midi(root + 24 + BLUE[(int)(uni() * 6.99f)]), lead = 0, leadLen = .12f + .5f * uni() * uni();
+      }
+    } else if (kind == VE_HOUSE) {
+      static const int BARS[4] = {0, -4, 3, -2}, THIRD[4] = {3, 4, 4, 4};
+      const int s = n % 16, bar = n / 16 % 4, c = root + BARS[bar];
+      if (s % 4 == 0) kick = 0;
+      if (s == 4 || s == 12) snare = 0;
+      if (s % 2 == 0 || uni() < .2f) hat = 0, hatV = s % 4 == 2 ? 1 : .35f;
+      if (s % 4 == 2 || s == 7 || s == 15) bassHz = midi(s % 4 == 2 ? c + 12 * (s % 8 == 6) : c), bass = 0;
+      if (s == 0 || s == 3 || s == 6 || s == 11) chordOf(c + 24, 0, THIRD[bar], 7);
+    } else {  // a montuno: the bass comes before the beat, the piano runs in octaves round the clave
+      static const int BARS[4] = {0, 5, 7, 5};
+      const int s = n % 16, bar = n / 16 % 4, c = root + BARS[bar], next = root + BARS[(bar + 1) % 4];
+      if (s == 0 || s == 3 || s == 6 || s == 10 || s == 12) snare = 0;
+      if (s == 6 || s == 14) kick = 0;
+      if (s % 2 == 0) hat = 0, hatV = s % 4 ? .5f : .9f;
+      if (s == 6) bassHz = midi(c + 7), bass = 0;
+      if (s == 12) bassHz = midi(next), bass = 0;
+      if (0x5b59 >> s & 1) chordOf(c + 24, s & 1 ? 0 : 3, s & 2 ? 12 : 7, 15);
+    }
+  }
+  float band() {
+    const float dt = 1 / SR;
+    beat += tempo * dt;
+    if (const int n = (int)beat; n != step) step = n, strike(n);
+    kick += dt, snare += dt, hat += dt, bass += dt, comp += dt, lead += dt;
+    const float w = nz();
+    float o = 0;
+    kickP += (46 + (kind == VE_LATIN ? 60 : 95) * expf(-kick * 36)) * dt;
+    if (kick < .5f) o += osc(kickP) * expf(-kick * 9) * (kind == VE_HOUSE ? 1.0f : .55f);
+    if (snare < .3f) o += kind == VE_LATIN ? osc(snare * 2350) * expf(-snare * 70) * .35f : f[0].bp(w) * expf(-snare * 17) * .55f;
+    if (hat < .2f) o += f[1].hp(w) * expf(-hat * 42) * hatV * .13f;
+    bassP += bassHz * dt;
+    bassP -= floorf(bassP);
+    if (bass < 1.2f) o += (osc(bassP) + .38f * osc(bassP * 2) + (kind == VE_HOUSE ? .22f * osc(bassP * 3) : .10f * osc(bassP * 3))) * expf(-bass * (kind == VE_HOUSE ? 6 : 2.6f)) * sat(bass * 220) * .62f;
+    if (comp < 1) {
+      float c = 0;
+      for (int k = 0; k < 3; k++) {
+        compP[k] += compHz[k] * dt;
+        compP[k] -= floorf(compP[k]);
+        c += osc(compP[k]) + .4f * osc(compP[k] * 2) + .2f * osc(compP[k] * 3);
+      }
+      o += c * expf(-comp * (kind == VE_BLUES ? 6 : 8)) * sat(comp * 300) * .11f;
+    }
+    if (kind == VE_BLUES && lead < leadLen + .15f) {
+      vib += 5.4f * dt;
+      leadHz += (leadTo - leadHz) * .0016f;
+      leadP += leadHz * (1 + .012f * osc(vib) * sat(lead * 4)) * dt;
+      leadP -= floorf(leadP);
+      o += f[2].bp((leadP - .5f) * 1.6f + w * .10f) * sat(lead * 30) * smooth(leadLen + .15f, leadLen, lead) * .42f;
+    }
+    return o;
+  }
+  void run(float *x, int n) {
+    if (kind <= VE_LATIN) {
+      f[0].set(1700, .7f), f[1].set(7200, .7f), f[2].set(1150, .8f);
+      const float cut = 165 * powf(24, powf(open, 1.5f));
+      door[0].set(cut, .6f), door[1].set(cut * 1.15f, .7f);
+      for (int i = 0; i < n; i++) x[i] = door[1].lp(door[0].lp(band()));
+    } else if (kind == VE_KITCHEN) {  // the fan in the wall, plates, pans
+      f[0].set(290, .6f), f[1].set(1100, .5f);
+      for (int i = 0; i < n; i++) {
+        const float w = nz();
+        hum += 118 / SR;
+        hum -= floorf(hum);
+        float o = f[0].bp(w) * .55f + f[1].bp(w) * .20f + (osc(hum) + .4f * osc(hum * 2)) * .05f;
+        for (int k = 0; k < 2; k++) {
+          if (uni() < (k ? .55f : 1.1f) / SR) clinkT[k] = 0, clinkHz[k] = (k ? 1300 : 2500) + 1500 * uni(), rest[k] = .3f + .7f * uni();
+          clinkT[k] += 1 / SR;
+          if (clinkT[k] > .4f) continue;
+          clinkP[k] += clinkHz[k] / SR;
+          o += (osc(clinkP[k]) + .5f * osc(clinkP[k] * 2.32f)) * expf(-clinkT[k] * (k ? 16 : 24)) * rest[k] * (.10f + .30f * open);
+        }
+        x[i] = o;
+      }
+    } else if (kind == VE_LAUNDRY) {  // drums that turn, a button that ticks against the steel
+      f[0].set(190, .8f), f[1].set(720, .5f);
+      for (int i = 0; i < n; i++) {
+        const float w = nz();
+        turn += .82f / SR;
+        turn -= floorf(turn);
+        hum += 60 / SR;
+        hum -= floorf(hum);
+        if (turn < .82f / SR || (uni() < 1.4f / SR)) clinkT[0] = 0, clinkHz[0] = 1900 + 900 * uni();
+        clinkT[0] += 1 / SR;
+        clinkP[0] += clinkHz[0] / SR;
+        const float th = expf(-turn * 9) + .6f * expf(-(turn < .46f ? turn + .54f : turn - .46f) * 9);
+        x[i] = f[0].bp(w) * (.35f + .9f * th) + f[1].bp(w) * .16f + (osc(hum * 2) + .3f * osc(hum * 4)) * .07f + (clinkT[0] < .1f ? osc(clinkP[0]) * expf(-clinkT[0] * 90) * (.05f + .16f * open) : 0);
+      }
+    } else if (kind == VE_ARCADE) {  // two machines that play to nobody
+      f[0].set(900 + 3600 * open, .6f);
+      for (int i = 0; i < n; i++) {
+        float o = 0;
+        for (int k = 0; k < 2; k++) {
+          noteT[k] += 1 / SR;
+          if (noteT[k] > noteLen[k]) {
+            if (left[k] > 0) {
+              static const int PENTA[8] = {0, 2, 4, 7, 9, 12, 14, 16};
+              left[k]--, noteT[k] = 0, noteHz[k] = midi((k ? 67 : 74) + PENTA[(int)(uni() * 7.99f)]);
+            } else if ((rest[k] -= 1 / SR) < 0) {
+              rest[k] = .4f + 3 * uni() * uni(), left[k] = 2 + (int)(uni() * 9), noteLen[k] = .055f + .07f * uni();
+              sweep[k] = uni() < .3f ? (uni() < .6f ? -6.f : 5.f) : 0;
+            }
+          }
+          if (noteT[k] < noteLen[k]) {
+            noteHz[k] *= 1 + sweep[k] / SR;
+            noteP[k] += noteHz[k] / SR;
+            noteP[k] -= floorf(noteP[k]);
+            o += (noteP[k] < (k ? .25f : .5f) ? .30f : -.30f) * smooth(noteLen[k], noteLen[k] * .7f, noteT[k]);
+          }
+        }
+        x[i] = f[0].lp(o);
+      }
+    } else if (kind == VE_GRILL) {  // fat on hot steel, and the small generator under the cart
+      f[0].set(3600, .6f), f[1].set(6200, .9f), f[2].set(130, .9f), f[3].set(460, .8f);
+      for (int i = 0; i < n; i++) {
+        const float w = nz();
+        if (uni() < 34 / SR) crack = .35f + 1.6f * uni() * uni();
+        crack *= .9965f;
+        turn += .23f / SR;
+        turn -= floorf(turn);
+        hum += 29.5f / SR;
+        hum -= floorf(hum);
+        const float p = expf(-hum * 11);
+        x[i] = f[0].hp(w) * (.16f + .08f * osc(turn)) + f[1].bp(w) * crack * .42f + f[2].bp(p - .09f) * .5f + f[3].bp(w * p) * .35f;
+      }
+    } else  // VE_SIGN: a transformer, twice the beat of the mains, and a tube that is about to go
+      for (int i = 0; i < n; i++) {
+        hum += 60 / SR;
+        hum -= floorf(hum);
+        if (uni() < .5f / SR) dim = .1f;
+        dim += (1 - dim) * .0006f;
+        const float w = nz();
+        x[i] = ((osc(hum * 2) + .6f * osc(hum * 4) + .45f * osc(hum * 6) + .35f * osc(hum * 10)) * .5f + w * .25f * std::max(0.f, osc(hum * 2))) * dim;
+      }
+  }
+};
+
 struct Scene {
+  VenueIn venue[4];
   // on the board: speed over the ground, which ground, grinding, flying
   float roll = 0, grind = 0, grindMetal = 1, air = 0;
   int under = 0;
@@ -46139,6 +46349,7 @@ struct Mixer {
     float hum = 0, crowd = 0, crowdPan = 0, leaves = 0, water = 0, crickets = 0, wind = 0, fall = 0, rain = 0, roof = 0, steam = 0, steamPan = 0, inside = 0,
           street = .5f, sub = 0, heli = 0, hydPan = 0, founPan = 0, radio = 0, radioPan = 0, radioDull = 0;
   } am;
+  Venue venue[4];
   float talk[2] = {}, talkPan[2] = {};
   uint32_t talkKey[2] = {};
   double talkPos[2] = {}, babPos = 0;
@@ -46545,6 +46756,19 @@ struct Mixer {
         x[i] = ff[0].bp(pink) * (1.0f + .7f * osc(lfo[3] * 7 + osc(lfo[2] * 5) * .4f)) + ff[2].bp(w) * .10f + ff[1].bp(w * spark) * 1.1f;
       }
       add(x, n, fg0 * .42f, fireG * .42f, fireP, .15f, wl, wr);
+    }
+    // bands behind doors, kitchens, carts: whoever leaves the list fades out before the next one takes his place
+    for (int k = 0; k < 4; k++) {
+      const VenueIn &q = in.venue[k];
+      Venue &v = venue[k];
+      const bool same = q.key == v.key;
+      const float g0_ = ease(v.gain, same ? q.gain : 0, same ? 3.f : 12.f);
+      if (!same && v.gain < .001f) v.begin(q);
+      if (!v.key || v.gain < .0008f) continue;
+      if (same) ease(v.pan, q.pan, 6), ease(v.open, q.open, 3);
+      float x[CH];
+      v.run(x, n);
+      add(x, n, g0_, v.gain, v.pan, .10f + .12f * v.open, wl, wr);
     }
     // two people talking nearby: the same babble, each from another place in it
     for (int k = 0; k < 2; k++) {
@@ -47647,6 +47871,7 @@ struct Ears {
     rides(o, s, own, rp, slow, cold);
     people(o, s, dt, slow, own, woman);
     place(o, s, brd, cold);
+    if (!rp && !title) bells(dt, cold);
     wireless(o, s, own, rp);
     overhead(o, s, dt, slow, own && !rp, cold);
     if (own) {
@@ -48019,6 +48244,7 @@ struct Ears {
     o.steam = near_[2].g;
     o.steamPan = near_[2].pan;
     o.subway = grate;
+    for (int k = 0; k < 4; k++) o.venue[k] = spots[k], o.venue[k].gain *= cold;
     const bool shift = h > 7.2f && h < 17.8f;
     o.works = shift ? works.g * cold : 0;
     o.worksPan = works.pan;
@@ -48029,8 +48255,72 @@ struct Ears {
     o.boomPan =
         clampf(dot(q, right) / (len(q) + 4), -.7f, .7f) * (brd ? smooth(60, 26, d) : 1);  // the tape: the boom box in the plaza, and a walkman further away
   }
+  // Which of the places that can be heard are: the four loudest, two of a kind at most, and each keeps its slot for as long as it is among them.
+  struct Found {
+    float a, open;
+    int kind;
+    vec3 p;
+    uint32_t key;
+  };
+  std::vector<Found> found;
+  VenueIn spots[4];
+  vec3 spotP[4];
+  struct Place {
+    float loud, ref, from, to;  // how loud, at how many metres half of that, open from and to
+  };
+  static constexpr Place PLACE[VE_N] = {{.34f, 6, 16.5f, 3.5f}, {.30f, 7, 19, 5}, {.34f, 6, 11, 1}, {.20f, 3.6f, 10.5f, 23.5f}, {.19f, 3, 7, 22}, {.20f, 4, 10, 2}, {.20f, 3.2f, 8, 21}, {.030f, 2, 18, 6.5f}};
+  void venues(vec3 p) {
+    const float hour = gEnv.hour;
+    found.clear();
+    auto hear = [&](int kind, vec3 at) {
+      const Place &v = PLACE[kind];
+      const float d = len(at - p);
+      if (d > v.ref * 8) return;
+      const float in = smooth(v.from - .25f, v.from + .1f, hour), out = smooth(v.to + .25f, v.to - .1f, hour), a = v.loud * fall(d, v.ref) * (v.from < v.to ? in * out : std::max(in, out));
+      if (a > .003f) found.push_back({a, smooth(v.ref * 1.6f, 1.5f, d), kind, at, (uint32_t)(int)floorf(at.x * 4) * 73856093u ^ (uint32_t)(int)floorf(at.z * 4) * 19349663u | 1});
+    };
+    for (const Emitter &e : W.emit)
+      if (e.kind >= EM_VENUE && e.kind < EM_VENUE + VE_N && fabsf(e.p.x - p.x) + fabsf(e.p.z - p.z) < 80) hear(e.kind - EM_VENUE, e.p);
+    for (const Prop &q : W.props)
+      if ((q.kind == PR_CART || q.kind == PR_HOTDOG) && !q.broken && fabsf(q.p.x - p.x) + fabsf(q.p.z - p.z) < 36) hear(VE_GRILL, q.p + vec3{0, 1, 0});
+    std::sort(found.begin(), found.end(), [](const Found &a, const Found &b) { return a.a > b.a; });
+    int of[VE_N] = {}, n = 0;
+    for (size_t i = 0; i < found.size() && n < 4; i++)
+      if (of[found[i].kind]++ < (found[i].kind >= VE_GRILL ? 1 : 2)) found[n++] = found[i];
+    found.resize(n);
+    bool taken[4] = {}, done_[4] = {};
+    for (int k = 0; k < 4; k++) {
+      spots[k].gain = 0;
+      for (int i = 0; i < n; i++)
+        if (found[i].key == spots[k].key) taken[k] = done_[i] = true, spots[k].gain = found[i].a, spots[k].open = found[i].open;
+    }
+    for (int i = 0; i < n; i++)
+      for (int k = 0; k < 4 && !done_[i]; k++)
+        if (!taken[k]) taken[k] = done_[i] = true, spots[k] = {found[i].key, found[i].kind, found[i].a, 0, found[i].open}, spotP[k] = found[i].p;
+    for (int k = 0; k < 4; k++)
+      if (spots[k].gain > 0) {
+        spots[k].pan = pan(spotP[k]);
+        if (hidden(spotP[k]) > 0) spots[k].gain *= .30f, spots[k].open = 0;  // round the corner
+      }
+  }
+  // The bells of the cathedral on Fifth: twelve strokes at noon, six in the evening.
+  int tolls = 0;
+  float tollT = 0, wasHour = -1;
+  void bells(float dt, float cold) {
+    const float h = gEnv.hour;
+    if (wasHour >= 0 && h > wasHour && h - wasHour < .5f)
+      for (int at : {12, 18})
+        if (wasHour < at && h >= at) tolls = at > 12 ? at - 12 : at, tollT = 0;
+    wasHour = h;
+    if (!tolls || (tollT -= dt) > 0) return;
+    tollT = 2.7f, tolls--;
+    const vec3 tower{815, 62, -286};
+    const float d = len(tower - eye), a = .55f * fall(d, 150) * cold;
+    if (a > .008f) snd.push({SX_TOLL, 0, a, pan(tower) * .7f, 1, sat(.10f + d * .0011f), 0, false});
+  }
   // The slower questions: grates, hydrants, building sites. A few times a second is enough.
   void survey(vec3 p) {
+    venues(p);
     float g[3] = {};
     vec3 at[3];
     for (const Emitter &e : W.emit) {

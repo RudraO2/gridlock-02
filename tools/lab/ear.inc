@@ -99,6 +99,81 @@ static void hearStreet() {
     hands(0, 0);
   }
 }
+// Places that can be heard. First each kind by itself, at its open door and through the wall, then three streets in the evening: how far a place stands out from the street
+// around it, near its door and twenty metres on.
+static const char *VENUE_NAME[VE_N] = {"blues", "house", "latin", "kitchen", "laundry", "arcade", "grill", "sign"};
+static float rms(const std::vector<float> &v) {
+  double q = 0;
+  for (float x : v) q += x * x;
+  return (float)sqrt(q / std::max<size_t>(1, v.size()));
+}
+struct VenueSound {
+  float open, shut, peak, low;  // loudness at the door and through the wall, highest point, share of the power below 200 Hz through the wall
+};
+static VenueSound venueSound(int kind, bool save) {
+  VenueSound o{};
+  for (int shut = 0; shut < 2; shut++) {
+    Venue v;
+    VenueIn q;
+    q.key = 4711 + kind * 97, q.kind = kind, q.gain = 1, q.open = shut ? 0 : 1;
+    v.begin(q);
+    std::vector<float> w(44100 * 12), lo(w.size());
+    for (size_t i = 0; i + 32 <= w.size(); i += 32) v.run(&w[i], 32);
+    Svf f;
+    f.set(200, .7f);
+    for (size_t i = 0; i < w.size(); i++) lo[i] = f.lp(w[i]);
+    (shut ? o.shut : o.open) = rms(w);
+    if (shut) o.low = powf(rms(lo) / std::max(1e-9f, rms(w)), 2);
+    for (float x : w) o.peak = std::max(o.peak, fabsf(x));
+    if (!save) continue;
+    tape.l = w, tape.r = w;
+    for (auto *t : {&tape.l, &tape.r})
+      for (float &x : *t) x *= .5f;
+    tape.save(fmt("venue_%s_%s", VENUE_NAME[kind], shut ? "wall" : "door"));
+  }
+  return o;
+}
+static void hearVenues() {
+  ears_();
+  for (int k = 0; k < VE_N; k++) {
+    const VenueSound o = venueSound(k, true);
+    printf("%-8s at the door %.3f, through the wall %.3f (%.0f %% of it below 200 Hz), peak %.2f\n", VENUE_NAME[k], o.open, o.shut, o.low * 100, o.peak);
+  }
+  static const struct {
+    const char *name;
+    vec3 at;
+    float hour;
+  } S[] = {{"10th", {-79, 0, 36}, 21}, {"9th", {100, 0, -150}, 21}, {"8th", {276, 0, 80}, 22}};
+  for (auto &q : S) {
+    quiet();
+    alone = false;
+    traffic.level = .3f;
+    gEnv.hour = q.hour;
+    W.stream(q.at, {0, 0, 0}, true);
+    // the nearest door with something behind it
+    float best = 1e9f;
+    vec3 door = q.at;
+    int kind = 0;
+    for (const Emitter &e : W.emit)
+      if (e.kind >= EM_VENUE && e.kind < EM_VENUE + VE_KITCHEN && len(e.p - q.at) < best) best = len(e.p - q.at), door = e.p, kind = e.kind - EM_VENUE;
+    const vec3 along{0, 0, 1};
+    for (float d : {1.5f, 7.f, 20.f, 45.f}) {
+      const vec3 p = onLand(door + vec3{door.x < q.at.x ? 1.5f : -1.5f, 1, 0} + along * d);
+      player.toFoot(p, 0);
+      mcam.init = false;
+      listen(2.5f);
+      std::string who;
+      for (const VenueIn &v : ears.spots)
+        if (v.gain > .002f) who += fmt(" %s %.3f%s", VENUE_NAME[v.kind], v.gain, v.open > .5f ? " open" : "");
+      tape.start();
+      listen(5);
+      const float all = rms(tape.l);
+      if (d < 21) tape.save(fmt("venue_%s_%.0f", q.name, d));
+      tape.on = false;
+      printf("%s, %s %.0f m along the street: loudness %.4f; heard:%s\n", q.name, VENUE_NAME[kind], d, all, who.c_str());
+    }
+  }
+}
 static void hearTrouble() {
   ears_();
   stage({796, 0, 640}, -PI / 2);

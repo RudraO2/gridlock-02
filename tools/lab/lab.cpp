@@ -84,6 +84,7 @@ static const struct Test {
     {"hear-guns", "", false, [](const Args &) { return hearGuns(), 0; }},
     {"hear-car", "[kind]", false, [](const Args &q) { return hearCar(q.whole(2, VK_SEDAN)), 0; }},
     {"hear-street", "", false, [](const Args &) { return hearStreet(), 0; }},
+    {"hear-venues", "", false, [](const Args &) { return hearVenues(), 0; }},
     {"hear-trouble", "", false, [](const Args &) { return hearTrouble(), 0; }},
     {"hear-hits", "", false, [](const Args &) { return hearHits(), 0; }},
     {"hear-zoo", "", false, [](const Args &) { return hearZoo(), 0; }},
