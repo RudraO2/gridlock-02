@@ -126,3 +126,29 @@ static void armoury(int from_, int to) {
   game.shown.deb[0].mesh = -1;
 }
 }  // namespace lab
+namespace lab {
+// lab boom [hour]: a car goes up, and a bottle of petrol breaks, moment by moment.
+static void booms(float hour) {
+  for (int what = 0; what < 2; what++) {
+    stage({796, 0, 640}, -PI / 2);
+    gEnv.hour = hour;
+    play(.5f);
+    const vec3 at = hero.p + vec3{0, .5f, -13};
+    if (!what) {
+      const int i = cars.spawn(VK_SEDAN, at - vec3{0, .5f, 0}, .5f, VM_PARKED);
+      own(i);
+      play(.3f);
+      arsenal.blast(at, 1.5f, 7, 0);
+    } else
+      arsenal.smash(at - vec3{0, .4f, 0}, 0);
+    const View from_ = from(hero.p + vec3{1.2f, 1.9f, 0}, at + vec3{0, what ? .8f : 2.6f, 0}, 58 * RAD);
+    float t = 0;
+    for (float m : what ? std::vector<float>{.12f, .5f, 1.6f, 4} : std::vector<float>{.05f, .12f, .25f, .5f, .9f, 1.6f, 3.2f, 9}) {
+      while (t < m) play(1 / 60.f), t += 1 / 60.f, gEnv.hour = hour, hero.hp = 1, player.shake = 0;
+      seen = from_;
+      for (int k = 0; k < (t < .1f ? 4 : 2); k++) game.draw(seen, 1 / 60.f, scr.fb, scr.w, scr.h, 1);
+      grab(fmt("%s_%.0f_%04.0f", what ? "petrol" : "boom", hour, m * 100));
+    }
+  }
+}
+}  // namespace lab

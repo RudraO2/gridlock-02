@@ -1535,16 +1535,24 @@ uniform mat4 uVP; out vec4 vC; out vec2 vQ; flat out vec2 vK; flat out float vS;
 void main(){ vC=aCol; vQ=aQ; vK=aK; vS=aPS.w; vP=aPS.xyz; vL=vec3(0.); if(aK.x<7.5){ vL=uPal[17].rgb*lampGlow(vP); vec3 sp=vec3(0.); lamps(vP,vec3(0.,1.,0.),vec3(0.,1.,0.),1.,3.,vL,sp); vL/=max(1.,max(vL.r,vL.g)); } gl_Position=uVP*vec4(aPS.xyz,1.); }
 )GLSL";
 // kinds: 0 water drop, 1 vapour or dust, 2 spark, 3 leaf, 4 water jet (q.y = seconds in flight), 5 falling water sheet, 6 flame, 7 mark on the ground, 8
-// contact shadow, 9 crumbs of glass and trim
+// contact shadow, 9 crumbs of glass and trim, 10 the star at the muzzle of a gun, 11 a billow of an explosion (c.r how hot it still is, c.g how pale its smoke)
 static const char *FS_PART = R"GLSL(
 in vec4 vC; in vec2 vQ; flat in vec2 vK; flat in float vS; in vec3 vP; in vec3 vL; out vec4 o; uniform sampler2DArrayShadow uShadow;
 void main(){ float r=length(vQ),a,k=vK.x,sd=vK.y; vec3 c=vC.rgb;
   if(k>7.5&&k<8.5){ float R=min(min(vS,sd),.35); vec2 e=abs(vQ)-vec2(vS,sd)+R; float d=length(max(e,0.))+min(max(e.x,e.y),0.)-R; a=(1.-smoothstep(-c.r*.25,c.r,d))*vC.a*(1.-hazeAmt(vP)); if(a<.004) discard; o=vec4(0.,0.,0.,a); return; }      // 8 contact shadow: a soft box, vQ in metres from its middle, vS and sd its half sizes, c.r the width of the rim
   if(k>1.5&&k<2.5){ a=exp(-vQ.y*vQ.y*4.)*smoothstep(1.,.3,abs(vQ.x))*vC.a; o=vec4(c*10.*a*mix(uGain,1.,.4),0.); return; }
-  if(k>5.5&&k<6.5){ vec2 u=vQ*vec2(.17,.13)+vec2(sd*.37,sd*.71-uTime*.42); float n=nsl(u,0.)*.62+nsl(u*2.7+vec2(0.,-uTime*.5),0.)*.38,e=(1.-r)*1.25+(n-.5)*1.5-max(vQ.y,0.)*.25; a=smoothstep(.02,.75,e)*smoothstep(1.,.75,r); vec3 h=mix(vec3(.85,.10,.01),vec3(1.,.42,.06),smoothstep(.0,.45,a)); h=mix(h,vec3(1.,.82,.45),smoothstep(.45,1.,a)); float bg=smoothstep(.45,1.1,vS); o=vec4(h*c*(a*vC.a*mix(7.,2.3,bg)*(1.-.45*uNight)),a*vC.a*mix(.35,.88,bg)); return; }      // 6 flame. Big ones hide each other, so that a fireball keeps its billows
+  if(k>5.5&&k<6.5){                                // 6 a tongue of flame: broad at the foot, pointed at the tip, which the rising air throws to and fro and tears off
+    float y=vQ.y*.5+.5,n1=nsl(vec2(vQ.x*.07+sd*.37,y*.13-uTime*.45+sd*.71),0.)-.5,n2=nsl(vec2(vQ.x*.23+sd*.19,y*.27-uTime*.95+sd*.53),0.)-.5,x=vQ.x+(n1*2.1+n2*.9)*y,w=.80*pow(max(1.-y,0.),.62)*smoothstep(-.06,.26,y),e=1.-abs(x)/max(w,.02)-n2*(.5+1.9*y)-y*y*.35;
+    a=smoothstep(.0,.55,e)*smoothstep(0.,.10,y)*smoothstep(1.,.86,y)*smoothstep(1.,.85,abs(vQ.x)); float T=e*(1.25-.75*y); vec3 h=mix(vec3(1.,.16,.015),vec3(1.,.40,.06),smoothstep(.1,.5,T)); h=mix(h,vec3(1.,.70,.28),smoothstep(.55,1.15,T));
+    o=vec4(h*c*(a*vC.a*mix(2.8,1.7,uNight)),a*vC.a*.50); return; }
+  if(k>9.5&&k<10.5){ float an=atan(vQ.y,vQ.x),p=.30+.70*pow(abs(cos(an*1.5+sd*9.)),5.)*(.6+.4*sin(sd*40.+an)); a=max(1.-r/p,0.); a*=a; o=vec4(mix(vec3(1.,.42,.10),vec3(1.,.86,.62),smoothstep(.05,.45,a))*(a*vC.a*mix(16.,9.,uNight)),0.); return; }      // 10 muzzle flash
   vec3 vd=normalize(vP-uCam); float mu=max(dot(vd,uSun),0.),sh=1.; for(int i=0;i<4;i++){ vec3 t=(uSh[i]*vec4(vP,1.)).xyz*.5+.5; if(all(greaterThan(t,vec3(.01)))&&all(lessThan(t,vec3(.99)))){ sh=texture(uShadow,vec4(t.xy,float(i),t.z-.001)); break; } }
   vec3 sky=uPal[8].rgb*vec3(.47,.53,.60)+vL*.8;
   if(k<.5){ a=smoothstep(1.,.45,r); float gl=smoothstep(.5,.0,length(vQ-vec2(.2,.3))); c=c*(sky*1.15+uSunCol*sh*(.13+.50*pow(mu,5.)))+(uSunCol*sh+vL)*gl*.30; }
+  else if(k>10.5){                                 // 11 petrol going up: fire that rolls, blackens from its skin inwards and is smoke in the end. The hollows stay bright longest
+    vec2 u=vQ*.11+vec2(sd*.37,sd*.71-uTime*.035); float n=nsl(u,0.)*.55+nsl(u*2.4+vec2(sd*.2,-uTime*.05),0.)*.30+nsl(u*5.6-.3,0.)*.15,m=clamp((n-.27)*2.3,0.,1.),lt=clamp(.5+vQ.y*.38+(m-.5)*.9,0.,1.),heat=c.r;
+    a=smoothstep(.0,.42,(1.-r*r)*1.05+(n-.5)*1.7-.10)*max(smoothstep(-.10,.12+vS*.3,vP.y),step(vP.y,-1.)); float f=smoothstep(1.02-1.25*heat,1.42-1.25*heat,1.-m*.55-r*.22); vec3 h=mix(vec3(1.,.12,.008),vec3(1.,.34,.04),smoothstep(.15,.75,f*heat*1.15)); h=mix(h,vec3(1.,.62,.22),smoothstep(.70,1.05,f*heat)*m);
+    c=vec3(c.g)*(sky*(.55+.75*lt)+uSunCol*sh*(.10+.42*lt+.5*pow(mu,5.)))*(1.-.85*f); a*=vC.a; if(a<.004) discard; o=vec4(fogged(c,vP)*a+h*(a*f*f*(.45+.75*m)*mix(3.0,1.7,uNight)),a); return; }
   else if(k<1.5){ float n=nsl(vQ*.085+sd*.37-vec2(0.,uTime*.012),1.)*.62+nsl(vQ*.24+sd*.71,1.)*.38; a=clamp((1.-r*r)*1.15-smoothstep(.10,1.1,vS)*(1.-n)*1.25,0.,1.); a*=a*(3.-2.*a)*max(smoothstep(-.10,.12+vS*.3,vP.y),step(vP.y,-1.)); c*=sky*1.15+uSunCol*sh*(.16+.75*pow(mu,5.)); }
   else if(k>8.5){ vec2 g=vP.xz*31.,i=floor(g); float h=h21(i+sd),z=max(fwidth(g.x),fwidth(g.y)),t=h21(i+7.7),cv=smoothstep(1.,.1,r)*vC.a; vec2 p=(fract(g)-.5)*mat2(cos(h*40.),sin(h*40.),-sin(h*40.),cos(h*40.))*vec2(1.,1.+1.6*t); a=mix(step(1.-.55*cv,h)*step(max(abs(p.x),abs(p.y)),.16+.22*t),cv*.10,smoothstep(.25,.9,z)); c=t<.55?vec3(.42,.55,.55):t<.85?vec3(.03):c; c*=sky*1.1+uSunCol*sh*(.45+1.6*step(.93,h21(i+2.))); }      // 9 crumbs of glass, plastic and paint
   else if(k>6.5){ float e=max(abs(vQ.x),length(vQ)*step(.001,abs(vQ.y)+abs(dFdx(vQ.y))+abs(dFdy(vQ.y)))),n=nsl(vP.xz*.9+sd,0.); a=smoothstep(1.,.62,e+(n-.5)*.35)*(.72+.5*(n-.3)); c*=sky*1.1+uSunCol*sh*.5; }      // 7 tyre mark, scorch, foam
@@ -37073,7 +37081,7 @@ struct Particle {
   float grav, drag, rot;
 };
 struct Fx {
-  enum { DROP, VAPOUR, SPARK, LEAF, JET, SHEET, FLAME, MARK, SHADE, CRUMBS };  // matches the particle shader
+  enum { DROP, VAPOUR, SPARK, LEAF, JET, SHEET, FLAME, MARK, SHADE, CRUMBS, STAR, BILLOW };  // matches the particle shader
   std::vector<Particle> ps;
   Rng r{321};
   float acc[16] = {};
@@ -37187,12 +37195,16 @@ struct Fx {
         spray(p, v, q.n, q.x, q.c, q.y, q.z, q.kind, q.u, q.w);
         break;
       case A_SMOKE: {
+        if (q.y > .78f) {  // burning oil and rubber: thick, black, rolling
+          add(p, v, q.z * 1.3f, q.x * .32f, q.x * 1.05f, {0, r.r(.05f, .09f) + .3f * (1 - q.y), 0}, .72f, BILLOW, -.45f, .55f);
+          break;
+        }
         float g = 1 - q.y * .93f;
         add(p, v, q.z, q.x * .34f, q.x, vec3{g, g * .985f, g * .96f}, lerp(.26f, .60f, q.y), VAPOUR, -.35f, .75f);
         break;
       }
       case A_FIRE:
-        add(p, v, q.y, q.x * .7f, q.x * .28f, {1, .62f, .22f}, .9f, FLAME, -2.2f, .9f);
+        add(p - vec3{0, .1f * q.x, 0}, v * .6f, q.y, q.x * .42f, q.x * .80f, {1, .9f, .8f}, .9f, FLAME, -1.4f, .9f);
         shine(p + vec3{0, .3f, 0}, vec3{3.4f, 1.5f, .45f} * std::min(1.6f, q.x + .3f), 5 + 5 * q.x, .22f);
         break;
       case A_SPARKS: {
@@ -37225,18 +37237,22 @@ struct Fx {
         break;
       }
       case A_BOOM: {
-        for (int i = 0; i < 54; i++) {
+        add(p + vec3{0, .5f * k, 0}, {0, 0, 0}, .09f, 2.2f * k, 4.6f * k, {1, 1, 1}, 1, STAR, 0);
+        for (int i = 0; i < 30; i++) {  // the ball of fire, slower in the middle than at its skin
           vec3 d = r.dir();
-          d.y = fabsf(d.y) * .8f + .1f;
-          add(p + d * .4f, d * (r.r(2, 11) * k), r.r(.35f, 1.05f), r.r(.6f, 1.2f) * k, r.r(1.2f, 2.4f) * k, {1, r.r(.5f, .72f), r.r(.16f, .34f)}, 1, FLAME, -2,
-              2.6f);
+          d.y = fabsf(d.y) * .9f + .05f;
+          const float out_ = r.r(.25f, 1);
+          add(p + d * (.5f * k), d * (out_ * 10.5f * k) + vec3{0, r.r(.5f, 2.5f), 0}, r.r(1.3f, 2.6f), r.r(.7f, 1.1f) * k, r.r(1.5f, 2.3f) * k, {r.r(.85f, 1.05f), r.r(.05f, .11f), 0}, .96f, BILLOW, -1.9f, 3.1f);
         }
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < 16; i++) {  // what is still hot rises and draws the smoke after it: the stem and the head of the cloud
+          const float u = (i + r.f()) / 16, a = r.r(0, TAU), o = r.r(.1f, .7f) * k;
+          add(p + vec3{cosf(a) * o, .4f, sinf(a) * o}, {cosf(a) * .7f, lerp(1.6f, 7.5f, u) * sqrtf(k), sinf(a) * .7f}, lerp(2.6f, 5.6f, u) * r.r(.85f, 1.15f), .8f * k, lerp(1.4f, 2.7f, u) * k, {.62f * u, r.r(.05f, .10f), 0}, .85f, BILLOW, -.9f, .95f);
+        }
+        for (int i = 0; i < 9; i++) {  // burning pieces fly out, each at the end of a finger of smoke
           vec3 d = r.dir();
-          d.y = fabsf(d.y);
-          float g = r.r(.035f, .12f);
-          add(p + d * .7f, d * (r.r(1, 4.6f) * k) + vec3{0, r.r(1.5f, 5.5f), 0}, r.r(2.2f, 6.0f), 1.0f * k, r.r(2.2f, 3.8f) * k, {g * 1.06f, g, g * .92f}, 1,
-              VAPOUR, -.7f, 1.3f);
+          d.y = fabsf(d.y) * .8f + .25f;
+          d = norm(d) * (r.r(8, 15) * k);
+          for (int j = 1; j <= 7; j++) add(p, d * (j / 7.f), lerp(.7f, 1.5f, j / 7.f) * r.r(.9f, 1.1f), .16f * k, (.34f + .30f * (1 - j / 7.f)) * k, {j > 5 ? .85f : .25f, .13f, 0}, .8f, BILLOW, 5.5f, 1.15f);
         }
         for (int i = 0; i < 30; i++) {
           float a = r.r(0, TAU);
@@ -37253,8 +37269,8 @@ struct Fx {
       }
       case A_FLASH:
         k = std::max(k, .6f);
-        add(p + v * (.07f * k), q.c + v * 2.5f, .055f, .10f * k, .17f * k, {1, .78f, .4f}, 1, FLAME, 0);
-        add(p + v * (.2f * k), q.c + v * (5.f * k), .045f, .05f * k, .10f * k, {1, .7f, .3f}, 1, FLAME, 0);
+        add(p + v * (.05f * k), q.c, .05f, .13f * k, .19f * k, {1, 1, 1}, 1, STAR, 0);
+        add(p, q.c + v * 9.f, .05f, .10f * k, .17f * k, {1, 1, 1}, 1, FLAME, 0);
         for (int i = 0; i < (int)(1.4f * k); i++)
           add(p + v * .1f, q.c * .6f + v * (1.4f * k) + r.dir() * (.3f * (k - 1)) + vec3{0, .3f, 0}, .7f * k, .04f, .30f * k, {.75f, .74f, .72f}, .16f, VAPOUR, -.3f, 2);
         shine(p + v * .2f, vec3{2.4f, 1.5f, .6f} * k, 5 * sqrtf(k), .06f);
@@ -37474,10 +37490,9 @@ struct Fx {
     for (const Hearth &q : hearth)
       if (s.t > q.t && s.t < q.t + q.life && len(q.p - s.pos) < 150) {
         const float k = smooth(0, .35f, s.t - q.t) * smooth(q.life, q.life - 2.5f, s.t - q.t), area = q.r * q.r;
-        for (float n = (26 + 20 * area) * k * dt + r.f(); n >= 1; n--) {
-          const float a = r.r(0, TAU), o = sqrtf(r.f()) * q.r;
-          add(q.p + vec3{cosf(a) * o, r.r(.02f, .12f), sinf(a) * o}, {r.r(-.25f, .25f), r.r(.7f, 1.9f), r.r(-.25f, .25f)}, r.r(.28f, .62f), r.r(.18f, .36f) * (.6f + .4f * k), .07f,
-              {1, r.r(.52f, .66f), r.r(.16f, .28f)}, .9f, FLAME, -2.4f, .9f);
+        for (float n = (13 + 11 * area) * k * dt + r.f(); n >= 1; n--) {  // higher in the middle than at the rim
+          const float a = r.r(0, TAU), o = sqrtf(r.f()), s_ = r.r(.30f, .52f) * (1.25f - .6f * o) * (.55f + .45f * k);
+          add(q.p + vec3{cosf(a) * o * q.r, -.02f, sinf(a) * o * q.r}, {r.r(-.15f, .15f), r.r(.2f, .8f), r.r(-.15f, .15f)}, r.r(.42f, .85f), s_ * .7f, s_ * 1.15f, {1, r.r(.82f, .95f), .8f}, .9f, FLAME, -.8f, .9f);
         }
         if (r.f() < 6 * k * dt) add(q.p + vec3{r.r(-.3f, .3f) * q.r, .8f, r.r(-.3f, .3f) * q.r}, {r.r(-.2f, .2f), 1.5f, r.r(-.2f, .2f)}, r.r(1.6f, 3), .4f, 1.7f, {.12f, .115f, .11f}, .5f, VAPOUR, -.5f, .7f);
         if (r.f() < 7 * k * dt) add(q.p + vec3{r.r(-.6f, .6f) * q.r, .3f, r.r(-.6f, .6f) * q.r}, {r.r(-.6f, .6f), r.r(1.4f, 3), r.r(-.6f, .6f)}, r.r(.5f, 1.2f), .006f, .003f, {9, 4.4f, 1.3f}, 1, SPARK, -1.2f, .6f);
@@ -37610,7 +37625,7 @@ struct Fx {
           p.life = std::min(p.life, 6.f);
         }
       }  // settled leaves lie flat
-      if (p.kind != VAPOUR && p.kind != LEAF && p.kind != FLAME) {
+      if (p.kind != VAPOUR && p.kind != LEAF && p.kind != FLAME && p.kind < STAR) {
         float g = terrainY(p.p.x, p.p.z) + .02f;
         if (p.p.y < g || p.p.y < waterY(p.p.x, p.p.z)) {
           if (p.kind != SPARK) continue;
@@ -37751,7 +37766,7 @@ struct Fx {
       float d = dot(p.p - v.eye, f);
       if (d < .15f || d > 120) continue;
       float t = 1 - p.life / p.max, s = lerp(p.s0, p.s1, sqrtf(t));
-      vec3 a, b;
+      vec3 a, b, c0{0, 0, 0};
       float al = p.a * (p.kind == VAPOUR ? smooth(0, .12f, t) * (1 - t) * sat(d * .45f - .4f) : p.kind == LEAF ? sat(p.life) : 1 - t * t);
       if (p.kind == DROP || p.kind == SPARK) {  // stretched along its motion on screen, never thinner than about a pixel
         float mn = d * (p.kind == SPARK ? .0011f : .0008f);
@@ -37779,21 +37794,24 @@ struct Fx {
           a = (rt * cosf(r1) + vec3{0, sinf(r1), 0}) * s;
           b = norm(cross(a, f) + f * sinf(r1 * 1.3f)) * s;
         }
-      } else if (p.kind == FLAME) {
-        al = p.a * sat(t * 12) * (1 - t) * (1 + .4f * t);
-        a = rt * s;
-        b = up * (s * 1.3f);
+      } else if (p.kind == FLAME) {  // stands on its foot, or is blown out along its way if it is quick
+        const vec3 ax = projPlane(p.v * smooth(2.5f, 6, len(p.v)) + vec3{0, 2.2f, 0}, f);
+        al = p.a * sat(t * 9) * powf(1 - t, .7f);
+        b = (len(ax) > .1f ? norm(ax) : up) * (s * 1.15f);
+        a = norm(cross(f, b)) * (s * .62f);
+        c0 = b;
       } else {
-        float r1 = p.rot + t * .5f;
+        if (p.kind == BILLOW) s = lerp(p.s0, p.s1, 1 - (1 - t) * (1 - t) * (1 - t)), al = p.a * sat(t * 30) * smooth(1, .45f, t);
+        float r1 = p.kind == BILLOW ? 0 : p.rot + t * .5f;
         a = (rt * cosf(r1) + up * sinf(r1)) * s;
         b = (up * cosf(r1) - rt * sinf(r1)) * s;
       }
-      vec3 k[4] = {p.p - a - b, p.p + a - b, p.p + a + b, p.p - a + b};
+      vec3 k[4] = {p.p + c0 - a - b, p.p + c0 + a - b, p.p + c0 + a + b, p.p + c0 - a + b};
       static const float q[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
       quad(d, k, q,
            p.kind == SPARK   ? lerp(p.c, {6, 1.5f, .3f}, t) * .1f
-           : p.kind == FLAME ? p.c * lerp(vec3{1, 1, 1}, {.42f, .20f, .12f}, t)
-                             : p.c,
+           : p.kind == BILLOW ? vec3{p.c.x * (1 - smooth(.04f, .62f, t)), p.c.y, p.c.z}
+                              : p.c,
            al, p.kind, p.rot, s);
     }
     ord.clear();
@@ -48374,7 +48392,8 @@ inline void Garage::explode(int i, int by) {
     c.mode = VM_SIM;
     c.lane = -1;
   }
-  c.v += vec3{q.r(-1, 1), 6.5f, q.r(-1, 1)};
+  c.v += vec3{q.r(-1, 1), 0, q.r(-1, 1)};
+  c.v.y = std::max(c.v.y, 6.2f);
   c.w += q.dir() * 2.2f;
   shock(at, 11, 1, by, i);
 }
@@ -48393,8 +48412,9 @@ inline void Garage::shock(vec3 at, float R, float power, int by, int skip) {
       o.idle = 0;
       float k = (1 - l / R) * power;
       k *= std::min(1.f, 1700 / o.s().mass);
-      vec3 n = norm(d + vec3{0, l * .3f, 0});
-      o.v += n * (11 * k);
+      vec3 n = norm(d + vec3{0, l * .3f, 0}), push = n * (11 * k);
+      push.y = std::min(push.y, 5.f - std::max(0.f, o.v.y));  // it lifts a car, but does not send it over the roofs
+      o.v += push;
       o.w += cross(vec3{0, 1, 0}, n) * (2.5f * k) + q.dir() * k;
       float full = 0;
       if (o.s().cls == VC_CAR) {

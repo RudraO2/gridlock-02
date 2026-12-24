@@ -249,6 +249,22 @@ static void partArms() {
   run(.3f);
   court.most("grenade, 3 m away: health left", life.npc[v.first].hp, 0);
   court.least("grenade, 14 m away: health left", life.npc[v.second].hp, .7f);
+  {  // a grenade under a car: it jumps, burns and is a wreck, and stays in the street
+    quiet();
+    plane();
+    alone = true;
+    player.toFoot({900, 0, -300}, 0);
+    const int i = cars.spawn(VK_SEDAN, {940, 0, -300}, 0, VM_PARKED);
+    own(i);
+    run(.5f);
+    const vec3 at = cars.v[i].p;
+    arsenal.blast(at + vec3{0, .2f, 0}, 1.5f, 7, 0);
+    float top = 0, far_ = 0;
+    run(9, [&] { top = std::max(top, cars.v[i].p.y - at.y), far_ = std::max(far_, len(flat(cars.v[i].p - at))); return false; });
+    court.want("a car with a blast under it jumps", top, .4f, 4, " m");
+    court.most("and lands off its place by", far_, 12, " m");
+    court.must(cars.v[i].wrecked || cars.v[i].health <= 0, "and burns");
+  }
   v = victims(.6f, 9);
   arsenal.fires.clear();
   arsenal.smash({940, .1f, -300}, 0);
