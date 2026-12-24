@@ -90,6 +90,10 @@ static void menus() {
   player.toFoot({500, W.ground(500, 250, 5).y, 250}, -PI / 2);
   play(1);
   shot("street");
+  gWatch.on = true;  // the line that says what a picture costs
+  for (int i = 0; i < 8; i++) game.frame(1 / 60.f, scr.fb, scr.w, scr.h, 1);
+  grab("times");
+  gWatch.on = false;
   game.mode = Game::PAUSE;
   for (auto p : {Front::HOME, Front::KEYS, Front::OPTIONS, Front::STATS}) {
     front.page = p;

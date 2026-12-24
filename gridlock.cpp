@@ -79486,7 +79486,7 @@ struct SaveData {
   int aim = 0;
   double secs = 0, way[4] = {};
   bool gone = false, asked = false, pinned = false;  // gone: the Vesper at the barricade has been taken; asked: Murray has rung about his cars
-  bool music = true, shake = true, invert = false, mute = false, belt = false;
+  bool music = true, shake = true, invert = false, mute = false, belt = false, times = false;
   int look = -1;
   int gain = 2, sky = 0, cars = 1, view[2] = {};  // the options, which outlive a game. cars: how much traffic. mute: car radios stay off; view: the cameras
   bool begun() const { return jobs || secs >= 1; }
@@ -79536,6 +79536,7 @@ struct SaveData {
     v.num("invert", invert, 0, 1);
     v.num("belt", belt, 0, 1);
     v.num("graphics", look, -1, 2);
+    v.num("times", times, 0, 1);
     v.num("mouse", gain, 0, 4);
     v.num("weather", sky, 0, 3);
     v.num("traffic", cars, 0, 3);
@@ -79922,6 +79923,26 @@ struct Tally {  // since the game was started
 };
 
 static void touchDraw(const Snap &s);  // the buttons for fingers, see android/touch.inc
+// What a picture costs, for whoever wants to know (OPTIONS): only the machine it runs on can say it.
+static struct Stopwatch {
+  typedef std::chrono::steady_clock Clock;
+  bool on = false;
+  float step = 0, cpu = 0, peak[2] = {};  // milliseconds from one picture to the next, and of work for the processor. peak: the longest step in these five seconds and in the five before
+  double age = 0;
+  Clock::time_point began;
+  static float ms(Clock::duration d) { return std::chrono::duration<float, std::milli>(d).count(); }
+  void start() {
+    const auto now = Clock::now();
+    const float s = ms(now - began);
+    began = now;
+    if (s > 1000) return;  // it stood still, or this is the first one
+    step += (s - step) * .05f;
+    peak[0] = std::max(peak[0], s);
+    if ((age += s) > 5000) age = 0, peak[1] = peak[0], peak[0] = 0;
+  }
+  void stop() { cpu += (ms(Clock::now() - began) - cpu) * .05f; }
+  float worst() const { return std::max(peak[0], peak[1]); }
+} gWatch;
 struct Front {
   enum Page { HOME, KEYS, OPTIONS, STATS, CHART } page = HOME;
   int sel = 0, opt = 0, tab = GU_FOOT;
@@ -80046,10 +80067,13 @@ struct Front {
       case 8:
         look = ((look < 0 ? R.tier : look) + d + 3) % 3;  // takes effect when the page is left
         break;
+      case 9:
+        gWatch.on = !gWatch.on;
+        break;
     }
   }
   int look = -1;  // the quality he has chosen, or -1: nobody has yet
-  static const int OPT_N = 9, OPT_H = 44;
+  static const int OPT_N = 10, OPT_H = 40;
   std::string optValue(int i) const {
     static const char *D[] = {"DAWN", "MORNING", "NOON", "AFTERNOON", "GOLDEN HOUR", "NIGHT", "MIDNIGHT"}, *S[] = {"AS IT COMES", "CLEAR", "RAIN", "FOG"},
                       *G[] = {"SLOW", "EASY", "NORMAL", "QUICK", "FAST"},
@@ -80062,6 +80086,7 @@ struct Front {
            : i == 5 ? S[sky]
            : i == 6 ? T[cars]
            : i == 8 ? Q[look < 0 ? R.tier : look]
+           : i == 9 ? gWatch.on ? "SHOWN" : "OFF"
            : player.belt ? "ON, ALWAYS"
                          : "OFF";
   }
@@ -80380,8 +80405,8 @@ struct Front {
     Hud::list(tab, x + 26, y + 84, w - 50, h - 92, z);
   }
   void options(float x, float y, float w) {
-    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Traffic", "Seat belt", "Graphics"};
-    static const int I[OPT_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_CAR, IC_HEART, IC_MAP};
+    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Traffic", "Seat belt", "Graphics", "Cost of a picture"};
+    static const int I[OPT_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_CAR, IC_HEART, IC_MAP, IC_WRENCH};
     ink.text(FN_STEN, 25, x + 28, y + 32, C(Ink::CAB), "HOW YOU LIKE IT");
     ink.checkRow(x + 22, y + 56, w - 44, 3.6f, .85f);
     const float vw = 236, vx = x + w - vw - 30;
@@ -80389,7 +80414,7 @@ struct Front {
     for (int i = 0; i < OPT_N; i++) {
       float yy = y + 96 + i * OPT_H;
       bool on = i == opt;
-      if (on) ink.box(x + 18, yy - 20, w - 36, 40, 8, C(0x34313b));
+      if (on) ink.box(x + 18, yy - OPT_H * .5f + 1, w - 36, OPT_H - 2, 8, C(0x34313b));
       ink.icon(I[i], x + 46, yy, 23, C(on ? Ink::CAB : Ink::PAPER));
       ink.text(FN_BODY, 21, x + 74, yy, C(Ink::PAPER), N[i]);
       ink.box(vx, yy - 15, vw, 30, 6, C(on ? Ink::CAB : 0x24222a));
@@ -80610,6 +80635,7 @@ void Saves::keep(SaveData &d) const {
   d.shake = front.shake;
   d.invert = front.invert;
   d.belt = player.belt;
+  d.times = gWatch.on;
   d.look = front.look;
   d.gain = front.gain;
   d.sky = front.sky;
@@ -80624,6 +80650,7 @@ void Saves::options() const {
   front.shake = d.shake;
   front.invert = d.invert;
   player.belt = d.belt;
+  gWatch.on = d.times;
   front.look = d.look;
   front.gain = d.gain;
   front.sky = d.sky;
@@ -81227,10 +81254,19 @@ struct Game {
     return v;
   }
   void frame(float dt, GLuint fb, int pw, int ph, float scale) {
+    gWatch.start();
     dt = std::min(dt, .05f);
     View v = advance(dt);
     mix();
     draw(v, dt, fb, pw, ph, scale);
+    gWatch.stop();
+    if (!gWatch.on) return;
+    static const char *Q[] = {"LOW", "MEDIUM", "HIGH"};
+    const std::string s = fmt("%.1f ms, worst %.0f    graphics %s at %.0f%%    processor %.1f    %s", gWatch.step, gWatch.worst(), R.gpuMs > 0 ? fmt("%.1f", R.gpuMs).c_str() : "?", R.scale * 100, gWatch.cpu, Q[R.tier]);
+    ink.begin(fb, pw, ph);
+    ink.box(6, 3, ink.width(FN_BODY, 13, s) + 14, 18, 4, Ink::C(0, .62f));
+    ink.text(FN_BODY, 13, 13, 12, Ink::C(Ink::PAPER), s);
+    ink.flush();
   }
   // The first start on a machine: some pictures of the title's view say which quality suits it. Without a clock for the graphics chip the whole way is measured.
   void judge(GLuint fb, int pw, int ph, float scale) {
