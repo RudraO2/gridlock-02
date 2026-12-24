@@ -460,6 +460,66 @@ static void partModels() {
     court.most(fmt("%s, triangles farther off against close by", VEH[k].name), carArt.lod[k][1].whole.n / (float)std::max(1, carArt.lod[k][0].whole.n), .7f);
   }
 }
+// ---- animals ---------------------------------------------------------------------------------------
+static void partZoo() {
+  for (int k = 0; k < AN_FEET; k++) {
+    const std::string n = zoo::BEAST[k].name;
+    court.want(n + ", triangles close by", beasts.hide[k][0].i.size() / 3.f, 1500, 4800);
+    court.most(n + ", triangles some way off", beasts.hide[k][1].i.size() / 3.f, 1900);
+    court.most(n + ", triangles far off", beasts.hide[k][2].i.size() / 3.f, 1000);
+  }
+  struct Aim {
+    const char *name;
+    vec3 at;
+    float hour;
+    int kind;
+    float least, most;  // how many of that kind are about, on average
+  };
+  static const Aim AIM[] = {{"a side street by day", {-190, 0, 1}, 15, AN_CAT, 1.5f, 6.5f}, {"the busiest square", {497, 0, 352}, 14, AN_CAT, 0, 2.6f}, {"rubbish bags at night", {-190, 0, 640}, 22.5f, AN_RAT, 1, 4}, {"the park by day", {640, 0, -958}, 14, AN_SQUIRREL, 3, 7}};
+  for (auto &a : AIM) {
+    const ZooDay o = zooDay(a.at, a.hour, 2.5f);
+    const std::string n = a.name;
+    court.want(n + fmt(", %ss about", Menagerie::name(a.kind)), o.n[a.kind], a.least, a.most);
+    court.most(n + ", share of their time on the roadway", o.road, .05f);
+    court.most(n + ", longest stay on the roadway (" + o.roadWho + ")", o.roadMost, 14, " s");
+    court.most(n + ", off the floor (" + o.airWho + ")", o.air, .32f, " m");
+    court.most(n + ", inside a wall (" + o.wallWho + ")", o.wall, .05f, " m");
+    court.most(n + ", one tick", o.ms, .10f * slowness(), " ms");
+    court.most(n + ", one picture", o.msMost, 1.6f * slowness(), " ms");
+    if (a.at.z < -900) court.least(n + ", ducks on the pond", o.n[AN_DUCK], 4), court.least(n + ", carriage horses", o.n[AN_HORSE], 2.5f);
+  }
+  {  // a shot: whoever hears it is somewhere else, out of sight or up high soon after
+    zooDay({-190, 0, 1}, 15, .7f);
+    vec3 was[BEAST_N];
+    int n = 0, moved = 0;
+    for (int i = 0; i < BEAST_N; i++) was[i] = fauna.b[i].p;
+    const vec3 at = hero.p;
+    gEvents.push(EV_SHOT, at, 1, -1, 0);
+    run(4);
+    for (int i = 0; i < BEAST_N; i++) {
+      const auto &q = fauna.b[i];
+      if (!q.on || len(was[i] - at) > 60) continue;
+      n++, moved += len(q.p - was[i]) > 2.5f || q.under || q.high || q.doing == Fauna::DO_HIDE;
+    }
+    court.must(n > 0 && moved == n, fmt("after a shot all of them have fled (%d of %d)", moved, n));
+  }
+  for (float v : {30.f, 60.f, 100.f, 130.f})
+    for (float a : {0.f, .7f, -.7f}) court.least(fmt("a car at %.0f km/h, %.1f m beside the middle: room left for the cat", v, a), dodge(v, a), .15f, " m");
+  {  // he stands still: a tame one comes to him
+    quiet();
+    plane();
+    alone = true;
+    player.toFoot({900, 0, -300}, 0);
+    player.board = false;
+    tick();
+    for (auto &q : fauna.b) q.on = false;
+    Fauna::Beast &q = fauna.b[0] = Fauna::Beast();
+    q.on = q.tame = true, q.id = 999, q.kind = AN_CAT, q.p = q.home = q.last = q.a = {906, W.ground(906, -300, 2).y, -300}, q.t = 3;
+    const float t = run(20, [&] { return len(q.p - hero.p) < .45f; });
+    court.most("he stands still: a tame cat 6 m away is at his feet after", t, 14, " s");
+    q.on = false;
+  }
+}
 // ---- pictures (LAB_SEE=1): drawn by Mesa, not black, not burnt out, no error of the driver ------
 static void partEyes() {
   if (!scr.w) return court.must(true, "no pictures without LAB_SEE=1");
@@ -477,7 +537,7 @@ static const struct Part {
   const char *name;
   void (*f)();
 } PARTS[] = {{"road", partRoad}, {"crash", partCrash}, {"kerb", partKerb}, {"feet", partFeet}, {"arms", partArms}, {"law", partLaw},     {"town", partTown},
-             {"cost", partCost}, {"smooth", partSmooth}, {"map", partMap}, {"save", partSave}, {"sound", partSound}, {"models", partModels}, {"eyes", partEyes}};
+             {"cost", partCost}, {"smooth", partSmooth}, {"map", partMap}, {"save", partSave}, {"sound", partSound}, {"models", partModels}, {"zoo", partZoo}, {"eyes", partEyes}};
 static int suite(int n, char **want) {
   if (!n) {  // each part in a game of its own: what one leaves behind cannot spoil the next, and one that crashes does not hide the others
     std::string bad;

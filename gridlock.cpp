@@ -508,7 +508,8 @@ enum Mat : uint8_t {
   M_CURTAIN,
   M_FACADE,
   M_SCREEN,  // see the renderer notes: M_FACADE and M_CURTAIN draw a whole wall of windows on one quad, M_SCREEN is a moving video billboard
-  M_LENS     // the glass of a vehicle's lamps
+  M_LENS,    // the glass of a vehicle's lamps
+  M_FUR      // the coat of an animal, its eyes, nose and horn
 };
 
 static const int LX = 7, LY = 3, LZ = 4, LN = LX * LY * LZ;  // soft-body lattice: nodes along the length, height and width of a vehicle
@@ -1442,6 +1443,20 @@ void main(){
   } else if(id==31){                               // the glass of a lamp: coloured plastic, smooth outside, with rows of prisms moulded into its back (if the parameter is high) and a mirror behind them
     vec3 nb=abs(cross(dFdx(vB),dFdy(vB))); vec2 q=nb.x>max(nb.y,nb.z)?vB.zy:nb.z>nb.y?vB.xy:vB.xz,fq=fwidth(q)/.0085,p2=abs(fract(q/.0085)-.5)*2.; float k=1.-smoothstep(.25,.9,max(fq.x,fq.y)),pr=1.-max(p2.x,p2.y);
     alb*=mix(1.,par>.5?.42+1.7*pr:1.,k)*(.35+.80*pow(clamp(dot(N,V),0.,1.),2.)); clear=1.; rough=.35;
+  } else if(id==32){                               // the coat of an animal. uv: once round the body with the seam below, and along it in body sizes. The parameter says what the hairs draw (FurPattern), the roughness how far white has spread; in an eye it is how wide the pupil stands
+    int fp=int(par*255.+.5); float u=uv.x,v=uv.y,sd=abs(fract(u)-.5)*2.,w=vC.a; vec3 dark=vec3(.37,.34,.32); rough=.90; spec=.03;      // sd: 0 along the back .. 1 along the belly
+    if(fp==7){ float r=length(uv),e=max(fw,.02),sl=mix(.05,.62,w)*sqrt(max(1.-uv.y*uv.y*1.7,0.)),pu=smoothstep(sl+e,sl-e,w>.8?r:abs(uv.x)); alb*=1.2-.55*r; alb=mix(alb,vec3(.004),max(pu,smoothstep(.80,.90,r))); emi=alb*em*4.; rough=.25; clear=1.; }
+    else if(fp==8){ rough=.42; alb*=.8+.4*ns(uv*vec2(3.,2.)); }
+    else {
+      vec2 hq=fp==9?vec2(v*.9,u*.35):vec2(u*7.,v*(fp==6?.16:1.9)); float st=ns(hq),gr=texture(uNoise,fp==9?vec2(v*.3,u*.02):vec2(u*2.,v*.16)).b-.5,tone=fp==3?.60+.80*st:fp==6||fp==9?.45+1.1*st:.86+.28*st; alb=desat(alb,.80)*.80*(tone+gr*(fp==3?1.1:.55)+(nsl(vec2(u,v*.5),4.)-.5)*.30); wrap=.34; fuzz=.55; if(hi){ bh=st*close; bk=.0035; }
+      float s=0.; vec3 to=dark;
+      if(fp==1||fp==2){ float f=11.,o=smoothstep(.25,.65,f2.y*f); s=smoothstep(.42,.80,.5+.5*sin((v*f+(textureLod(uNoise,vec2(u*2.,v*.6+.3),3.).r-.5)*.9+(textureLod(uNoise,vec2(u,v*.25),4.).r-.5)*1.3)*6.2832)+(st-.5)*.5); s=mix(s,.40,o)*smoothstep(1.,.62,sd); s=max(s,smoothstep(.15,.05,sd)*.85); }      // tabby: bars across the flanks and limbs, a line along the back
+      else if(fp==10||fp==11){ float c=fract(u)-.5,o=smoothstep(.2,.5,f2.x*20.); s=smoothstep(.38,.80,.5+.5*cos(c*125.7))*smoothstep(.36,.22,sd); float ck=smoothstep(.5,.85,.5+.5*sin((v*13.+(ns(uv*vec2(1.,.8))-.5)*1.4)*6.2832))*smoothstep(.32,.44,sd)*smoothstep(.85,.66,sd); s=mix(max(s,ck*.8),.25,o); }      // the same on a head: lines over the brow, bars on the cheeks
+      else if(fp==4){ float a=u*6.2832; s=smoothstep(.50,.53,ns(vec2(cos(a)*.10+.3,v*.34+sin(a)*.06))*.6+ns(vec2(sin(a)*.10+.7,v*.31))*.4); to=vec3(.09,.08,.075)/max(alb,vec3(.02))*vec3(.10); s*=step(.0,s); }
+      else if(fp==5){ float f=9.6; s=mix(smoothstep(.40,.60,.5+.5*sin(v*f*6.2832)),.5,smoothstep(.25,.65,f2.y*f)); }
+      if(fp==2||fp==11) to=vec3(.60,.40,.27);
+      if(fp==4) alb=mix(alb,vec3(.0115,.0105,.010)*(.6+.8*st),s); else alb*=mix(vec3(1.),to,s);
+      if(w>.004) alb=mix(alb,vec3(.55,.53,.48)*(.84+.28*st+gr*.4),smoothstep(.44,.56,w+(ns(vec2(u*3.,v*1.3)+.37)-.5)*.42)); }
   } else if(id==18){ wrap=.25; rough=.52; alb=desat(alb,.70)*vec3(.93,.90,.92);            // skin: far less colour in it than one thinks, the light adds the rest
   } else if(id==20){ float g=texture(uNoise,uv*.9).b,l=ns(uv*.07); alb*=(.6+.6*l)*(.8+.4*g); rough=.95;
     if(par>.5){                                    // a flat roof: strips of felt tarred over each other, mended here and there, pale dried ponds with a dark rim, soot
@@ -1483,7 +1498,7 @@ void main(){
     c=mix(c,ENV(r,gr),Fc*clear); c+=(uSunCol*pow(max(dot(R,uSun),0.),e)*g*sn+ls)*clear; }
   if(fuzz>0.) c+=dcol*(amb+uSunCol*(sn*.20))*(fuzz*pow(1.-nv,3.));
   if(id==18) c+=vec3(.5,.13,.06)*dcol*uSunCol*smoothstep(-.35,.15,ndl)*smoothstep(.45,.05,ndl)*sn*.5;
-  if((id==18||id==11)&&uNight>.01) c+=dcol*vec3(.70,.82,1.)*uNight*(.055+.24*pow(1.-nv,2.5)*max(.35+N.y,0.))*smoothstep(16.,6.,distance(vP,uCam));      // people close by never sink into the dark altogether
+  if((id==18||id==11||id==32)&&uNight>.01) c+=dcol*vec3(.70,.82,1.)*uNight*(.055+.24*pow(1.-nv,2.5)*max(.35+N.y,0.))*smoothstep(16.,6.,distance(vP,uCam));      // people close by never sink into the dark altogether
 #endif
   if(uRainP.x>0.){ float L=distance(vP,uCam); c+=dcol*vec3(1.,.93,.82)*uRainP.x*max(dot(N,V),0.)/(1.+.07*L*L); }      // the lamp on the video camera, in replays of tricks after dark
 #ifdef P_GROUND
@@ -6006,7 +6021,8 @@ struct Solid {
   bool thin;
   int prop = -1, np = 0;
   vec2 pt[6];  // wedge/quarter rise along local +x from ya to yb. poly: convex outline pt[0..np) around (cx, cz), wound so the inside is on the left of each
-               // edge in (x, z). prop: index into World::prop, or -1
+               // edge in (x, z). prop: index into World::prop, or -1. A cylinder with R > 0 is a tree trunk R metres tall that can be climbed: pt[0] how far its
+               // top leans over, pt[1] its radius below and above, pt[2].x the height of its foot
   float edge(float u, float v,
              vec2 *n = nullptr) const {  // poly only: signed distance to the outline, negative inside, and the outward normal of the nearest side
     float d = -1e9f;
@@ -6265,6 +6281,11 @@ struct Kit {
     s.R = t == SOL_QUARTER ? (w * w + H * H) / (2 * H) : 0;
     sol.push_back(s);
     return (int)sol.size() - 1;
+  }
+  // A tree trunk from foot to top, r0 and r1 thick there; wide: what one bumps into, high: how far up.
+  void trunk(vec3 foot, vec3 top, float r0, float r1, float wide, float high, bool thin) {
+    Solid &s = sol[solid(SOL_CYL, foot, {wide, 0, wide}, 0, foot.y - .5f, foot.y + high, foot.y + high, SF_WOOD, thin)];
+    s.R = top.y - foot.y, s.pt[0] = {top.x - foot.x, top.z - foot.z}, s.pt[1] = {r0, r1}, s.pt[2] = {foot.y, 0};
   }
   int solidBox(vec3 lo, vec3 hi, int surf, bool thin = false) {
     vec3 c = (lo + hi) * .5f;
@@ -21550,6 +21571,10 @@ struct Kit {
     }
     // Horse and open carriage waiting for a fare.
     void carriage(vec3 p, float yaw, int seed) {
+      if (nr) {  // close by they are alive: see Fauna::residents and Coach
+        k.solid(SOL_BOX, p + yawDir(yaw) * .8f, {2.9f, 0, .7f}, yaw, 0, 1.5f, 1.5f, SF_WOOD);
+        return;
+      }
       static const unsigned hc[] = {0x4a3020, 0xb8b0a4, 0x241a14}, cc[] = {0xf0ece0, 0x6a1420, 0x1a3a2a};
       horse(p + yawDir(yaw) * 2.4f, yaw, 1.05f, S(hc[seed % 3], M_PLAIN, .7f));
       MB w = k.mb();
@@ -21590,10 +21615,6 @@ struct Kit {
         }
       w.st = dark();
       for (float z : {-.42f, .42f}) w.cyl({.4f, .75f, z}, {2.9f, 1.15f, z}, .03f, .03f, 5, false);
-      if (nr) {
-        vec3 c = p + yawDir(yaw) * .8f;
-        k.solid(SOL_BOX, c, {2.9f, 0, .7f}, yaw, 0, 1.5f, 1.5f, SF_WOOD);
-      }
     }
 
     // ---- the concert hall, the needle beside it, the tea room and the black wedge ----
@@ -22179,7 +22200,7 @@ struct Kit {
         }
         m.foliage(c, e, 125, h * .170f, rgb(leaf), r, &tips);
       }
-      k.solid(SOL_CYL, b, {rt * 1.15f, 0, rt * 1.15f}, 0, b.y - .5f, b.y + h * .5f, b.y + h * .5f, SF_WOOD);
+      k.trunk(b, t1, rt * 1.08f, rt * .8f, rt * 1.15f, h * .5f, false);
       if (kind != 2 && r.chance(.75f)) litter(x + r.r(-1.5f, 1.5f), z + r.r(-1.5f, 1.5f), R0 * .85f, leaf, r);
     }
     // Fallen leaves: small cutout cards lying on the slope, thickest near (x, z).
@@ -22489,10 +22510,6 @@ struct Kit {
           m.st = S(rgb(0x8a7a3a) * r.r(.7f, 1.2f), M_PLAIN, .9f);
           m.quad(b - s, b + s, t + s * .3f, t - s * .3f);
         }
-      }
-      for (int i = 0; i < 9; i++) {
-        float a = r.r(0, TAU), q = r.r(8, 30);
-        bird({POND.x - 8 + cosf(a) * q, POND_Y, POND.y + 6 + sinf(a) * q * .8f}, r.r(0, 6), i < 3);
       }
     }
 
@@ -24413,7 +24430,8 @@ struct Kit {
     Rng r(seed);
     MB m = mb();
     m.st = S(0x51493f, M_WOOD, .9f, 0, 1);
-    m.cyl({x, y - .4f, z}, {x + r.r(-.2f, .2f), y + h * .5f, z}, h * .028f, h * .016f, fine ? 7 : 4, false);
+    const vec3 fork{x + r.r(-.2f, .2f), y + h * .5f, z};
+    m.cyl({x, y - .4f, z}, fork, h * .028f, h * .016f, fine ? 7 : 4, false);
     vec3 c{x, y + h * .66f, z}, lc = rgb(leaf) * r.r(.8f, 1.1f);
     if (!fine) {
       m.crown(c, {h * .27f, h * .34f, h * .27f}, lc * .9f, (float)seed);
@@ -24428,7 +24446,7 @@ struct Kit {
       m.cyl({x, y + h * lerp(.30f, .50f, b / 10.f), z}, tips.back(), h * .009f, h * .003f, 3, false);
     }
     m.foliage(c, e, 91, h * .165f, lc, r, &tips);
-    solid(SOL_CYL, {x, 0, z}, {.2f, 0, .2f}, 0, y - .5f, y + 3, y + 3, SF_WOOD, true);
+    trunk({x, y, z}, fork, h * .028f, h * .016f, .2f, 3, true);
   }
   static unsigned fall(Rng &r) {
     static const unsigned c[] = {0x5f7a30, 0x6c8232, 0xb79a2a, 0xc8761c, 0xa8481f, 0x4f6e2c, 0xd0a030};
@@ -36072,7 +36090,7 @@ static Garage cars;
 // Everything that moves is written into a Snap each tick. The live view and the replay both draw from interpolated Snaps, so a replay shows exactly what
 // happened.
 
-static const int NPC_N = 72, NPC_ALL = NPC_N + 26, BIRD_N = 20,
+static const int NPC_N = 72, NPC_ALL = NPC_N + 26, BIRD_N = 20, BEAST_N = 28,
                  FAR_N = 320;  // people from NPC_N to NPC_ALL belong to the police module: officers and gangsters
 enum SnapFlag {
   SNF_GROUND = 1,
@@ -36103,7 +36121,7 @@ struct NpcS {
   int16_t look = -1;
   int8_t hold = 0, kit = 0;
   vec3 pet;
-  float petYaw = 0, petPh = 0;
+  float petYaw = 0, petPh = 0, petV = 0;
   int16_t item = 0;
 };  // id: which person (stable while they exist), -1 empty. pose: PoseKind, a and b its parameters. look: index into gWardrobe. hold, kit: what the hands do
     // and carry (HD_ and KT_ in 50c_hands.inc). pet: the dog on the leash
@@ -36117,6 +36135,14 @@ struct BirdS {
   vec3 p;
   float yaw = 0, flap = 0, fly = 0, peck = 0;
 };
+struct BeastS {
+  vec3 p;
+  float yaw = 0, pitch = 0, at = 0, v = 0, look = 0, nod = 0, t = 0, mix = 1, wing = 0;
+  int16_t id = -1;
+  int8_t kind = 0, from = 0, pose = 0;
+  uint8_t coat = 0, eye = 0, prop = 0;
+};  // an animal: see "ANIMALS: THEIR BODIES". pitch: slope of what it goes on; at: how far it is in its step; look, nod: where its head turns; t: seconds in this pose,
+    // mix: how far it has come over from the last one; eye: how its eyes shine in a lamp; prop: what goes with it (a carriage)
 struct RagS {
   int16_t npc = -1;
   Skel k;
@@ -36162,6 +36188,7 @@ struct Snap {
   DebS deb[DEB_N];
   RagS rag[RAG_ALL];
   FarS far[FAR_N];
+  BeastS beast[BEAST_N];
   LawS law;
 };
 static float lerpAng(float a, float b, float t) { return a + wrapPi(b - a) * t; }
@@ -36205,6 +36232,7 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
       z.pet = lerp(x.pet, y.pet, k);
       z.petYaw = lerpAng(x.petYaw, y.petYaw, k);
       z.petPh = lerp(x.petPh, y.petPh, k);
+      z.petV = lerp(x.petV, y.petV, k);
     }
   }
   for (int i = 0; i < FAR_N; i++) {
@@ -36216,6 +36244,20 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
     const BirdS &x = a.bird[i], &y = b.bird[i];
     float k = len(x.p - y.p) > 3 ? 1 : t;
     o.bird[i] = {lerp(x.p, y.p, k), lerpAng(x.yaw, y.yaw, k), lerp(x.flap, y.flap, k), lerp(x.fly, y.fly, k), lerp(x.peck, y.peck, k)};
+  }
+  for (int i = 0; i < BEAST_N; i++) {
+    const BeastS &x = a.beast[i], &y = b.beast[i];
+    BeastS &z = o.beast[i] = y;
+    if (x.id != y.id || len(x.p - y.p) > 2) continue;
+    z.p = lerp(x.p, y.p, t);
+    z.yaw = lerpAng(x.yaw, y.yaw, t);
+    z.pitch = lerp(x.pitch, y.pitch, t);
+    if (fabsf(x.at - y.at) < .5f) z.at = lerp(x.at, y.at, t);
+    z.v = lerp(x.v, y.v, t);
+    z.look = lerp(x.look, y.look, t);
+    z.nod = lerp(x.nod, y.nod, t);
+    z.wing = lerp(x.wing, y.wing, t);
+    if (x.pose == y.pose && y.t >= x.t) z.t = lerp(x.t, y.t, t), z.mix = lerp(x.mix, y.mix, t);
   }
   for (int i = 0; i < VEH_MAX; i++) {
     const VehS &x = a.veh_[i], &y = b.veh_[i];
@@ -39980,6 +40022,1348 @@ static Skel npcSkel(const NpcS &n, const Look &l, const Snap &s) {
   return walkSkel(n.p, n.yaw, n.phase, n.speed, n.react, n.cheer, false, l, n.id);
 }
 // ============================================================================
+//  25. ANIMALS: THEIR BODIES
+//     One skeleton, one way of walking and one set of poses for all that goes on
+//     four legs; a kind is a table of measures and a list of coats. How they live
+//     is section 26.
+// ============================================================================
+
+enum BeastKind { AN_CAT, AN_DOG, AN_SQUIRREL, AN_RAT, AN_RACCOON, AN_FOX, AN_RABBIT, AN_DEER, AN_HORSE, AN_FEET, AN_DUCK = AN_FEET, AN_GOOSE, AN_SWAN, AN_CROW, AN_HAWK, AN_N };
+enum BeastPose {
+  BP_GO,       // on its legs: stands, or walks, trots and gallops, as its speed says
+  BP_SIT,
+  BP_LOAF,     // lies on its belly, paws under it
+  BP_SIDE,     // stretched out in the sun
+  BP_WASH,     // sits and licks a forepaw
+  BP_STRETCH,  // front down, rump up
+  BP_STALK,    // low, one slow paw after the other
+  BP_ARCH,     // back up, tail like a brush, ears flat: keep away
+  BP_FEED,     // head down: eats, drinks, sniffs
+  BP_UP,       // upright on its hind legs, forepaws at its mouth
+  BP_LEAP,     // in the air
+  BP_RUB,      // leans against a leg, tail up
+  BP_FOLD      // birds: wings folded, afloat or on foot; the speed of the wings opens them
+};
+
+namespace zoo {
+// ---- how an animal is built ----------------------------------------------------
+// All that goes on four legs shares one skeleton, one way of walking and one set of poses; a kind is a table of measures. Its skin is made once, standing, and
+// bent along with the bones for every picture. Front is +x, up +y, right +z; metres and radians; a slope is measured from the front upwards.
+enum Zone : uint8_t {
+  Z_BACK, Z_FLANK, Z_BELLY, Z_CHEST, Z_NAPE, Z_CROWN, Z_CHEEK, Z_MASK, Z_MUZZLE, Z_CHIN, Z_NOSE, Z_LIP, Z_EAR, Z_EARIN, Z_ARM, Z_SHANK, Z_PAW, Z_TAIL, Z_UNDER, Z_TIP, Z_EYE, Z_HORN, Z_MANE, Z_GEAR, Z_N
+};  // parts of the skin that a coat colours by itself
+struct Cut {
+  float x, y, up, dn, w;
+};  // a slice of a body: its middle, how far it reaches above and below it, half its width
+struct Girth {
+  float a, b;
+};  // a slice of a limb: half its size from front to back, and across
+struct Ear {
+  float x, y, z, len, w, up, out;
+  int shape;
+};  // root in the head, size, slope against the head, lean to the side; shape: 0 pointed, 1 round, 2 a leaf, 3 hangs
+struct Build {
+  const char *name;
+  float hipX, hipY, hipZ, shX, shY, shZ;    // joints of the hind and the fore legs, standing; Z: half the distance between left and right
+  float fore[4], hind[4];                   // upper and lower leg, foot, toes
+  float footF, footH, toe;                  // how steep feet and toes stand
+  float neckX, neckY, neck, neckA, headA;   // root of the neck from the shoulder joint, its length, slope of neck and head
+  float tailX, tailY, tail, tailA, tailC;   // root of the tail from the hip joint, length, slope, turn from one fifth of it to the next
+  float tailR[6];
+  Ear ear;
+  vec2 eye;                                 // how far along the head, and how far round it from the top
+  float eyeR, noseR;
+  vec3 paw;                                 // length, height, half width
+  bool hoof, bound;                         // bound: does not walk but hops, both hind legs at once
+  Girth foreG[7], hindG[7];                 // shoulder, middle of the upper leg, elbow, middle of the lower leg, wrist, middle of the foot, ball
+  int trunkN, neckAt, headN;                // neckAt: the first slice that belongs to the neck
+  Cut trunk[16], head[10];
+};
+static const Build BEAST[AN_FEET] = {
+    {"cat", -.110f, .196f, .031f, .095f, .178f, .029f, {.072f, .084f, .034f, .010f}, {.082f, .094f, .058f, .010f}, 1.36f, 1.12f, .35f,
+     .040f, .046f, .044f, .52f, -.04f, -.052f, .022f, .270f, 3.60f, -.25f, {.0150f, .0135f, .0125f, .0120f, .0112f, .0070f},
+     {.0170f, .0350f, .0310f, .0560f, .0460f, 1.50f, .38f, 0}, {.0735f, .69f}, .0158f, .0046f, {.028f, .0165f, .0140f}, false, false,
+     {{.032f, .017f}, {.028f, .0165f}, {.0190f, .0148f}, {.0150f, .0128f}, {.0125f, .0115f}, {.0115f, .0115f}, {.0115f, .0125f}},
+     {{.050f, .022f}, {.044f, .021f}, {.027f, .0165f}, {.0170f, .0125f}, {.0130f, .0105f}, {.0100f, .0102f}, {.0108f, .0120f}},
+     14, 11, 9,
+     {{-.1674f, .212f, .012f, .018f, .015f}, {-.1562f, .206f, .031f, .040f, .036f}, {-.1246f, .197f, .046f, .056f, .050f}, {-.0837f, .193f, .049f, .059f, .053f},
+      {-.0409f, .191f, .049f, .061f, .053f}, {.0019f, .190f, .049f, .063f, .053f}, {.0391f, .190f, .051f, .064f, .053f}, {.0725f, .194f, .052f, .062f, .052f},
+      {.0986f, .202f, .050f, .059f, .049f}, {.1209f, .213f, .044f, .053f, .044f}, {.1376f, .225f, .039f, .045f, .040f}, {.1535f, .237f, .036f, .040f, .038f},
+      {.1674f, .247f, .034f, .036f, .036f}, {.1776f, .253f, .028f, .027f, .030f}},
+     {{-.0158f, .0011f, .0237f, .0260f, .0282f}, {.0034f, .0102f, .0396f, .0362f, .0429f}, {.0237f, .0136f, .0463f, .0429f, .0531f}, {.0452f, .0113f, .0452f, .0429f, .0554f},
+      {.0644f, .0045f, .0373f, .0373f, .0486f}, {.0768f, -.0023f, .0260f, .0294f, .0373f}, {.0859f, -.0068f, .0169f, .0232f, .0277f}, {.0938f, -.0090f, .0119f, .0181f, .0209f}, {.0994f, -.0090f, .0056f, .0102f, .0124f}}},
+    {"dog", -.235f, .455f, .055f, .225f, .415f, .062f, {.165f, .185f, .080f, .022f}, {.180f, .195f, .125f, .022f}, 1.38f, 1.15f, .35f,
+     .070f, .105f, .118f, .80f, -.10f, -.090f, .035f, .33f, 3.95f, -.24f, {.026f, .026f, .024f, .021f, .017f, .008f},
+     {.008f, .056f, .047f, .096f, .062f, 1.70f, .34f, 0}, {.1020f, .80f}, .0122f, .0155f, {.055f, .030f, .024f}, false, false,
+     {{.066f, .030f}, {.055f, .029f}, {.036f, .024f}, {.025f, .020f}, {.021f, .018f}, {.019f, .018f}, {.020f, .021f}},
+     {{.100f, .040f}, {.085f, .038f}, {.050f, .028f}, {.030f, .020f}, {.024f, .017f}, {.018f, .016f}, {.020f, .020f}},
+     14, 11, 9,
+     {{-.345f, .492f, .022f, .030f, .028f}, {-.325f, .483f, .055f, .070f, .058f}, {-.275f, .468f, .082f, .092f, .082f}, {-.205f, .468f, .082f, .080f, .084f},
+      {-.130f, .466f, .080f, .082f, .082f}, {-.050f, .460f, .084f, .104f, .088f}, {.030f, .455f, .090f, .128f, .096f}, {.110f, .455f, .096f, .142f, .100f},
+      {.185f, .466f, .094f, .140f, .096f}, {.245f, .494f, .086f, .128f, .088f}, {.282f, .528f, .076f, .102f, .076f}, {.312f, .558f, .068f, .084f, .067f},
+      {.340f, .586f, .062f, .071f, .061f}, {.362f, .604f, .046f, .047f, .046f}},
+     {{-.040f, .002f, .040f, .044f, .044f}, {-.010f, .014f, .059f, .058f, .061f}, {.032f, .021f, .064f, .062f, .070f}, {.070f, .017f, .057f, .063f, .067f},
+      {.098f, .004f, .043f, .056f, .054f}, {.120f, -.006f, .034f, .049f, .042f}, {.158f, -.013f, .030f, .043f, .036f}, {.196f, -.017f, .027f, .037f, .032f}, {.216f, -.017f, .016f, .024f, .022f}}},
+    {"squirrel", -.055f, .062f, .023f, .048f, .054f, .016f, {.034f, .036f, .014f, .004f}, {.044f, .046f, .034f, .005f}, 1.10f, .35f, .20f,
+     .018f, .018f, .022f, .75f, -.10f, -.028f, .012f, .190f, 1.92f, .20f, {.007f, .015f, .0205f, .0230f, .0215f, .0090f},
+     {.003f, .0165f, .0115f, .0180f, .0085f, 1.75f, .35f, 1}, {.0215f, 1.08f}, .0038f, .0022f, {.017f, .0055f, .0060f}, false, true,
+     {{.014f, .008f}, {.012f, .0075f}, {.0085f, .0065f}, {.006f, .0055f}, {.0048f, .0045f}, {.0045f, .005f}, {.0042f, .0055f}},
+     {{.026f, .011f}, {.022f, .0105f}, {.013f, .008f}, {.008f, .006f}, {.006f, .005f}, {.005f, .006f}, {.0048f, .007f}},
+     10, 8, 8,
+     {{-.090f, .061f, .006f, .009f, .008f}, {-.083f, .060f, .018f, .022f, .018f}, {-.064f, .061f, .028f, .032f, .029f}, {-.040f, .062f, .030f, .033f, .031f},
+      {-.012f, .061f, .027f, .030f, .027f}, {.014f, .059f, .024f, .027f, .024f}, {.036f, .060f, .021f, .024f, .021f}, {.054f, .066f, .018f, .020f, .018f},
+      {.068f, .075f, .016f, .017f, .0165f}, {.078f, .083f, .014f, .014f, .0150f}},
+     {{-.008f, .002f, .009f, .010f, .011f}, {.002f, .004f, .0155f, .014f, .0155f}, {.012f, .005f, .0180f, .0155f, .0175f}, {.022f, .004f, .0165f, .0155f, .0165f},
+      {.031f, .001f, .0120f, .0130f, .0130f}, {.039f, -.002f, .0080f, .0100f, .0090f}, {.046f, -.003f, .0050f, .0070f, .0065f}, {.049f, -.003f, .0025f, .0035f, .0035f}}},
+    {"rat", -.050f, .044f, .019f, .042f, .036f, .014f, {.024f, .024f, .010f, .003f}, {.034f, .032f, .025f, .004f}, .95f, .28f, .15f,
+     .016f, .010f, .017f, .10f, -.08f, -.030f, .000f, .190f, 3.30f, -.035f, {.0055f, .0042f, .0035f, .0030f, .0022f, .0010f},
+     {.003f, .0105f, .0095f, .0155f, .0085f, 1.85f, .55f, 1}, {.0215f, 1.00f}, .0023f, .0022f, {.012f, .0040f, .0045f}, false, false,
+     {{.010f, .006f}, {.008f, .0055f}, {.0055f, .0045f}, {.004f, .0035f}, {.003f, .003f}, {.003f, .0035f}, {.003f, .004f}},
+     {{.020f, .009f}, {.016f, .008f}, {.009f, .006f}, {.0055f, .0045f}, {.004f, .004f}, {.0035f, .0045f}, {.0035f, .005f}},
+     10, 8, 7,
+     {{-.082f, .041f, .005f, .007f, .006f}, {-.076f, .040f, .015f, .018f, .016f}, {-.058f, .041f, .024f, .026f, .025f}, {-.034f, .042f, .027f, .028f, .027f},
+      {-.008f, .041f, .026f, .027f, .025f}, {.018f, .039f, .022f, .024f, .021f}, {.038f, .039f, .018f, .020f, .017f}, {.052f, .042f, .015f, .017f, .0145f},
+      {.062f, .045f, .013f, .014f, .0125f}, {.071f, .047f, .011f, .012f, .0115f}},
+     {{-.006f, .000f, .009f, .010f, .010f}, {.004f, .002f, .0125f, .012f, .0125f}, {.014f, .002f, .0125f, .012f, .0125f}, {.024f, .000f, .010f, .011f, .0105f},
+      {.034f, -.002f, .0068f, .0085f, .0075f}, {.043f, -.003f, .0042f, .0062f, .005f}, {.049f, -.003f, .002f, .003f, .003f}}},
+    {"raccoon", -.150f, .200f, .046f, .120f, .165f, .042f, {.082f, .090f, .030f, .012f}, {.095f, .098f, .055f, .014f}, .95f, .55f, .20f,
+     .048f, .030f, .050f, .20f, -.22f, -.070f, .010f, .270f, 3.60f, -.03f, {.026f, .034f, .036f, .035f, .031f, .014f},
+     {.002f, .036f, .041f, .040f, .021f, 1.75f, .45f, 1}, {.0670f, .92f}, .0068f, .0065f, {.042f, .013f, .0165f}, false, false,
+     {{.040f, .022f}, {.034f, .021f}, {.024f, .018f}, {.018f, .015f}, {.014f, .013f}, {.012f, .014f}, {.011f, .016f}},
+     {{.062f, .030f}, {.054f, .028f}, {.034f, .021f}, {.022f, .017f}, {.017f, .015f}, {.014f, .016f}, {.012f, .017f}},
+     11, 9, 9,
+     {{-.235f, .207f, .020f, .024f, .022f}, {-.220f, .202f, .048f, .055f, .050f}, {-.180f, .201f, .072f, .078f, .074f}, {-.120f, .205f, .082f, .086f, .084f},
+      {-.055f, .205f, .084f, .092f, .088f}, {.010f, .199f, .080f, .092f, .084f}, {.070f, .191f, .072f, .086f, .076f}, {.120f, .185f, .062f, .076f, .066f},
+      {.155f, .186f, .052f, .062f, .056f}, {.182f, .192f, .046f, .050f, .050f}, {.205f, .198f, .041f, .043f, .044f}},
+     {{-.018f, .002f, .026f, .028f, .030f}, {.002f, .008f, .038f, .036f, .045f}, {.026f, .010f, .041f, .038f, .056f}, {.048f, .006f, .036f, .038f, .057f},
+      {.064f, .000f, .028f, .032f, .044f}, {.080f, -.006f, .019f, .024f, .026f}, {.098f, -.010f, .013f, .018f, .018f}, {.114f, -.012f, .010f, .014f, .014f}, {.121f, -.012f, .006f, .009f, .009f}}},
+    {"fox", -.175f, .335f, .036f, .155f, .305f, .035f, {.115f, .140f, .062f, .014f}, {.128f, .148f, .098f, .014f}, 1.36f, 1.12f, .35f,
+     .046f, .066f, .070f, .52f, -.10f, -.066f, .024f, .400f, 3.75f, -.10f, {.020f, .036f, .046f, .048f, .042f, .012f},
+     {.008f, .036f, .029f, .078f, .036f, 1.70f, .32f, 0}, {.0720f, .88f}, .0072f, .0065f, {.034f, .018f, .0150f}, false, false,
+     {{.042f, .019f}, {.034f, .018f}, {.022f, .015f}, {.015f, .012f}, {.012f, .011f}, {.011f, .011f}, {.012f, .013f}},
+     {{.064f, .026f}, {.054f, .025f}, {.031f, .018f}, {.019f, .013f}, {.015f, .011f}, {.011f, .010f}, {.012f, .013f}},
+     14, 11, 9,
+     {{-.255f, .364f, .014f, .020f, .018f}, {-.240f, .354f, .038f, .046f, .040f}, {-.200f, .344f, .056f, .064f, .056f}, {-.145f, .344f, .056f, .058f, .056f},
+      {-.085f, .342f, .054f, .058f, .054f}, {-.025f, .338f, .056f, .068f, .056f}, {.035f, .335f, .060f, .082f, .060f}, {.095f, .336f, .062f, .088f, .062f},
+      {.145f, .346f, .064f, .092f, .064f}, {.180f, .361f, .060f, .082f, .060f}, {.204f, .376f, .055f, .071f, .056f}, {.225f, .389f, .050f, .061f, .052f},
+      {.245f, .400f, .045f, .051f, .047f}, {.260f, .405f, .030f, .030f, .031f}},
+     {{-.020f, .006f, .018f, .020f, .020f}, {.000f, .012f, .032f, .032f, .035f}, {.026f, .014f, .036f, .034f, .044f}, {.050f, .008f, .030f, .034f, .044f},
+      {.070f, .000f, .022f, .028f, .031f}, {.088f, -.006f, .016f, .021f, .020f}, {.112f, -.010f, .012f, .017f, .014f}, {.134f, -.012f, .009f, .013f, .011f}, {.143f, -.012f, .005f, .008f, .007f}}},
+    {"rabbit", -.075f, .085f, .031f, .058f, .064f, .019f, {.040f, .045f, .018f, .005f}, {.060f, .066f, .054f, .006f}, 1.10f, .22f, .20f,
+     .018f, .026f, .016f, .80f, -.18f, -.042f, .012f, .038f, 2.60f, .10f, {.012f, .021f, .023f, .021f, .016f, .006f},
+     {.000f, .0195f, .0100f, .0650f, .0235f, 1.95f, .20f, 2}, {.0330f, 1.12f}, .0054f, .0032f, {.026f, .0085f, .0092f}, false, true,
+     {{.018f, .009f}, {.015f, .009f}, {.010f, .008f}, {.0075f, .0065f}, {.006f, .006f}, {.006f, .0065f}, {.006f, .007f}},
+     {{.042f, .017f}, {.036f, .016f}, {.021f, .012f}, {.012f, .009f}, {.009f, .008f}, {.008f, .009f}, {.008f, .0095f}},
+     10, 8, 7,
+     {{-.120f, .087f, .010f, .012f, .011f}, {-.110f, .085f, .030f, .036f, .030f}, {-.086f, .087f, .046f, .052f, .046f}, {-.055f, .089f, .050f, .056f, .049f},
+      {-.020f, .086f, .045f, .052f, .043f}, {.015f, .080f, .037f, .046f, .036f}, {.044f, .078f, .032f, .041f, .033f}, {.062f, .083f, .028f, .034f, .029f},
+      {.076f, .091f, .024f, .027f, .025f}, {.085f, .099f, .019f, .020f, .020f}},
+     {{-.010f, .002f, .013f, .014f, .015f}, {.004f, .005f, .021f, .020f, .021f}, {.020f, .006f, .024f, .023f, .024f}, {.036f, .003f, .021f, .022f, .023f},
+      {.050f, -.002f, .015f, .018f, .018f}, {.061f, -.005f, .009f, .013f, .0125f}, {.066f, -.005f, .004f, .007f, .007f}}},
+    {"deer", -.36f, .78f, .075f, .32f, .70f, .075f, {.19f, .27f, .20f, .085f}, {.26f, .31f, .28f, .085f}, 1.55f, 1.40f, .95f,
+     .11f, .17f, .295f, .88f, -.36f, -.165f, .060f, .17f, 4.25f, .05f, {.030f, .048f, .052f, .046f, .032f, .010f},
+     {-.004f, .042f, .036f, .165f, .044f, 1.95f, .92f, 2}, {.0830f, .98f}, .0115f, .0110f, {.055f, .050f, .024f}, true, false,
+     {{.082f, .036f}, {.066f, .034f}, {.040f, .028f}, {.026f, .021f}, {.020f, .018f}, {.0145f, .014f}, {.016f, .016f}},
+     {{.130f, .046f}, {.105f, .043f}, {.055f, .030f}, {.029f, .021f}, {.024f, .018f}, {.0155f, .015f}, {.017f, .017f}},
+     14, 10, 8,
+     {{-.545f, .872f, .030f, .040f, .035f}, {-.520f, .855f, .085f, .105f, .085f}, {-.440f, .830f, .135f, .155f, .130f}, {-.340f, .825f, .140f, .160f, .135f},
+      {-.210f, .820f, .130f, .155f, .130f}, {-.060f, .810f, .130f, .175f, .138f}, {.090f, .805f, .142f, .200f, .145f}, {.220f, .810f, .147f, .197f, .136f},
+      {.330f, .830f, .142f, .184f, .118f}, {.405f, .868f, .122f, .152f, .097f}, {.460f, .922f, .103f, .120f, .080f}, {.512f, .985f, .087f, .096f, .067f},
+      {.566f, 1.050f, .073f, .078f, .056f}, {.612f, 1.096f, .046f, .050f, .040f}},
+     {{-.040f, .000f, .040f, .046f, .040f}, {-.006f, .011f, .055f, .058f, .052f}, {.045f, .014f, .056f, .060f, .056f}, {.090f, .008f, .048f, .056f, .052f},
+      {.135f, -.002f, .036f, .044f, .040f}, {.180f, -.010f, .029f, .034f, .031f}, {.220f, -.014f, .025f, .029f, .027f}, {.246f, -.015f, .014f, .018f, .018f}}},
+    {"horse", -.58f, 1.16f, .15f, .50f, 1.04f, .165f, {.30f, .43f, .27f, .16f}, {.42f, .46f, .37f, .16f}, 1.55f, 1.42f, .95f,
+     .22f, .32f, .70f, .80f, -.82f, -.30f, .17f, .82f, 4.20f, .06f, {.050f, .075f, .090f, .095f, .085f, .030f},
+     {-.025f, .100f, .045f, .135f, .030f, 2.25f, .22f, 2}, {.1350f, 1.02f}, .0200f, .0001f, {.105f, .085f, .060f}, true, false,
+     {{.150f, .075f}, {.120f, .070f}, {.082f, .060f}, {.060f, .048f}, {.050f, .042f}, {.034f, .030f}, {.038f, .036f}},
+     {{.240f, .095f}, {.200f, .090f}, {.110f, .065f}, {.062f, .045f}, {.055f, .040f}, {.037f, .032f}, {.040f, .037f}},
+     15, 11, 9,
+     {{-.930f, 1.300f, .050f, .070f, .060f}, {-.890f, 1.270f, .150f, .190f, .150f}, {-.760f, 1.240f, .250f, .280f, .250f}, {-.580f, 1.240f, .280f, .300f, .285f},
+      {-.360f, 1.240f, .250f, .300f, .270f}, {-.120f, 1.220f, .240f, .330f, .285f}, {.120f, 1.210f, .250f, .340f, .290f}, {.340f, 1.210f, .280f, .340f, .275f},
+      {.520f, 1.230f, .280f, .320f, .250f}, {.680f, 1.285f, .250f, .280f, .205f}, {.790f, 1.385f, .235f, .260f, .165f}, {.900f, 1.500f, .215f, .235f, .130f},
+      {1.020f, 1.635f, .190f, .200f, .108f}, {1.130f, 1.757f, .160f, .165f, .094f}, {1.205f, 1.835f, .130f, .130f, .084f}},
+     {{-.060f, .020f, .080f, .100f, .070f}, {.000f, .030f, .105f, .130f, .085f}, {.080f, .030f, .110f, .140f, .095f}, {.170f, .020f, .100f, .135f, .095f},
+      {.270f, .010f, .085f, .110f, .080f}, {.370f, .000f, .072f, .085f, .066f}, {.460f, -.005f, .068f, .075f, .062f}, {.530f, -.010f, .060f, .065f, .060f}, {.575f, -.015f, .035f, .040f, .040f}}},
+};
+// Bones. A leg has four: upper, lower, foot, toes. Legs: fore left, fore right, hind left, hind right.
+enum Bone { BO_HIP, BO_LOIN, BO_CHEST, BO_NECK, BO_HEAD, BO_EAR, BO_TAIL = BO_EAR + 2, BO_LEG = BO_TAIL + 5, BO_N = BO_LEG + 16 };
+struct Limb {
+  vec3 o, u, v, w;
+};  // where a bone begins and its three axes: along it, up, to its right
+struct Stance {
+  float x = 0, y = 0;                                  // the hip joint against its place in the standing animal
+  float pitch = 0, bend = 0, turn = 0, roll = 0;       // trunk: slope against standing, how round the back is, bent to the right, turned over on its side
+  float neck = 0, head = 0, look = 0, tilt = 0;        // slopes of neck and head, head turned to the right and laid over
+  float tail = 0, curl = 0, sway = 0, puff = 1;        // slope of its root, turn a fifth, to the side, how thick
+  float ear = 0, lid = 0;                              // ears: -1 pricked .. 1 flat; eyes: 1 shut
+  vec3 foot[4];                                        // where the pads are
+  float heel[4] = {}, toe[4] = {};                     // slopes of feet and toes
+};
+static Stance mixStance(const Stance &a, const Stance &b, float t) {  // it is made of floats only
+  Stance o;
+  const float *x = (const float *)&a, *y = (const float *)&b;
+  float *z = (float *)&o;
+  for (size_t i = 0; i < sizeof(Stance) / sizeof(float); i++) z[i] = lerp(x[i], y[i], t);
+  return o;
+}
+static Limb boneAt(vec3 o, float slope, float yaw = 0, float roll = 0) {
+  Limb j;
+  j.o = o;
+  j.u = {cosf(slope) * cosf(yaw), sinf(slope), cosf(slope) * sinf(yaw)};
+  j.w = {-sinf(yaw), 0, cosf(yaw)};
+  j.v = cross(j.w, j.u);
+  if (roll != 0) {
+    const vec3 v = j.v * cosf(roll) + j.w * sinf(roll);
+    j.w = j.w * cosf(roll) - j.v * sinf(roll);
+    j.v = v;
+  }
+  return j;
+}
+static Limb boneTo(vec3 a, vec3 b, vec3 side) {  // from a to b, its right as near to side as it goes
+  Limb j;
+  j.o = a;
+  j.u = norm(b - a);
+  j.v = norm(cross(side, j.u));
+  j.w = cross(j.u, j.v);
+  return j;
+}
+static vec3 out(const Limb &j, vec3 p) { return j.o + j.u * p.x + j.v * p.y + j.w * p.z; }
+static vec3 bendAt(vec3 a, vec3 b, float l1, float l2, vec3 pole) {  // the joint between two bones that reach from a to b, on the side pole points to
+  vec3 d = b - a;
+  const float L = clampf(len(d), fabsf(l1 - l2) + 1e-4f, (l1 + l2) * .9995f);
+  d = norm(d);
+  const float x = (l1 * l1 - l2 * l2 + L * L) / (2 * L);
+  return a + d * x + norm(pole - d * dot(pole, d)) * sqrtf(std::max(0.f, l1 * l1 - x * x));
+}
+// Where all the bones are. ground: what lies under it, so that tail and elbows stay above it.
+static void setBones(const Build &k, const Stance &s, Limb *j) {
+  const float dx = k.shX - k.hipX, dy = k.shY - k.hipY, rise = atan2f(dy, dx), half = .5f * sqrtf(dx * dx + dy * dy), p = rise + s.pitch;
+  const vec3 h{k.hipX + s.x, k.hipY + s.y, 0};
+  const Limb a = boneAt(h, p + s.bend, -s.turn * .5f), b = boneAt(h, p + s.bend, -s.turn * .25f), m = boneAt(out(b, {half, 0, 0}), p, 0),
+              c0 = boneAt(m.o, p - s.bend, s.turn * .25f), c = boneAt(out(c0, {half, 0, 0}), p - s.bend, s.turn * .5f);
+  auto along = [&](const Limb &q, float x, float y, float z) {  // a place given in the axes of the standing animal
+    const float cs = cosf(rise), sn = sinf(rise);
+    return out(q, {x * cs + y * sn, y * cs - x * sn, z});
+  };
+  j[BO_HIP] = a, j[BO_LOIN] = m, j[BO_CHEST] = c;
+  const Limb n = j[BO_NECK] = boneAt(along(c, k.neckX, k.neckY, 0), s.neck, s.turn * .5f + s.look * .45f, s.tilt * .4f);
+  const Limb hd = j[BO_HEAD] = boneAt(out(n, {k.neck, 0, 0}), s.head, s.turn * .5f + s.look, s.tilt);
+  for (int e = 0; e < 2; e++) {
+    const float sd = e ? 1.f : -1.f, back = k.ear.up + (s.ear > 0 ? s.ear * 1.15f : s.ear * .12f), lean = k.ear.out * (1 + .5f * std::max(0.f, s.ear));
+    const vec3 u = norm(vec3{cosf(back), sinf(back), 0} * cosf(lean) + vec3{0, 0, sd * sinf(lean)});
+    Limb q;
+    q.o = out(hd, {k.ear.x, k.ear.y, k.ear.z * sd});
+    q.u = hd.u * u.x + hd.v * u.y + hd.w * u.z;
+    q.v = norm(projPlane(hd.u * (k.ear.shape == 2 ? .55f : .9f) + hd.w * (sd * (k.ear.shape == 2 ? .8f : .45f)), q.u));  // the way its opening faces
+    q.w = cross(q.u, q.v);
+    j[BO_EAR + e] = q;
+  }
+  vec3 t = along(a, k.tailX, k.tailY, 0);
+  for (int i = 0; i < 5; i++) {
+    Limb q = boneAt(t, s.tail + s.curl * i, -s.turn * .5f - s.sway * (i + 1) * .5f);
+    vec3 e = out(q, {k.tail * .2f, 0, 0});
+    if (const float low = k.tailR[i + 1] * .8f; e.y < low && s.roll == 0) {  // it lies on the ground instead of going through it
+      e.y = low;
+      q = boneTo(t, e, q.w);
+    }
+    j[BO_TAIL + i] = q;
+    t = e;
+  }
+  for (int i = 0; i < 4; i++) {
+    const bool fore = i < 2;
+    const float sd = i & 1 ? 1.f : -1.f, *L = fore ? k.fore : k.hind;
+    const Limb &q = fore ? c : a;
+    const vec3 F = norm(flat(q.u) + vec3{1e-4f, 0, 0}), side{-F.z, 0, F.x};
+    vec3 top = fore ? out(q, {0, 0, k.shZ * sd}) : out(q, {0, 0, k.hipZ * sd});
+    auto dir = [&](float slope) { return F * -cosf(slope) + vec3{0, sinf(slope), 0}; };
+    vec3 pad = s.foot[i], ball = pad + dir(s.toe[i]) * L[3], ankle = ball + dir(s.heel[i]) * L[2];
+    if (const float over = len(ankle - top) - (L[0] + L[1]) * .97f; fore && over > 0) top += norm(ankle - top) * std::min(over, L[0] * .55f);  // the shoulder blade lies loose on the ribs and slides
+    if (const float over = len(ankle - top) - (L[0] + L[1]) * .998f; over > 0) {  // out of reach: the foot gives way, the leg does not grow
+      const vec3 e = norm(top - ankle) * over;
+      ankle += e, ball += e, pad += e;
+    }
+    vec3 mid = bendAt(top, ankle, L[0], L[1], fore ? F * -1.f - vec3{0, .15f, 0} : F + vec3{0, .15f, 0});
+    if (const float low = (fore ? k.foreG : k.hindG)[2].a * .6f; mid.y < low && s.roll == 0) mid.y = low;
+    j[BO_LEG + i * 4] = boneTo(top, mid, side);
+    j[BO_LEG + i * 4 + 1] = boneTo(mid, ankle, side);
+    j[BO_LEG + i * 4 + 2] = boneTo(ankle, ball, side);
+    j[BO_LEG + i * 4 + 3] = boneTo(ball, pad, side);
+  }
+}
+// ---- poses -----------------------------------------------------------------------
+static Stance standing(const Build &k) {
+  Stance s;
+  s.neck = k.neckA, s.head = k.headA, s.tail = k.tailA, s.curl = k.tailC;
+  for (int i = 0; i < 4; i++) {
+    const bool f = i < 2;
+    s.foot[i] = {f ? k.shX + .06f * k.shY : k.hipX - .02f * k.hipY, 0, (f ? k.shZ : k.hipZ) * (i & 1 ? .92f : -.92f)};
+    s.heel[i] = f ? k.footF : k.footH;
+    s.toe[i] = k.toe;
+  }
+  return s;
+}
+// Length of a step cycle at a speed: what all mammals have in common once speed is measured in leg lengths (Alexander).
+static float strideOf(const Build &k, float v) { return 2.3f * k.hipY * powf(std::max(v * v / (9.81f * k.hipY), 1e-4f), .3f) * (k.bound ? 1.5f : 1.f); }
+static float swell(float x) { return .5f - .5f * cosf(TAU * x); }
+// Legs, back and head of an animal that goes with speed v; at: how far it is in its step, in whole steps.
+static void walking(const Build &k, Stance &s, float at, float v, float low = 0) {
+  const float h = k.hipY, fr = v * v / (9.81f * h), go = smooth(.02f, .22f, v / sqrtf(h)), tr = k.bound ? 0 : smooth(.30f, .75f, fr), ga = k.bound ? 1 : smooth(1.8f, 3.2f, fr);
+  if (go <= 0) return;
+  static const float W[] = {.25f, .75f, 0, .5f}, T[] = {.5f, 0, 0, .5f}, G[] = {.48f, .62f, 0, .14f}, B[] = {.46f, .52f, 0, .04f};
+  const float S = strideOf(k, v), duty = lerp(lerp(.64f, .46f, tr), lerp(.32f, .24f, smooth(3, 12, fr)), ga), lift = h * lerp(lerp(.13f, .20f, tr), .30f, ga) * (1 - .4f * low),
+              flex = ga * smooth(.6f, 4, fr + (k.bound ? 1.f : 0.f)) * (k.hoof ? .10f : .34f);
+  for (int i = 0; i < 4; i++) {
+    const bool f = i < 2;
+    float o = lerp(W[i], T[i], tr);
+    o = k.bound ? B[i] : o + wrapPi((G[i] - o) * TAU) / TAU * ga;
+    float p = at - o;
+    p -= floorf(p);
+    const float reach = S * duty * .5f;
+    vec3 q = s.foot[i];
+    float x, y = 0, heel = s.heel[i], toe = s.toe[i];
+    if (p < duty) {  // on the ground: it stays where it is while the body moves on, and rolls off over the toes at the end
+      const float u = p / duty;
+      x = reach * (1 - 2 * u);
+      const float roll = smooth(.62f, 1, u);
+      heel += roll * (f ? .25f : .22f);
+      toe += roll * (k.hoof ? .5f : .55f);
+    } else {
+      const float u = (p - duty) / (1 - duty);
+      x = lerp(-reach, reach, u * u * (3 - 2 * u));
+      const float up = sinf(PI * powf(u, .8f));
+      y = lift * up;
+      heel += (f ? .95f : .55f) * up * (k.hoof && f ? 1.5f : 1.f) - (f ? 0 : .35f) * up * ga;
+      toe += (k.hoof ? 1.3f : 1.0f) * sinf(PI * powf(u, .6f));
+    }
+    q.x += x * go;
+    q.y += y * go;
+    q.z *= lerp(1, .72f, std::max(tr, ga) * go);
+    s.foot[i] = q;
+    s.heel[i] = lerp(s.heel[i], heel, go);
+    s.toe[i] = lerp(s.toe[i], toe, go);
+  }
+  const float a = at * TAU;
+  s.y += go * h * (lerp(.012f * cosf(2 * a), .030f * cosf(2 * a + .6f), tr) * (1 - ga) + ga * (.07f * sinf(a - 1.2f)));
+  s.pitch += go * ga * (k.hoof ? .07f : .13f) * cosf(a - .55f);
+  s.bend += go * flex * cosf(a - .1f);
+  s.turn += go * (1 - ga) * .10f * sinf(a) * (k.hoof ? .3f : 1.f);
+  const float nod = go * (1 - ga) * (k.hoof ? .07f : .035f) * sinf(2 * a + .8f);
+  s.neck += nod - ga * go * .25f * s.neck;
+  s.head += nod * .4f;
+}
+// The pose of an animal: t seconds into it. look, nod: where it looks, to its right and up. mood: 0 at ease .. 1 lively or alarmed
+static Stance posed(const Build &k, int kind, int pose, float t, float at, float v, float look, float nod) {
+  Stance s = standing(k);
+  const float h = k.hipY, T = k.shX - k.hipX, br = sinf(t * 1.9f + kind);  // breathing
+  const bool cat = kind == AN_CAT;
+  auto pads = [&](float fx, float hx, float fz = 1, float hz = 1) {
+    for (int i = 0; i < 4; i++) s.foot[i].x += (i < 2 ? fx : hx) * h, s.foot[i].z *= i < 2 ? fz : hz;
+  };
+  auto hinds = [&](float heel) { s.heel[2] = s.heel[3] = heel, s.toe[2] = s.toe[3] = std::min(k.toe, .1f); };
+  const Cut &rump = k.trunk[2], &ribs = k.trunk[k.neckAt - 3];
+  const float hb = k.hipY - rump.y + rump.dn, sb = k.shY - ribs.y + ribs.dn, drop = h - hb, rise = atan2f(k.shY - k.hipY, T);  // the joints over the lowest point of the body there
+  switch (pose) {
+    case BP_SIT:
+    case BP_WASH: {
+      s.y = -drop;
+      const float up = std::min(.98f, asinf(sat((k.shY * (k.hoof ? 1.1f : 1.22f) - hb) / (T * .94f))));
+      s.pitch = up - rise;
+      s.bend = .34f;
+      const float front = k.hipX + T * .94f * cosf(up);
+      for (int i = 0; i < 2; i++) s.foot[i].x = front + .05f * h;
+      for (int i = 2; i < 4; i++) s.foot[i].x = k.hipX + (k.hind[2] + k.hind[3]) * .95f + .03f * h, s.foot[i].z *= 1.35f;
+      hinds(.06f);
+      s.neck = k.neckA + (k.hoof ? 0 : .42f), s.head = k.headA + .02f * br;
+      s.tail = 3.05f, s.curl = 0, s.sway = cat || kind == AN_FOX ? 1.05f + .06f * sinf(t * .7f) : .25f * sinf(t * 1.1f);
+      if (pose == BP_WASH) {  // it lifts a paw, licks it some strokes, then draws it over its ear
+        const float c = fmodf(t, 5.2f), rub = smooth(3.0f, 3.4f, c) * smooth(5.2f, 4.8f, c), lick = sinf(t * 9);
+        s.neck -= .35f, s.head = -.95f + .16f * lick * (1 - rub) + .25f * rub;
+        s.look = .28f + .1f * rub, s.tilt = .15f + .25f * rub;
+        s.foot[1] = {front + h * (.22f + .06f * rub * sinf(t * 7)), k.shY * (1.02f + .28f * rub + .04f * sinf(t * 7) * rub), k.shZ * 1.1f};
+        s.heel[1] = -.5f, s.toe[1] = -.7f;
+        s.lid = .75f;
+      }
+      break;
+    }
+    case BP_LOAF: {
+      s.y = -drop;
+      s.pitch = asinf(clampf((sb - hb + .05f * h) / T, -1, 1)) - rise;
+      s.bend = .07f + .008f * br;
+      const float el = sqrtf(std::max(0.f, k.fore[0] * k.fore[0] - sb * sb));
+      for (int i = 0; i < 2; i++) s.foot[i].x = k.shX - el + k.fore[1] + (k.hoof ? -.55f * k.fore[1] : k.fore[2] * .7f), s.heel[i] = .04f, s.toe[i] = .05f;
+      for (int i = 2; i < 4; i++) s.foot[i].x = k.hipX + k.hind[2] + .05f * h, s.foot[i].z *= 1.5f;
+      hinds(.05f);
+      s.neck = k.neckA + .12f, s.head = k.headA - .05f + .015f * br;
+      s.tail = 3.1f, s.curl = 0, s.sway = cat ? 1.15f : .5f;
+      break;
+    }
+    case BP_SIDE:  // on its side: the whole animal is turned over when it is drawn
+      s.roll = 1.38f, s.y = -h * .02f;
+      s.pitch = .02f, s.bend = .16f + .012f * br;
+      pads(.42f, -.30f);
+      for (int i = 0; i < 4; i++) s.foot[i].y = h * (i & 1 ? .14f : .05f), s.heel[i] += .5f, s.toe[i] += .8f;
+      s.neck = k.neckA - .15f, s.head = k.headA + .05f;
+      s.tail = k.tailA - .35f + .05f * sinf(t * .9f), s.curl = .12f * sinf(t * .6f), s.lid = .9f;
+      break;
+    case BP_STRETCH: {
+      const float u = .5f - .5f * cosf(TAU * sat(t / 3.2f));  // down and up again
+      s.y = h * .05f * u, s.pitch = -.62f * u, s.bend = -.20f * u;
+      pads(.62f * u, .02f);
+      for (int i = 0; i < 2; i++) s.heel[i] -= .9f * u;
+      s.neck = lerp(k.neckA, .35f, u), s.head = lerp(k.headA, .25f, u);
+      s.tail = lerp(k.tailA, 2.0f, u), s.curl = lerp(k.tailC, .10f, u), s.lid = .8f * u, s.ear = .3f * u;
+      break;
+    }
+    case BP_STALK:
+      s.y = -h * .40f, s.pitch = -.03f;
+      pads(.10f, .10f);
+      s.neck = .02f, s.head = .05f, s.ear = -1;
+      s.tail = 3.25f, s.curl = -.02f, s.sway = .12f * sinf(t * 5) * (v < .1f);
+      s.heel[2] = s.heel[3] = k.footH * .72f;
+      walking(k, s, at, v, 1);
+      break;
+    case BP_ARCH:
+      s.y = h * .12f, s.pitch = .05f, s.bend = .72f;
+      pads(-.26f, .30f, .8f, .8f);
+      s.heel[2] = s.heel[3] = k.footH + .25f;
+      s.neck = -.10f, s.head = -.30f, s.ear = 1, s.puff = 2.3f, s.look = .35f;
+      s.tail = 1.75f, s.curl = .10f + .02f * sinf(t * 9);
+      walking(k, s, at, v);
+      break;
+    case BP_FEED: {
+      const float reach = k.hoof ? 1.f : .8f, chew = sinf(t * 7.5f);
+      s.y = k.hoof ? 0 : -h * .16f, s.pitch = -(k.hoof ? .05f : .27f);
+      s.neck = lerp(k.neckA, k.hoof ? -.92f : -.95f, reach), s.head = lerp(k.headA, k.hoof ? -1.25f : -.70f, reach) + .035f * chew;
+      if (k.hoof) s.foot[0].x += .16f * h, s.foot[1].x -= .10f * h;
+      s.ear = -.3f;
+      walking(k, s, at, v);
+      break;
+    }
+    case BP_UP: {
+      s.y = -drop * .80f;
+      s.pitch = 1.12f, s.bend = .30f;
+      const float nib = sinf(t * 13) * .02f;
+      for (int i = 0; i < 2; i++) s.foot[i] = {k.hipX + T * .45f + k.neck + h * .42f, k.hipY - drop * .8f + T * .74f + h * nib, k.shZ * (i ? .35f : -.35f)}, s.heel[i] = -.4f, s.toe[i] = -.5f;
+      for (int i = 2; i < 4; i++) s.foot[i].x = k.hipX + (k.hind[2] + k.hind[3]) * .72f, s.foot[i].z *= 1.3f;
+      hinds(.06f);
+      s.neck = .95f, s.head = k.headA - .12f + 2 * nib, s.ear = -1;
+      if (kind != AN_SQUIRREL) s.tail = 3.05f, s.curl = 0;
+      break;
+    }
+    case BP_LEAP: {  // t: 0 off the ground .. 1 about to land
+      const float u = sat(t);
+      s.pitch = lerp(.42f, -.38f, u), s.bend = lerp(-.16f, .12f, u);
+      const float r = s.pitch;
+      for (int i = 0; i < 2; i++) s.foot[i] = vec3{k.shX + h * lerp(.05f, .42f, u), h * lerp(.55f, -.02f, u) + (k.shX - k.hipX) * sinf(r) * .5f, s.foot[i].z}, s.heel[i] = lerp(1.9f, .9f, u), s.toe[i] = .6f;
+      for (int i = 2; i < 4; i++) s.foot[i] = vec3{k.hipX + h * lerp(-.62f, .22f, smooth(.25f, .9f, u)), h * lerp(.10f, .50f, smooth(.1f, .7f, u)), s.foot[i].z}, s.heel[i] = lerp(.55f, 1.3f, u), s.toe[i] = 1.0f;
+      s.neck = k.neckA * .7f, s.head = k.headA + lerp(.1f, -.35f, u), s.ear = .25f;
+      s.tail = lerp(3.5f, 2.6f, u), s.curl = -.05f;
+      break;
+    }
+    case BP_RUB:
+      s.tilt = .30f, s.look = .25f, s.turn = .22f + .10f * sinf(t * 1.6f), s.lid = .7f;
+      s.neck = k.neckA + .1f, s.head = k.headA + .12f;
+      walking(k, s, at, v);
+      break;
+    default:
+      s.pitch += .004f * br;
+      walking(k, s, at, v);
+  }
+  // Tails say what goes on. A cat carries hers like a flag when she strolls, the others behind them; whoever runs stretches it out
+  const float fr = v * v / (9.81f * h), fast = smooth(1.2f, 4, fr);
+  if (pose == BP_GO || pose == BP_RUB || pose == BP_FEED) {
+    if (cat) {
+      const float flag = std::max(pose == BP_RUB ? 1.f : 0.f, smooth(.12f, .45f, v) * (1 - fast));
+      s.tail = lerp(s.tail, 1.86f, flag), s.curl = lerp(s.curl, .10f, flag);
+    } else if (kind == AN_DOG)
+      s.tail = lerp(s.tail, 2.55f, .75f * smooth(.1f, .8f, v)), s.curl = lerp(s.curl, -.14f, smooth(.1f, .8f, v));
+    if (kind == AN_SQUIRREL && v > .1f) s.tail = lerp(s.tail, 2.9f, smooth(.1f, 1, v)), s.curl = lerp(s.curl, -.02f, smooth(.1f, 1, v));
+    s.tail = lerp(s.tail, k.hoof ? 3.9f : 3.2f, fast), s.curl = lerp(s.curl, -.03f, fast);
+    s.sway += (k.hoof ? .10f * sinf(t * .8f) : .16f * sinf(t * 1.3f)) * (1 - fast) + .10f * sinf(at * TAU) * (1 - fast);
+    if (kind == AN_DOG) s.sway += .30f * sinf(t * 9) * (1 - fast);
+  }
+  const float yawed = clampf(look, -1.25f, 1.25f);
+  s.look += yawed, s.head += nod;
+  if (pose != BP_FEED) s.neck += nod * .4f;
+  return s;
+}
+// ---- skin and coat ---------------------------------------------------------------
+enum FurPattern { FP_PLAIN, FP_TABBY, FP_FAINT, FP_GRIZZLED, FP_CALICO, FP_RINGS, FP_HAIR, FP_EYE, FP_BARE, FP_FALL, FP_FACE, FP_SOFT };  // what the shader draws into M_FUR. TABBY, FAINT: dark
+      // or pale stripes, FACE, SOFT: the same on a head; HAIR: long, FALL: a mane that hangs down; BARE: nose, horn, leather
+struct SkinV {
+  vec3 p, n;
+  vec2 uv;
+  uint8_t zone, a, b, w;
+};  // a, b: the bones it hangs on; w: share of the second
+struct Hide {
+  std::vector<SkinV> v;
+  std::vector<uint32_t> i;
+  size_t plain = 0;  // so much of i belongs to every animal of the kind; antlers or harness come after it
+  Limb rest[BO_N];
+};
+struct Slice {
+  vec3 c, up, side;
+  float ru, rd, rs, v;
+  uint8_t zt, zs, zb, a, b;
+  float w, sole = 1;
+};  // a cross-section: its middle, axes and radii, how far along the limb, the zones on top, beside and below, its bones. sole below 1: flat underneath
+struct Tailor {  // cuts a skin to measure. lod 0 close by .. 2 far off
+  const Build &k;
+  const int kind, lod;
+  Hide &h;
+  Limb j[BO_N];
+  const float per;  // lengths on the skin are told in body sizes: every kind gets as many stripes and tufts as its neighbour
+  Tailor(int kind_, int lod_, Hide &out) : k(BEAST[kind_]), kind(kind_), lod(lod_), h(out), per(1 / (k.shX - k.hipX + k.hipY)) {
+    setBones(k, standing(k), j);
+    for (int i = 0; i < BO_N; i++) h.rest[i] = j[i];
+    trunk();
+    head();
+    for (int i = 0; i < 4; i++) leg(i);
+    tail();
+    h.plain = h.i.size();
+    if (kind == AN_DEER) antlers();
+    if (kind == AN_HORSE) harness();
+  }
+  uint32_t vert(vec3 p, vec3 n, vec2 uv, int zone, int a, int b = 0, float w = 0) {
+    h.v.push_back({p, norm(n), uv, (uint8_t)zone, (uint8_t)a, (uint8_t)b, (uint8_t)(sat(w) * 255 + .5f)});
+    return (uint32_t)h.v.size() - 1;
+  }
+  void tri(uint32_t a, uint32_t b, uint32_t c) { h.i.insert(h.i.end(), {a, b, c}); }
+  void sheath(const std::vector<Slice> &s, int seg, bool capA = true, bool capB = true) {
+    const int n = (int)s.size();
+    std::vector<vec3> P(n * seg);
+    for (int q = 0; q < n; q++)
+      for (int e = 0; e < seg; e++) {
+        const float t = TAU * e / seg, c = cosf(t), b = sinf(t);
+        P[q * seg + e] = s[q].c + s[q].up * (c > 0 ? c * s[q].ru : -powf(-c, s[q].sole) * s[q].rd) + s[q].side * (b * s[q].rs);
+      }
+    const uint32_t v0 = (uint32_t)h.v.size();
+    for (int q = 0; q < n; q++)
+      for (int e = 0; e <= seg; e++) {
+        const int a = e % seg, x = std::min(q + 1, n - 1), y = std::max(q - 1, 0);
+        const vec3 p = P[q * seg + a], du = P[q * seg + (a + 1) % seg] - P[q * seg + (a + seg - 1) % seg], dv = P[x * seg + a] - P[y * seg + a];
+        vec3 m = cross(du, dv);
+        if (dot(m, p - s[q].c) < 0) m = -m;
+        const float c = cosf(TAU * a / seg);
+        vert(p, m, {(float)e / seg + .5f, s[q].v * per}, c > .5f ? s[q].zt : c < -.60f ? s[q].zb : s[q].zs, s[q].a, s[q].b, s[q].w);
+      }
+    for (int q = 0; q + 1 < n; q++)
+      for (int e = 0; e < seg; e++) {
+        const uint32_t a = v0 + q * (seg + 1) + e;
+        tri(a, a + seg + 2, a + seg + 1);
+        tri(a, a + 1, a + seg + 2);
+      }
+    for (int e = 0; e < 2; e++) {
+      if (!(e ? capB : capA)) continue;
+      const Slice &q = s[e ? n - 1 : 0];
+      const vec3 d = norm(q.c - s[e ? n - 2 : 1].c);
+      const uint32_t r = v0 + (e ? (n - 1) * (seg + 1) : 0), m = vert(q.c + d * (std::min(q.ru, q.rs) * .35f), d, {1, q.v * per}, q.zs, q.a, q.b, q.w);
+      for (int i = 0; i < seg; i++) e ? tri(m, r + i, r + i + 1) : tri(m, r + i + 1, r + i);
+    }
+  }
+  void ball(vec3 c, vec3 r, int zone, int bone, int seg, int ring, const Limb &f) {
+    const uint32_t v0 = (uint32_t)h.v.size();
+    for (int q = 0; q <= ring; q++)
+      for (int e = 0; e <= seg; e++) {
+        const float a = PI * q / ring - PI / 2, t = TAU * e / seg;
+        const vec3 n{cosf(a) * cosf(t), sinf(a), cosf(a) * sinf(t)}, p = n * r, m{n.x / r.x, n.y / r.y, n.z / r.z};
+        vert(c + f.u * p.x + f.v * p.y + f.w * p.z, f.u * m.x + f.v * m.y + f.w * m.z, {(float)e / seg, q * .1f}, zone, bone);
+      }
+    for (int q = 0; q < ring; q++)
+      for (int e = 0; e < seg; e++) {
+        const uint32_t a = v0 + q * (seg + 1) + e;
+        tri(a, a + seg + 1, a + seg + 2);
+        tri(a, a + seg + 2, a + 1);
+      }
+  }
+  // Slices along a line of cuts in the plane of symmetry, each square to it.
+  std::vector<Slice> line(const Cut *c, int n, const std::function<vec3(float, float)> &at) {
+    std::vector<Slice> o;
+    float v = 0;
+    for (int q = 0; q < n; q++) {
+      const vec3 p = at(c[q].x, c[q].y), a = at(c[std::max(q - 1, 0)].x, c[std::max(q - 1, 0)].y), b = at(c[std::min(q + 1, n - 1)].x, c[std::min(q + 1, n - 1)].y);
+      if (q) v += len(p - a);
+      Slice s{};
+      s.c = p, s.side = {0, 0, 1}, s.up = norm(cross(s.side, b - a));
+      s.ru = c[q].up, s.rd = c[q].dn, s.rs = c[q].w, s.v = v, s.sole = 1;
+      o.push_back(s);
+    }
+    return o;
+  }
+  static std::vector<Slice> thin(const std::vector<Slice> &s, int step) {  // fewer slices, but always both ends
+    if (step < 2) return s;
+    std::vector<Slice> o;
+    for (size_t i = 0; i < s.size(); i += step) o.push_back(s[i]);
+    if ((s.size() - 1) % step) o.push_back(s.back());
+    return o;
+  }
+  void trunk() {
+    auto s = line(k.trunk, k.trunkN, [](float x, float y) { return vec3{x, y, 0}; });
+    const float mid = (k.hipX + k.shX) * .5f, n0 = k.trunk[k.neckAt - 1].x, n1 = k.trunk[k.trunkN - 1].x;
+    for (int q = 0; q < k.trunkN; q++) {
+      const float x = k.trunk[q].x;
+      Slice &e = s[q];
+      if (x <= k.hipX) e.a = e.b = BO_HIP;
+      else if (x <= mid) e.a = BO_HIP, e.b = BO_LOIN, e.w = smooth(k.hipX, mid, x);
+      else if (x <= k.shX) e.a = BO_LOIN, e.b = BO_CHEST, e.w = smooth(mid, k.shX, x);
+      else if (x <= n0) e.a = BO_CHEST, e.b = BO_NECK, e.w = .30f * smooth(k.shX, n0, x);
+      else {
+        const float t = (x - n0) / (n1 - n0);
+        if (t < .55f) e.a = BO_CHEST, e.b = BO_NECK, e.w = lerp(.3f, 1, t / .55f);
+        else e.a = BO_NECK, e.b = BO_HEAD, e.w = .55f * smooth(.55f, 1, t);
+      }
+      const bool neck = q >= k.neckAt, front = x > k.shX - .02f;
+      e.zt = neck ? Z_NAPE : Z_BACK, e.zs = Z_FLANK, e.zb = neck || front ? Z_CHEST : Z_BELLY;
+    }
+    sheath(thin(s, lod ? 2 : 1), lod == 0 ? 16 : lod == 1 ? 9 : 6, true, false);
+  }
+  void head() {
+    const Limb &f = j[BO_HEAD];
+    auto s = line(k.head, k.headN, [&](float x, float y) { return out(f, {x, y, 0}); });
+    for (int q = 0; q < k.headN; q++) {
+      const float x = k.head[q].x - k.eye.x;
+      Slice &e = s[q];
+      e.a = e.b = BO_HEAD;
+      const bool nose = x > k.eyeR * 1.2f, eyes = fabsf(x) <= std::max(k.eyeR * 1.7f, (kind == AN_RACCOON ? .16f : .1f) * k.head[k.headN - 1].x);
+      e.zt = nose ? Z_MUZZLE : Z_CROWN, e.zs = eyes ? Z_MASK : nose ? Z_MUZZLE : Z_CHEEK, e.zb = x > 0 ? Z_CHIN : Z_CHEST;
+      if (q == 0) e.zt = Z_NAPE, e.zs = Z_FLANK;
+    }
+    sheath(thin(s, lod > 1 ? 2 : 1), lod == 0 ? 16 : lod == 1 ? 9 : 6, false, true);
+    const Cut &e = k.head[k.headN - 1];
+    const float r = k.noseR;
+    if (lod < 2) ball(out(f, {e.x + r * .15f, e.y + e.up * .6f + r * .15f, 0}), {r * .75f, r * .62f, r}, Z_NOSE, BO_HEAD, lod ? 5 : 8, lod ? 3 : 5, f);
+    if (!lod)
+      for (float sd : {-1.f, 1.f}) {  // the mouth: a dark line from under the nose back along both sides
+        vec3 last;
+        for (int q = 0; q < 5; q++) {
+          const float x = e.x - (e.x - k.eye.x) * .82f * q / 4;
+          int a = 1;
+          while (a + 1 < k.headN && k.head[a].x < x) a++;
+          const Cut &g = k.head[a - 1], &c = k.head[a];
+          const float t = (x - g.x) / (c.x - g.x), turn = lerp(2.55f, 2.02f, sat(q * .5f));
+          const vec3 p = out(f, {x + (q ? 0 : e.dn * .30f), lerp(g.y, c.y, t) + cosf(turn) * lerp(g.dn, c.dn, t) * 1.01f, sinf(turn) * lerp(g.w, c.w, t) * 1.01f * sd * (q ? 1.f : .05f)});
+          if (q) rod(last, p, r * .20f, r * .16f, 4, Z_LIP, BO_HEAD);
+          last = p;
+        }
+      }
+    int at = 1;
+    while (at + 1 < k.headN && k.head[at].x < k.eye.x) at++;
+    const Cut &a0 = k.head[at - 1], &a1 = k.head[at];
+    const float eu = (k.eye.x - a0.x) / (a1.x - a0.x), ec = cosf(k.eye.y), es = sinf(k.eye.y), er = lerp(a0.up, a1.up, eu), ew = lerp(a0.w, a1.w, eu),
+                fall = -(ec * (a1.up - a0.up + a1.y - a0.y) + es * (a1.w - a0.w)) / (a1.x - a0.x);  // how the head narrows there: the eyes look along its skin
+    for (int i = 0; i < 2; i++) {
+      const float sd = i ? 1.f : -1.f;
+      ear(i);
+      if (lod > 1) continue;
+      const bool hunter = kind == AN_CAT || kind == AN_DOG || kind == AN_FOX || kind == AN_RACCOON;
+      const vec3 skin = norm(vec3{fall, ec / er * ew, es * sd}), n = norm(lerp(skin, vec3{.92f, .06f, .36f * sd}, hunter ? .80f : 0.f)), c{k.eye.x, lerp(a0.y, a1.y, eu) + ec * er, es * ew * sd};
+      const vec3 K = f.u * skin.x + f.v * skin.y + f.w * skin.z, N = f.u * n.x + f.v * n.y + f.w * n.z, R = norm(cross(N, f.v)), U = cross(R, N), C = out(f, c) - K * (k.eyeR * .42f);
+      const int seg = lod ? 6 : 12, rings = lod ? 2 : 4;  // a ball in its socket, of which one sees what stands out; hunters look ahead, the others to the side
+      const uint32_t m = vert(C + N * k.eyeR, N, {0, 0}, Z_EYE, BO_HEAD);
+      for (int g = 1; g <= rings; g++)
+        for (int q = 0; q <= seg; q++) {
+          const float t = TAU * q / seg, a = (float)g / rings;
+          const vec3 d = N * cosf(a * 1.45f) + (R * cosf(t) + U * sinf(t)) * sinf(a * 1.45f);
+          vert(C + d * k.eyeR, d, {cosf(t) * a, sinf(t) * a}, Z_EYE, BO_HEAD);
+        }
+      for (int q = 0; q < seg; q++) {
+        tri(m, m + 2 + q, m + 1 + q);
+        for (int g = 0; g + 1 < rings; g++) {
+          const uint32_t a = m + 1 + g * (seg + 1) + q, b = a + seg + 1;
+          tri(a, b + 1, b);
+          tri(a, a + 1, b + 1);
+        }
+      }
+    }
+  }
+  void ear(int i) {
+    const Limb &e = j[BO_EAR + i];
+    const int nu = lod == 0 ? 6 : lod == 1 ? 3 : 2, nv = lod == 0 ? 6 : lod == 1 ? 3 : 1, sh = k.ear.shape;
+    const float w = k.ear.w * .5f;
+    auto wide = [&](float t) { return sh == 0 ? powf(1 - t * .97f, .80f) : sh == 1 ? sqrtf(std::max(.02f, 1 - t * t * .97f)) : powf(std::max(.02f, sinf(PI * (.18f + .80f * t))), .75f); };
+    for (int g = 0; g < 2; g++) {  // the inside, then the back
+      const uint32_t v0 = (uint32_t)h.v.size();
+      for (int b = 0; b <= nv; b++)
+        for (int a = 0; a <= nu; a++) {
+          const float t = (float)b / nv, x = (2.f * a / nu - 1) * wide(t), cup = (1 - x * x) * w * (sh == 2 ? .9f : .75f) * (1 - .5f * t);
+          vec3 p = e.o + e.u * (k.ear.len * (t - .08f)) + e.w * (x * w) - e.v * (cup + (g ? k.ear.len * .025f : 0));
+          const vec3 n = norm(e.v + e.w * (-x * .9f));
+          vert(p, g ? -n : n, {x * .5f + .5f, t * k.ear.len}, g ? Z_EAR : Z_EARIN, BO_EAR + i);
+        }
+      for (int b = 0; b < nv; b++)
+        for (int a = 0; a < nu; a++) {
+          const uint32_t q = v0 + b * (nu + 1) + a;
+          const uint32_t A = q, B = q + 1, C = q + nu + 2, D = q + nu + 1;
+          if (g) tri(A, C, B), tri(A, D, C);
+          else tri(A, B, C), tri(A, C, D);
+        }
+    }
+  }
+  static Girth girth(const Girth *g, float s) {
+    s = clampf(s, 0, 6);
+    const int i = std::min(5, (int)s);
+    const float f = s - i, u = f * f * (3 - 2 * f);
+    return {lerp(g[i].a, g[i + 1].a, u), lerp(g[i].b, g[i + 1].b, u)};
+  }
+  void leg(int i) {
+    const bool fore = i < 2;
+    const Girth *g = fore ? k.foreG : k.hindG;
+    const float *L = fore ? k.fore : k.hind;
+    const int b0 = BO_LEG + i * 4;
+    static const float A[] = {-.42f, -.12f, .4f, 1, 1.55f, 2, 2.45f, 3, 3.6f, 4, 4.4f, 5, 5.6f, 6}, B[] = {-.4f, .3f, 1, 2, 3, 4, 5, 6}, C[] = {-.3f, 1, 2, 4, 6};
+    const float *q = lod == 0 ? A : lod == 1 ? B : C;
+    const int n = lod == 0 ? 14 : lod == 1 ? 8 : 5;
+    std::vector<Slice> s;
+    float v = 0;
+    vec3 last;
+    for (int e = 0; e < n; e++) {
+      const float at = q[e], u = at * .5f;  // u: whole bones
+      const int bone = std::max(0, std::min(2, (int)floorf(u)));
+      const float f = u - bone;
+      const Limb &a = j[b0 + bone];
+      Slice o{};
+      o.c = a.o + a.u * (L[bone] * f);
+      int m = b0 + bone, w2 = m;
+      float w = 0;
+      vec3 up = a.v, side = a.w;
+      const int turn = (int)lroundf(u);  // the joint close by
+      if (fabsf(u - turn) < .24f && turn > 0) {
+        m = b0 + turn - 1, w2 = b0 + turn;
+        w = sat(.5f + (u - turn) * 2.1f);
+        up = norm(j[m].v * (1 - w) + j[w2].v * w);
+      }
+      o.up = up, o.side = side;
+      const Girth r = girth(g, at);
+      o.ru = o.rd = r.a, o.rs = r.b;
+      if (e) v += len(o.c - last);
+      last = o.c;
+      o.v = v;
+      o.zt = o.zs = o.zb = at < 2.2f ? Z_ARM : at < 4.2f ? Z_SHANK : Z_PAW;
+      o.a = (uint8_t)m, o.b = (uint8_t)w2, o.w = w;
+      if (!fore && at < 1.5f) o.rd *= 1.15f;  // the back of the thigh
+      if (at < 0) {  // the top of it closes under the skin of the body
+        const float in = lerp(1, .45f, sat(-at / .42f));
+        o.ru *= in, o.rd *= in, o.rs *= in, o.c -= side * ((i & 1 ? 1.f : -1.f) * g[0].b * (1 - in));
+      }
+      s.push_back(o);
+    }
+    const Limb &t = j[b0 + 3];
+    const vec3 ball = t.o, pad = out(t, {L[3], 0, 0});
+    const int seg = lod == 0 ? 10 : lod == 1 ? 6 : 4;
+    if (!k.hoof) {
+      sheath(s, seg, true, true);
+      if (lod > 1) return;
+      static const float P[][4] = {{-.42f, .50f, .55f, .2f}, {-.20f, .95f, .86f, .1f}, {.10f, 1.f, 1, 0}, {.36f, .84f, .97f, 0}, {.54f, .50f, .72f, 0}};
+      std::vector<Slice> p;
+      for (auto &e : P) {
+        Slice o{};
+        o.c = {pad.x + (e[0] + .08f) * k.paw.x, k.paw.y * .5f, ball.z};
+        o.up = {0, 1, 0}, o.side = {0, 0, 1};
+        o.ru = k.paw.y * .5f * e[1], o.rd = k.paw.y * .5f, o.rs = k.paw.z * e[2], o.v = v + e[0] * k.paw.x, o.sole = .45f;
+        o.zt = o.zs = o.zb = Z_PAW, o.a = o.b = (uint8_t)(b0 + 3);
+        p.push_back(o);
+      }
+      sheath(p, lod ? 6 : 10);
+      return;
+    }
+    for (int e = 0; e < 4; e++) {  // pastern, crown, and the hoof flat on the ground
+      const float f[] = {.42f, .60f, .62f, 1}, r[] = {.84f, 1.05f, 1.12f, 1};
+      Slice o{};
+      const bool sole = e == 3, horn = e > 1;
+      o.c = sole ? vec3{pad.x, .001f, ball.z} : lerp(ball, pad, f[e]);
+      o.up = norm(lerp(t.v, vec3{1, 0, 0}, horn ? .9f : .35f)), o.side = {0, 0, 1};
+      if (sole) o.up = {1, 0, 0};
+      o.ru = o.rd = sole ? k.paw.x * .5f : g[6].a * r[e], o.rs = sole ? k.paw.z : g[6].b * r[e];
+      o.v = v + L[3] * f[e];
+      o.zt = o.zs = o.zb = horn ? Z_HORN : Z_PAW, o.a = o.b = (uint8_t)(b0 + 3);
+      s.push_back(o);
+    }
+    sheath(s, seg, true, true);
+  }
+  void tail() {
+    std::vector<Slice> s;
+    const int n = lod == 0 ? 12 : lod == 1 ? 6 : 3;
+    for (int e = 0; e <= n; e++) {
+      const float u = 5.f * e / n, f = std::min(4.999f, u);
+      const int b = (int)f;
+      const Limb &a = j[BO_TAIL + b];
+      Slice o{};
+      o.c = out(a, {k.tail * .2f * (f - b), 0, 0});
+      const int turn = (int)lroundf(u);
+      o.a = o.b = (uint8_t)(BO_TAIL + b);
+      o.up = a.v, o.side = a.w;
+      if (turn > 0 && turn < 5 && fabsf(u - turn) < .45f) {
+        o.a = (uint8_t)(BO_TAIL + turn - 1), o.b = (uint8_t)(BO_TAIL + turn), o.w = sat(.5f + (u - turn) * 1.1f);
+        o.up = norm(j[o.a].v * (1 - o.w) + j[o.b].v * o.w);
+      }
+      const float r = lerp(k.tailR[b], k.tailR[b + 1], f - b);
+      o.ru = o.rd = r, o.rs = r * (kind == AN_SQUIRREL ? 1.15f : kind == AN_DEER ? 1.3f : 1.f), o.v = k.tail * u / 5;
+      const bool tip = u > 4.05f;
+      o.zt = o.zs = tip ? Z_TIP : Z_TAIL, o.zb = tip ? Z_TIP : Z_UNDER;
+      if (kind == AN_DEER) o.zs = Z_UNDER;
+      if (e == n && kind != AN_RAT) o.ru *= .4f, o.rd *= .4f, o.rs *= .4f;
+      s.push_back(o);
+    }
+    sheath(s, lod == 0 ? 9 : lod == 1 ? 6 : 4, false, true);
+    if (kind == AN_HORSE && lod < 2) mane();
+  }
+  void mane() {  // falls to the right side of the neck; a lock between the ears
+    std::vector<Slice> s;
+    float v = 0;
+    const int from = k.neckAt - 2, steps = (k.trunkN - 1 - from) * (lod ? 1 : 4);
+    for (int e = 0; e <= steps; e++) {
+      const float t = (float)e / steps, g = from + t * (k.trunkN - 1 - from);
+      const int q = std::min((int)g, k.trunkN - 2);
+      const Cut &a = k.trunk[q], &b = k.trunk[q + 1];
+      const float f = g - q;
+      const Cut c{lerp(a.x, b.x, f), lerp(a.y, b.y, f), lerp(a.up, b.up, f), lerp(a.dn, b.dn, f), lerp(a.w, b.w, f)};
+      const vec3 d = norm(vec3{b.x - a.x, b.y - a.y, 0}), up = cross(vec3{0, 0, 1}, d);
+      Slice o{};
+      const float l = lerp(.05f, .16f, sinf(PI * lerp(.12f, .85f, t))) * (1 + (lod ? 0 : .22f) * sinf(e * 2.3f) * cosf(e * 1.1f));
+      o.up = norm(up - vec3{0, 0, .42f}), o.side = norm(cross(d, o.up));
+      o.c = vec3{c.x, c.y, 0} + up * (c.up * .66f) + vec3{0, 0, c.w * .60f + .006f};
+      o.ru = c.up * .44f + .012f, o.rd = l, o.rs = .014f, v += .12f / (lod ? 1 : 4), o.v = v;
+      const float n0 = k.trunk[k.neckAt - 1].x, n1 = k.trunk[k.trunkN - 1].x, u = (c.x - n0) / (n1 - n0);
+      if (u < .55f) o.a = BO_CHEST, o.b = BO_NECK, o.w = lerp(.3f, 1, std::max(0.f, u) / .55f);
+      else o.a = BO_NECK, o.b = BO_HEAD, o.w = .55f * smooth(.55f, 1, u);
+      o.zt = o.zs = o.zb = Z_MANE;
+      s.push_back(o);
+    }
+    sheath(s, 6);
+    const Limb &f = j[BO_HEAD];
+    ball(out(f, {.06f, .125f, .01f}), {.13f, .03f, .035f}, Z_MANE, BO_HEAD, 7, 4, f);
+  }
+  void rod(vec3 a, vec3 b, float r0, float r1, int seg, int zone, int bone) {
+    std::vector<Slice> s;
+    const vec3 d = norm(b - a), side = norm(cross(d, fabsf(d.y) < .9f ? vec3{0, 1, 0} : vec3{1, 0, 0})), up = cross(side, d);
+    for (int e = 0; e < 2; e++) {
+      Slice o{};
+      o.c = e ? b : a, o.up = up, o.side = side, o.ru = o.rd = o.rs = e ? r1 : r0, o.v = e * len(b - a);
+      o.zt = o.zs = o.zb = (uint8_t)zone, o.a = o.b = (uint8_t)bone;
+      s.push_back(o);
+    }
+    sheath(s, seg, false, true);
+  }
+  void antlers() {
+    const Limb &f = j[BO_HEAD];
+    const int seg = lod ? 3 : 6;
+    for (float sd : {-1.f, 1.f}) {
+      const vec3 p[] = {{.045f, .055f, .030f}, {.010f, .150f, .085f}, {-.010f, .235f, .150f}, {.045f, .310f, .180f}, {.130f, .355f, .165f}};
+      const float r[] = {.0130f, .0110f, .0095f, .0075f, .0030f};
+      auto at = [&](vec3 q) { return out(f, {q.x, q.y, q.z * sd}); };
+      for (int e = 0; e < 4; e++) rod(at(p[e]), at(p[e + 1]), r[e], r[e + 1], seg, Z_HORN, BO_HEAD);
+      rod(at(p[1]), at(p[1] + vec3{.060f, .055f, -.010f}), .008f, .002f, seg, Z_HORN, BO_HEAD);
+      rod(at(p[2]), at(p[2] + vec3{.030f, .130f, .010f}), .008f, .002f, seg, Z_HORN, BO_HEAD);
+      rod(at(p[3]), at(p[3] + vec3{.010f, .110f, .000f}), .007f, .002f, seg, Z_HORN, BO_HEAD);
+    }
+  }
+  void band(int bone, vec3 c, vec3 up, vec3 side, float ru, float rd, float rs, float w, int zone = Z_GEAR) {  // a strap round something
+    const vec3 d = cross(up, side);
+    std::vector<Slice> s;
+    for (int e = 0; e < 4; e++) {
+      const float t = e < 2 ? -.5f : .5f, g = e == 0 || e == 3 ? -.012f : 0;
+      Slice o{};
+      o.c = c + d * (w * t), o.up = up, o.side = side, o.ru = ru + g, o.rd = rd + g, o.rs = rs + g, o.v = e * .02f;
+      o.zt = o.zs = o.zb = (uint8_t)zone, o.a = o.b = (uint8_t)bone;
+      s.push_back(o);
+    }
+    sheath(s, lod ? 8 : 16, false, false);
+  }
+  void harness() {
+    auto cut = [&](float x) {
+      int q = 1;
+      while (q + 1 < k.trunkN && k.trunk[q].x < x) q++;
+      const Cut &a = k.trunk[q - 1], &b = k.trunk[q];
+      const float t = (x - a.x) / (b.x - a.x);
+      return Cut{x, lerp(a.y, b.y, t), lerp(a.up, b.up, t), lerp(a.dn, b.dn, t), lerp(a.w, b.w, t)};
+    };
+    const Cut g = cut(.30f), c = cut(.70f);
+    band(BO_CHEST, {g.x, g.y, 0}, {0, 1, 0}, {0, 0, 1}, g.up + .012f, g.dn + .012f, g.w + .012f, .09f);          // girth and saddle
+    band(BO_CHEST, {c.x, c.y - .02f, 0}, norm(vec3{-.42f, .9f, 0}), {0, 0, 1}, c.up + .09f, c.dn + .07f, c.w + .055f, .13f);  // collar
+    for (float sd : {-1.f, 1.f}) {
+      rod({.70f, 1.10f, (c.w + .05f) * sd}, {-.30f, 1.02f, .305f * sd}, .022f, .022f, 5, Z_GEAR, BO_LOIN);  // traces
+      rod({.30f, g.y + g.up * .5f, (g.w * .95f + .01f) * sd}, {-.86f, 1.30f, .16f * sd}, .016f, .016f, 5, Z_GEAR, BO_LOIN);
+    }
+    const Limb &f = j[BO_HEAD];
+    band(BO_HEAD, out(f, {.455f, -.005f, 0}), f.v, f.w, .074f, .082f, .070f, .028f);  // noseband
+    band(BO_HEAD, out(f, {.045f, .028f, 0}), f.v, f.w, .114f, .146f, .098f, .030f);   // browband
+    for (float sd : {-1.f, 1.f}) {
+      rod(out(f, {.05f, .05f, .097f * sd}), out(f, {.455f, .0f, .068f * sd}), .012f, .012f, 4, Z_GEAR, BO_HEAD);
+      ball(out(f, {.150f, .055f, .118f * sd}), {.060f, .050f, .010f}, Z_GEAR, BO_HEAD, 6, 4, f);  // blinkers
+    }
+  }
+};
+// What an animal looks like: colours by zone, how far white has spread there, what the hairs draw.
+struct Coat {
+  vec3 col[Z_N];
+  float white[Z_N] = {};
+  uint8_t pat[Z_N] = {};
+  float rough[Z_N];
+  Coat &on(std::initializer_list<int> z, unsigned c) {
+    for (int q : z) col[q] = rgb(c);
+    return *this;
+  }
+  Coat &pale(std::initializer_list<int> z, float w = 1) {
+    for (int q : z) white[q] = w;
+    return *this;
+  }
+  Coat &fur(std::initializer_list<int> z, int p) {
+    for (int q : z) pat[q] = (uint8_t)p;
+    return *this;
+  }
+};
+static const int COATS[AN_FEET] = {9, 7, 3, 2, 1, 1, 2, 2, 5};
+static Coat coatOf(int kind, int id) {
+  Coat c;
+  const int n = id % COATS[kind];
+  auto all = [&](unsigned back, unsigned side, unsigned belly, int pat) {
+    for (int z = 0; z < Z_N; z++) c.col[z] = rgb(side), c.pat[z] = (uint8_t)pat, c.rough[z] = 0;
+    c.on({Z_BACK, Z_NAPE, Z_CROWN, Z_TAIL, Z_TIP, Z_EAR}, back).on({Z_BELLY, Z_CHIN, Z_CHEST}, belly);
+    c.on({Z_NOSE, Z_LIP}, 0x1c1817).on({Z_HORN}, 0x2c2622).on({Z_GEAR}, 0x1a1614).on({Z_EARIN}, 0x8c7067).on({Z_EYE}, 0x3a2414);
+    c.fur({Z_NOSE, Z_LIP, Z_HORN, Z_GEAR}, FP_BARE).fur({Z_EARIN, Z_CHIN, Z_MUZZLE}, FP_PLAIN).fur({Z_EYE}, FP_EYE).fur({Z_MANE}, FP_FALL);
+  };
+  switch (kind) {
+    case AN_CAT:
+      switch (n) {
+        case 0: all(0x6e5a45, 0x85705a, 0xb8a78f, FP_TABBY), c.on({Z_MUZZLE, Z_CHIN}, 0xcdbfa8).on({Z_NOSE}, 0x9a564c); break;
+        case 1: all(0x1a1817, 0x1d1b1a, 0x211e1d, FP_PLAIN); break;
+        case 2: all(0x1a1817, 0x1d1b1a, 0x211e1d, FP_PLAIN), c.pale({Z_BELLY, Z_CHEST, Z_MUZZLE, Z_CHIN, Z_PAW}).pale({Z_SHANK}, .35f), c.on({Z_NOSE}, 0x8a5650); break;
+        case 3: all(0xa8662f, 0xb87a40, 0xd9b58a, FP_FAINT), c.on({Z_MUZZLE, Z_CHIN}, 0xe0cbab).on({Z_NOSE}, 0xb0685c); break;
+        case 4: all(0xb06a34, 0xb06a34, 0xb06a34, FP_CALICO), c.pale({Z_BELLY, Z_CHEST, Z_MUZZLE, Z_CHIN, Z_PAW, Z_SHANK}).pale({Z_FLANK, Z_ARM}, .48f), c.on({Z_NOSE}, 0xb0685c); break;
+        case 5: all(0x565a60, 0x62666c, 0x74787e, FP_PLAIN), c.on({Z_NOSE}, 0x3c3e42); break;
+        case 6: all(0xd8d3c8, 0xdcd7cc, 0xe0dcd2, FP_PLAIN), c.on({Z_NOSE}, 0xb87a70); break;
+        case 7: all(0x66645f, 0x84817a, 0xaaa69c, FP_TABBY), c.pale({Z_BELLY, Z_CHEST, Z_MUZZLE, Z_CHIN, Z_PAW}).pale({Z_CHEEK, Z_SHANK}, .42f), c.on({Z_NOSE}, 0xa8685e); break;
+        default: all(0xa8947a, 0xc0ad90, 0xd2c2a8, FP_PLAIN), c.on({Z_MASK, Z_MUZZLE, Z_CHIN, Z_EAR, Z_PAW, Z_TAIL, Z_TIP, Z_UNDER, Z_NOSE}, 0x3a2c25).on({Z_SHANK, Z_CROWN}, 0x7c6955);
+      }
+      if (c.pat[Z_BACK] == FP_TABBY) c.fur({Z_CROWN, Z_CHEEK, Z_MASK}, FP_FACE);
+      if (c.pat[Z_BACK] == FP_FAINT) c.fur({Z_CROWN, Z_CHEEK, Z_MASK}, FP_SOFT);
+      c.on({Z_EYE}, n == 8 ? 0x5a94b8 : n == 1 || n == 3 || n == 5 ? 0xb88a1e : n == 6 && id & 16 ? 0x5a94b8 : 0x8a9a34);
+      break;
+    case AN_DOG:
+      switch (n) {
+        case 0: all(0x2a221c, 0x8a5f36, 0xa98457, FP_GRIZZLED), c.on({Z_MUZZLE}, 0x241d1a).on({Z_MASK}, 0x5a4028).on({Z_CROWN}, 0x6a4a2e).on({Z_EAR}, 0x2a221c); break;
+        case 1: all(0xa87c48, 0xb98f58, 0xcfae7e, FP_PLAIN); break;
+        case 2: all(0x1b1918, 0x1f1c1b, 0x242020, FP_PLAIN), c.pale({Z_CHEST, Z_PAW}, .75f); break;
+        case 3: all(0x5a3820, 0x663f25, 0x6e472c, FP_PLAIN); break;
+        case 4: all(0x1f1b19, 0x241f1c, 0x7a5030, FP_PLAIN), c.on({Z_MUZZLE, Z_SHANK, Z_PAW, Z_CHIN}, 0x8a5a34); break;
+        case 5: all(0x8a5a34, 0x9a683e, 0xc7a67c, FP_PLAIN), c.pale({Z_BELLY, Z_CHEST, Z_MUZZLE, Z_CHIN, Z_PAW, Z_TIP, Z_SHANK}).pale({Z_NAPE}, .45f); break;
+        default: all(0xcac2b2, 0xd2cabb, 0xd8d2c5, FP_PLAIN);
+      }
+      break;
+    case AN_SQUIRREL:
+      all(0x6a5f52, 0x78705f, 0xd0c8ba, FP_GRIZZLED), c.on({Z_MUZZLE, Z_CHEEK}, 0x8a7258).on({Z_CHIN, Z_CHEST}, 0xcfc7b8).on({Z_TAIL, Z_UNDER, Z_TIP}, 0x857c6e).on({Z_EYE}, 0x0c0a09);
+      if (n == 2) all(0x1c1816, 0x201b18, 0x2a2320, FP_PLAIN), c.on({Z_EYE}, 0x0c0a09);  // some of them are black
+      break;
+    case AN_RAT:
+      all(n ? 0x3a322b : 0x54483b, n ? 0x453b32 : 0x665847, n ? 0x5c5146 : 0x8a7d6b, FP_GRIZZLED);
+      c.on({Z_TAIL, Z_UNDER, Z_TIP, Z_PAW}, 0x8a6a60).on({Z_EAR, Z_EARIN}, 0x7a5c54).on({Z_NOSE}, 0x96685f).on({Z_LIP}, 0x4a3a32).on({Z_EYE}, 0x090807).fur({Z_TAIL, Z_UNDER, Z_TIP, Z_PAW, Z_EAR, Z_EARIN}, FP_BARE);
+      break;
+    case AN_RACCOON:
+      all(0x4d4944, 0x6e6a62, 0x8a8378, FP_GRIZZLED), c.on({Z_MASK}, 0x14110f).on({Z_CROWN, Z_NAPE}, 0x5c5750).on({Z_CHEEK, Z_MUZZLE}, 0xb9b2a4).on({Z_CHIN}, 0xb0a898).on({Z_EAR}, 0x9a9488);
+      c.on({Z_TAIL, Z_UNDER}, 0x8d867a).on({Z_TIP}, 0x181513).fur({Z_TAIL, Z_UNDER}, FP_RINGS).on({Z_SHANK, Z_PAW}, 0x3c3833).on({Z_EYE}, 0x0d0a08);
+      break;
+    case AN_FOX:
+      all(0x8f4a20, 0xa85c2a, 0xcfc6b8, FP_PLAIN), c.on({Z_SHANK, Z_PAW}, 0x1c1614).on({Z_EAR}, 0x241b18).pale({Z_CHIN, Z_CHEST, Z_TIP, Z_BELLY}).pale({Z_MUZZLE, Z_CHEEK}, .46f);
+      c.on({Z_EARIN}, 0xb8a894).on({Z_EYE}, 0xa8761e).on({Z_UNDER}, 0x8a6a50);
+      break;
+    case AN_RABBIT:
+      all(n ? 0x5f5446 : 0x6f6048, n ? 0x756956 : 0x86765a, 0xd2cabb, FP_GRIZZLED), c.on({Z_TAIL}, 0x7a6c56).on({Z_UNDER, Z_TIP}, 0xe0dbd0).on({Z_EARIN}, 0xa08a78).on({Z_EYE}, 0x140d08).on({Z_NAPE}, 0x8a6a42);
+      break;
+    case AN_DEER:
+      all(n ? 0x564738 : 0x5f4c37, n ? 0x65543f : 0x705a42, 0xc4b8a6, FP_PLAIN), c.on({Z_MUZZLE}, 0x5a4a3a).on({Z_MASK}, 0x97805f).on({Z_CHIN, Z_UNDER, Z_EARIN}, 0xd6cdbd).on({Z_CHEST}, 0x8a7356);
+      c.on({Z_HORN}, 0x4a3f33).on({Z_EYE}, 0x0f0a07).on({Z_TIP}, 0xd6cdbd);
+      break;
+    default: {
+      static const unsigned H[5][2] = {{0x4a2c1a, 0x15110f}, {0x9a948a, 0x6f6a63}, {0x1b1715, 0x141110}, {0x6a3b1f, 0x6e4022}, {0x5a4030, 0xb8ab93}};
+      all(H[n][0], H[n][0], H[n][0], FP_PLAIN), c.on({Z_MANE, Z_TAIL, Z_UNDER, Z_TIP}, H[n][1]).fur({Z_TAIL, Z_UNDER, Z_TIP}, FP_HAIR).on({Z_EARIN}, 0x3a2c24).on({Z_EYE}, 0x120b07).on({Z_MUZZLE}, n == 1 ? 0x4c4844 : 0x241a15);
+      if (n == 0 || n == 4) c.on({Z_SHANK, Z_PAW}, 0x1c1512);
+      if (id & 8) c.pale({Z_PAW}, .7f);
+    }
+  }
+  return c;
+}
+// Puts a skin on bones: everything is turned from where it is in the standing animal to where it is now. X: into the world. all: with antlers or harness.
+static void wear(Mesh &o, const Hide &h, const Limb *now, const mat4 &X, const Coat &c, float puff, float pupil, float shine, float lid, bool all) {
+  struct Turn {
+    vec3 c[4];
+  } T[BO_N];  // columns of a 3x4 matrix
+  for (int b = 0; b < BO_N; b++) {
+    const Limb &r = h.rest[b];
+    Limb n = now[b];
+    if (b >= BO_TAIL && b < BO_LEG) n.v *= puff, n.w *= puff;
+    n.o = xform(X, n.o), n.u = xdir(X, n.u), n.v = xdir(X, n.v), n.w = xdir(X, n.w);
+    auto col = [&](float x, float y, float z) { return n.u * x + n.v * y + n.w * z; };
+    T[b].c[0] = col(r.u.x, r.v.x, r.w.x), T[b].c[1] = col(r.u.y, r.v.y, r.w.y), T[b].c[2] = col(r.u.z, r.v.z, r.w.z);
+    T[b].c[3] = n.o - T[b].c[0] * r.o.x - T[b].c[1] * r.o.y - T[b].c[2] * r.o.z;
+  }
+  uint8_t col[Z_N][4], mat[Z_N][4];
+  for (int z = 0; z < Z_N; z++) {
+    const vec3 q = z == Z_EYE && lid > .6f ? c.col[Z_CHEEK] * .45f : c.col[z];
+    const bool eye = z == Z_EYE && lid <= .6f;
+    col[z][0] = MB::b8(q.x), col[z][1] = MB::b8(q.y), col[z][2] = MB::b8(q.z), col[z][3] = 255;
+    mat[z][0] = M_FUR, mat[z][1] = MB::b8(eye ? pupil : c.white[z]), mat[z][2] = eye ? MB::b8(shine) : 0, mat[z][3] = z == Z_EYE && !eye ? FP_PLAIN : c.pat[z];
+  }
+  const uint32_t v0 = (uint32_t)o.v.size();
+  o.v.resize(v0 + h.v.size());
+  for (size_t i = 0; i < h.v.size(); i++) {
+    const SkinV &s = h.v[i];
+    const Turn &a = T[s.a], &b = T[s.b];
+    const float w = s.w / 255.f;
+    Vtx &v = o.v[v0 + i];
+    const vec3 p = a.c[0] * s.p.x + a.c[1] * s.p.y + a.c[2] * s.p.z + a.c[3], n = a.c[0] * s.n.x + a.c[1] * s.n.y + a.c[2] * s.n.z;
+    if (s.w) {
+      v.p = lerp(p, b.c[0] * s.p.x + b.c[1] * s.p.y + b.c[2] * s.p.z + b.c[3], w);
+      v.n = norm(lerp(n, b.c[0] * s.n.x + b.c[1] * s.n.y + b.c[2] * s.n.z, w));
+    } else
+      v.p = p, v.n = norm(n);
+    v.uv = s.uv;
+    memcpy(v.c, col[s.zone], 4);
+    memcpy(v.m, mat[s.zone], 4);
+  }
+  const size_t n = all ? h.i.size() : h.plain;
+  o.i.reserve(o.i.size() + n);
+  for (size_t i = 0; i < n; i++) o.i.push_back(v0 + h.i[i]);
+}
+// ---- birds that are more than a speck -------------------------------------------
+// Ducks, geese and swans, afloat or on foot, crows and hawks. Built afresh for each picture out of a few lofts; L is the length of the body.
+struct Plumage {
+  const char *name;
+  float L, high, wide, neck, neckR, head, bill, billW, span, chord, leg, tailL;  // high, wide: of the body, 1: a duck's; span: one wing; all else metres
+};
+static const Plumage FOWL[AN_N - AN_FEET] = {{"duck", .34f, 1, 1, .115f, .024f, .029f, .050f, .016f, .42f, .13f, .065f, .10f},
+                                             {"goose", .56f, .95f, .92f, .330f, .027f, .034f, .055f, .014f, .78f, .21f, .115f, .12f},
+                                             {"swan", .90f, 1.02f, .98f, .720f, .042f, .046f, .090f, .019f, 1.10f, .30f, .13f, .16f},
+                                             {"crow", .27f, .86f, .86f, .050f, .024f, .027f, .050f, .009f, .44f, .15f, .060f, .15f},
+                                             {"hawk", .34f, .98f, .95f, .035f, .032f, .034f, .024f, .009f, .62f, .20f, .070f, .19f}};
+struct Feathers {
+  vec3 back, flank, chest, belly, neck, head, bill, tail, wing, tip, leg, ring;
+};
+static Feathers feathersOf(int kind, int id) {
+  Feathers f;
+  auto all = [&](unsigned a, unsigned b) { f.back = f.neck = f.head = f.wing = f.tip = f.tail = f.ring = rgb(a), f.flank = f.chest = f.belly = rgb(b); };
+  switch (kind) {
+    case AN_DUCK:
+      if (id % 2) {  // she
+        all(0x6a543c, 0x8a7355), f.head = rgb(0x7a644a), f.neck = f.ring = rgb(0x8a7355), f.bill = rgb(0x9a7a3a), f.tip = rgb(0x3a4a78);
+      } else {
+        all(0x6b6256, 0x9a948a), f.head = f.neck = rgb(0x15402c), f.ring = rgb(0xdedacf), f.chest = rgb(0x4a2b20), f.tail = rgb(0xd0ccc0), f.bill = rgb(0xb0a02e), f.tip = rgb(0x32406e);
+        f.belly = rgb(0xaaa59a);
+      }
+      f.leg = rgb(0xb8642a);
+      break;
+    case AN_GOOSE: all(0x5f5344, 0x7a6d5a), f.neck = f.head = rgb(0x141210), f.ring = rgb(0xb0a48f), f.chest = rgb(0xa09580), f.belly = rgb(0xd0cabb), f.bill = f.leg = rgb(0x1a1816), f.tail = rgb(0x1c1916); break;
+    case AN_SWAN: all(0xdcd9d0, 0xe0ddd4), f.bill = rgb(0xb8602a), f.leg = rgb(0x24221f); break;
+    case AN_CROW: all(0x121216, 0x151518), f.bill = f.leg = rgb(0x17171a); break;
+    default: all(0x4a3626, 0xb8a78c), f.head = f.neck = f.ring = rgb(0x5a4230), f.chest = rgb(0x9a7f60), f.tail = rgb(0x8a4426), f.bill = rgb(0x33302c), f.leg = rgb(0xb8942e), f.tip = rgb(0x2c211a);
+  }
+  return f;
+}
+static void drawFowl(MB &b, const BeastS &q, bool fine) {
+  const Plumage &k = FOWL[q.kind - AN_FEET];
+  const Feathers c = feathersOf(q.kind, q.coat);
+  const float L = k.L, w = sat(q.wing), t = q.t, H = L * k.high, W_ = L * k.wide, big = L > .5f ? 1.f : 0.f;
+  const bool afloat = q.prop == 1, foot = !afloat && w < .5f, dab = q.pose == BP_FEED && afloat && q.kind == AN_DUCK;
+  const float hip = foot ? k.leg + H * .15f : H * .115f, up = dab ? smooth(0, .5f, t) * smooth(3.4f, 2.8f, fmodf(t, 5)) : 0, tilt = q.pitch + (foot ? q.kind >= AN_CROW ? .42f : .12f : 0) * (1 - w) - 1.25f * up;
+  b.X = mAt(q.p + vec3{0, hip + (afloat ? .010f * sinf(t * 1.7f + q.id) : 0) - up * L * .10f, 0}, q.yaw) * mQuat(qaxis({0, 0, 1}, tilt));
+  if (w > .5f && q.look != 0) b.X = b.X * mQuat(qaxis({1, 0, 0}, q.look * .8f));  // it banks
+  const int seg = fine ? 12 : 6;
+  b.st = S(c.back, M_FUR, 0, 0, 0);
+  auto R = [&](float x, float y, float h, float wd, vec3 col) { return Ring{{x * L, y * H, 0}, {0, h * H, 0}, {0, 0, wd * W_}, col, M_FUR, 0}; };
+  const Ring body[] = {R(-.44f, .055f, .020f, .070f, c.tail), R(-.38f, .040f, .055f, .105f, c.back), R(-.24f, .015f, .118f, .165f, c.flank), R(-.02f, 0, .165f, .212f, c.flank),
+                       R(.20f, -.010f, .172f, .205f, c.chest), R(.37f, .020f, .132f, .150f, c.chest), R(.46f, .055f, .070f, .080f, c.chest)};
+  b.loft(body, 7, seg);
+  const Ring keel[] = {R(-.40f, -.005f, .040f, .080f, c.belly), R(-.10f, -.055f, .125f, .165f, c.belly), R(.22f, -.060f, .125f, .150f, c.belly), R(.38f, -.020f, .080f, .090f, c.belly)};
+  b.loft(keel, 4, seg);
+  {  // tail
+    b.st = S(c.tail, M_FUR, 0, 0, 0);
+    const float fan = lerp(.35f, 1, w) * (q.kind == AN_HAWK ? .16f : .10f) * L / .34f * .34f + W_ * .05f;
+    const vec3 r0{-.40f * L, .06f * H, 0}, e = r0 + vec3{-k.tailL, .10f * k.tailL * (1 - w), 0};
+    b.quad(r0 + vec3{0, 0, W_ * .06f}, r0 - vec3{0, 0, W_ * .06f}, e - vec3{0, 0, fan}, e + vec3{0, 0, fan});
+  }
+  // the neck: a chain that rises from the breast in an S, laid back on the shoulders in sleep, stretched out in flight
+  const bool nap = q.pose == BP_LOAF, preen = q.pose == BP_WASH, feed = q.pose == BP_FEED && !dab;
+  const int N = fine ? 7 : 4;
+  vec3 p{.38f * L, .05f * H, 0};
+  Ring nk[9];
+  float yaw = 0;
+  for (int i = 0; i <= N; i++) {
+    const float s = (float)i / N;
+    float a = lerp(lerp(.55f, 2.05f - .35f * (1 - big), smooth(0, .45f, s)), .75f, smooth(.55f, 1, s));  // forward, up and a little back, forward again
+    if (w > 0) a = lerp(a, .06f, w);
+    if (feed) a = lerp(a, -.95f - .35f * s, smooth(0, .8f, t));
+    if (nap || preen) a = lerp(a, 2.3f + 1.5f * s, smooth(0, 1.2f, t)), yaw = .75f * s * smooth(0, 1.2f, t);
+    if (up > 0) a = lerp(a, .1f, up);
+    const vec3 d{cosf(a) * cosf(yaw), sinf(a), cosf(a) * sinf(yaw) + sinf(q.look * s) * .45f * (1 - w)};
+    if (i) p += norm(d) * (k.neck / N);
+    const float r = lerp(lerp(k.neckR * 1.75f, k.neckR, smooth(0, .4f, s)), k.neckR * .92f, s);
+    const vec3 dn = norm(d), sd = norm(cross(dn, vec3{-dn.y, dn.x, 1e-3f}));
+    nk[i] = {p, norm(cross(sd, dn)) * r, sd * r, s < .16f ? c.chest : s < .34f ? c.ring : c.neck, M_FUR, 0};
+  }
+  b.st = S(c.neck, M_FUR, 0, 0, 0);
+  b.loft(nk, N + 1, fine ? 9 : 5, false);
+  const float hy = q.look * .7f * (1 - w) + (nap || preen ? 2.6f * smooth(0, 1.2f, t) : 0), hp = (feed ? -.95f * smooth(0, .8f, t) : 0) + (preen ? -.4f + .2f * sinf(t * 9) : 0) + q.nod * .6f;
+  const vec3 f = norm(vec3{cosf(hp) * cosf(hy), sinf(hp), cosf(hp) * sinf(hy)}), sd = norm(vec3{-f.z, 0, f.x}), uv_ = cross(sd, f);
+  const float h = k.head;
+  auto at = [&](float x, float y, float z) { return p + f * x + uv_ * y + sd * z; };
+  const Ring hd[] = {{at(-h * .95f, 0, 0), uv_ * (h * .45f), sd * (h * .45f), c.neck, M_FUR, 0},
+                     {at(-h * .4f, h * .10f, 0), uv_ * (h * .92f), sd * (h * .80f), c.head, M_FUR, 0},
+                     {at(h * .25f, h * .10f, 0), uv_ * (h * .90f), sd * (h * .76f), c.head, M_FUR, 0},
+                     {at(h * .85f, -h * .02f, 0), uv_ * (h * .56f), sd * (h * .50f), c.head, M_FUR, 0},
+                     {at(h * 1.1f, -h * .06f, 0), uv_ * (h * .34f), sd * (h * .36f), c.head, M_FUR, 0}};
+  b.loft(hd, 5, fine ? 10 : 6);
+  const float bl = k.bill, bw = k.billW, sharp = q.kind >= AN_CROW ? 1.f : 0.f;
+  const Ring bill[] = {{at(h * .95f, -h * .02f, 0), uv_ * (h * .42f), sd * bw, c.bill, M_FUR, 0},
+                       {at(h * .95f + bl * .5f, -h * .14f, 0), uv_ * (h * lerp(.17f, .28f, sharp)), sd * (bw * lerp(1.02f, .62f, sharp)), c.bill, M_FUR, 0},
+                       {at(h * .95f + bl, -h * lerp(.22f, .30f, sharp) - (q.kind == AN_HAWK ? h * .25f : 0), 0), uv_ * (h * .06f), sd * (bw * lerp(.80f, .12f, sharp)), c.bill, M_FUR, 0}};
+  b.st = S(c.bill, M_FUR, 0, 0, FP_BARE / 255.f);
+  b.loft(bill, 3, fine ? 8 : 4);
+  if (fine) {
+    b.st = S(0x0c0a09, M_PLAIN, .15f);
+    for (float s : {-1.f, 1.f}) b.ball(at(h * .35f, h * .28f, s * h * .66f), {h * .17f, h * .17f, h * .12f}, 7, 5);
+    if (q.kind == AN_GOOSE) {
+      b.st = S(0xd8d3c6, M_FUR, 0, 0, 0);  // the white strap under its chin
+      for (float s : {-1.f, 1.f}) b.ball(at(-h * .15f, -h * .15f, s * h * .55f), {h * .42f, h * .55f, h * .30f}, 8, 6);
+    }
+    if (q.kind == AN_SWAN) {
+      b.st = S(0x161412, M_FUR, 0, 0, FP_BARE / 255.f);
+      b.ball(at(h * .95f, h * .38f, 0), {h * .26f, h * .28f, h * .22f}, 8, 6);
+    }
+  }
+  if (w < .98f)  // wings folded: two shields along the back, their tips crossed over the tail
+    for (float s : {-1.f, 1.f}) {
+      const float z = W_ * s * (1 - w * .3f);
+      const Ring g[] = {{{.27f * L, .055f * H, z * .150f}, {0, .050f * H, 0}, {0, 0, .030f * W_}, c.wing, M_FUR, 0},
+                        {{.08f * L, .060f * H, z * .195f}, {0, .105f * H, 0}, {0, 0, .034f * W_}, c.wing, M_FUR, 0},
+                        {{-.16f * L, .070f * H, z * .165f}, {0, .090f * H, 0}, {0, 0, .032f * W_}, c.tip, M_FUR, 0},
+                        {{-.36f * L, .085f * H, z * .080f}, {0, .048f * H, 0}, {0, 0, .022f * W_}, c.wing, M_FUR, 0},
+                        {{-.50f * L, .095f * H, z * .030f}, {0, .014f * H, 0}, {0, 0, .010f * W_}, c.wing * .6f, M_FUR, 0}};
+      b.st = S(c.wing, M_FUR, 0, 0, 0);
+      if (w < .5f) b.loft(g, 5, fine ? 8 : 5);
+    }
+  if (w > .02f) {
+    const bool soar = q.pose == BP_LEAP;  // on spread wings
+    const float a = soar ? .16f + .03f * sinf(t * 1.3f) : sinf(q.at * TAU) * .80f + .12f, a2 = soar ? .10f : a + sinf(q.at * TAU - .95f) * .55f;
+    for (float s : {-1.f, 1.f}) {
+      auto P = [&](float x, float l1, float l2, float drop) {
+        return vec3{x * k.chord, .07f * H + sinf(a) * l1 + sinf(a2) * l2 - drop, s * (.13f * W_ + cosf(a) * l1 + cosf(a2) * l2)};
+      };
+      const float A = k.span * .44f * w, B = k.span * .56f * w, x0 = .16f * L;
+      auto Q = [&](float x, float l1, float l2, float drop = 0) { return P(x, l1, l2, drop) + vec3{x0, 0, 0}; };
+      const int n = fine ? 4 : 1;
+      b.st = S(c.wing, M_FUR, 0, 0, 0);
+      b.quad(Q(-.72f, 0, 0), Q(.28f, 0, 0), Q(.46f, A, 0), Q(-.62f, A, 0));
+      for (int i = 0; i < n; i++) {  // the hand: flight feathers, spread at the tip
+        const float u0 = (float)i / n, u1 = (float)(i + 1) / n;
+        b.st = S(lerp(c.wing, c.tip, u0 * .8f + .2f), M_FUR, 0, 0, 0);
+        const float f0 = lerp(.46f, .02f, u0 * u0), f1 = lerp(.46f, .02f, u1 * u1), g0 = lerp(-.62f, -.30f, u0), g1 = lerp(-.62f, -.30f, u1);
+        b.quad(Q(g0, A, B * u0), Q(f0, A, B * u0), Q(f1, A, B * u1), Q(g1, A, B * u1 * .96f));
+      }
+    }
+  }
+  if (foot) {
+    b.X = mAt(q.p, q.yaw);
+    b.st = S(c.leg, M_FUR, 0, 0, FP_BARE / 255.f);
+    const float st = k.leg * 1.5f, v = q.v;
+    for (int i = 0; i < 2; i++) {
+      const float s = i ? 1.f : -1.f;
+      float u = q.at + i * .5f;
+      u -= floorf(u);
+      const float x = v > .02f ? (u < .6f ? lerp(.5f, -.5f, u / .6f) : lerp(-.5f, .5f, (u - .6f) / .4f)) * st : 0, y = v > .02f && u > .6f ? sinf(PI * (u - .6f) / .4f) * k.leg * .35f : 0;
+      const vec3 top{-.02f * L, hip - H * .10f, s * W_ * .085f}, ft{x + .02f * L, y + .004f, s * W_ * .10f}, kn = (top + ft) * .5f + vec3{-.16f * k.leg, 0, 0};
+      b.cyl(top, kn, L * .018f, L * .012f, 5, false);
+      b.cyl(kn, ft, L * .012f, L * .010f, 5, false);
+      const float fl = L * (q.kind == AN_SWAN ? .11f : .15f);
+      b.quad(ft + vec3{0, .002f, -.10f * fl}, ft + vec3{0, .002f, .10f * fl}, ft + vec3{fl, .002f, .45f * fl}, ft + vec3{fl, .002f, -.45f * fl});
+    }
+  }
+  b.X = mat4();
+}
+}  // namespace zoo
+// All the skins, and how one animal gets into the picture.
+struct Menagerie {
+  zoo::Hide hide[AN_FEET][3];
+  void init() {
+    for (int k = 0; k < AN_FEET; k++)
+      for (int l = 0; l < 3; l++) zoo::Tailor(k, l, hide[k][l]);
+  }
+  static float size(int kind) { return kind < AN_FEET ? zoo::BEAST[kind].shX - zoo::BEAST[kind].hipX + zoo::BEAST[kind].hipY : zoo::FOWL[kind - AN_FEET].L * 1.25f; }
+  static const char *name(int kind) { return kind < AN_FEET ? zoo::BEAST[kind].name : zoo::FOWL[kind - AN_FEET].name; }
+  // lod: 0 close by .. 2 far off. scale: young and small ones. feet: they are to stand on whatever lies under them
+  void draw(Mesh &o, const BeastS &q, int lod, float scale = 1, bool feet = false, const zoo::Coat *own = nullptr) {
+    using namespace zoo;
+    if (q.kind >= AN_FEET) {
+      MB b(&o);
+      return drawFowl(b, q, !lod);
+    }
+    const Build &k = BEAST[q.kind];
+    const float v = q.v / scale;
+    Stance s = posed(k, q.kind, q.pose, q.t, q.at, v, q.look, q.nod);
+    if (q.mix < 1) s = mixStance(posed(k, q.kind, q.from, q.t + 1.5f, q.at, v, q.look, q.nod), s, q.mix * q.mix * (3 - 2 * q.mix));
+    if (q.kind == AN_DOG && (q.coat % 7) % 2 && s.ear < 1) s.ear = 1.35f + .1f * s.ear;  // every other breed has ears that hang
+    mat4 X = mAt(q.p, q.yaw);
+    if (fabsf(q.pitch) > .01f) X = X * mQuat(qaxis({0, 0, 1}, q.pitch));
+    for (int i = 0; i < 12; i++) X.m[i] *= scale;
+    if (feet && fabsf(q.pitch) < .7f && s.roll < .1f)
+      for (vec3 &f : s.foot) {
+        const vec3 w = xform(X, f);
+        const float up = xform(X, {f.x, 0, f.z}).y, g = W.ground(w.x, w.z, up + .45f * k.hipY * scale).y - up;
+        f.y += clampf(g / scale, -.40f * k.hipY, .45f * k.hipY);
+      }
+    if (s.roll != 0) {
+      const float r = sat(s.roll / 1.38f);
+      X = X * mTrans({0, lerp(k.hipY, k.trunk[4].w * .95f, r), 0}) * mQuat(qaxis({1, 0, 0}, -s.roll)) * mTrans({0, -k.hipY, 0});
+    }
+    Limb j[BO_N];
+    setBones(k, s, j);
+    const float night = gEnv.night();
+    static thread_local Coat made;
+    if (!own) made = coatOf(q.kind, q.coat), own = &made;
+    wear(o, hide[q.kind][lod], j, X, *own, s.puff, lerp(.12f, .75f, night), q.eye / 255.f, s.lid, q.kind == AN_HORSE ? q.prop : q.kind == AN_DEER && q.coat & 1);
+  }
+  // Where the head is, for its voice, its gaze and the shine of its eyes.
+  static vec3 headOf(const BeastS &q, float scale = 1) {
+    using namespace zoo;
+    const Build &k = BEAST[q.kind < AN_FEET ? q.kind : AN_CAT];
+    Limb j[BO_N];
+    setBones(k, posed(k, q.kind, q.pose, q.t, q.at, q.v / scale, q.look, q.nod), j);
+    return xform(mAt(q.p, q.yaw), j[BO_HEAD].o * scale);
+  }
+};
+static Menagerie beasts;
+// An open carriage for a horse: seats face to face, the hood folded back, a lamp on each side. Its middle is two and a half metres behind the horse's.
+struct Coach {
+  GpuMesh body, wheel[2];  // front and rear
+  static constexpr float FRONT = .15f, REAR = -1.55f, HITCH = 2.45f, R0 = .42f, R1 = .58f, SEAT = 1.50f;
+  void make() {
+    Mesh m;
+    MB b(&m);
+    const Finish paint = S(0xffffff, M_CARPAINT, .35f), iron = S(0x17181a, M_METAL, .45f, 0, .4f), hide = S(0x6a1a1c, M_CLOTH, .75f), black = S(0x141414, M_RUBBER, .7f), brass = S(0xa8843c, M_METAL, .3f, 0, .9f);
+    auto sheet = [&](int nu, int nv, const std::function<vec3(float, float)> &f) {  // a curved panel, smooth, seen from both sides
+      const uint32_t v0 = (uint32_t)m.v.size();
+      for (int j = 0; j <= nv; j++)
+        for (int i = 0; i <= nu; i++) {
+          const float u = (float)i / nu, v = (float)j / nv, e = .01f;
+          b.vert(f(u, v), cross(f(std::min(1.f, u + e), v) - f(std::max(0.f, u - e), v), f(u, std::min(1.f, v + e)) - f(u, std::max(0.f, v - e))), {u, v});
+        }
+      for (int j = 0; j < nv; j++)
+        for (int i = 0; i < nu; i++) {
+          const uint32_t a = v0 + j * (nu + 1) + i;
+          b.tri(a, a + 1, a + nu + 2);
+          b.tri(a, a + nu + 2, a + nu + 1);
+        }
+    };
+    auto rim = [](float u) { return 1.36f - .36f * smooth(.08f, .50f, u) + .20f * smooth(.70f, 1, u); };           // upper edge of the tub from back to front
+    auto sill = [](float u) { return .60f + .26f * powf(fabsf(2 * u - 1), 2.6f); };                                // lower edge: hung like a boat
+    auto half_ = [](float u) { return .53f + .08f * sinf(PI * u); };
+    b.st = paint;
+    for (float s : {-1.f, 1.f}) sheet(16, 5, [&](float u, float v) { return vec3{lerp(-2.02f, -.12f, u), lerp(sill(u), rim(u), v), s * (half_(u) + .05f * v)}; });
+    for (float u : {0.f, 1.f}) sheet(8, 4, [&](float w, float v) { return vec3{lerp(-2.02f, -.12f, u) + (u > 0 ? .06f : -.10f) * v + (u > 0 ? .05f : -.05f) * sinf(PI * w), lerp(sill(u), rim(u) + .05f * sinf(PI * w), v), lerp(-1.f, 1.f, w) * (half_(u) + .05f * v)}; });
+    sheet(14, 4, [&](float u, float w) { return vec3{lerp(-2.02f, -.12f, u), sill(u), lerp(-1.f, 1.f, w) * half_(u)}; });
+    b.st = brass;
+    for (float s : {-1.f, 1.f})
+      for (int i = 0; i < 16; i++) {
+        const float u = i / 16.f, w = (i + 1) / 16.f;
+        b.cyl({lerp(-2.02f, -.12f, u), rim(u), s * (half_(u) + .05f)}, {lerp(-2.02f, -.12f, w), rim(w), s * (half_(w) + .05f)}, .012f, .012f, 5, false);
+      }
+    b.st = hide;
+    b.roundBox({-1.62f, .98f, 0}, {.25f, .09f, .51f}, .05f);
+    b.roundBox({-1.93f, 1.20f, 0}, {.06f, .22f, .50f}, .05f);
+    b.roundBox({-.46f, .94f, 0}, {.22f, .08f, .50f}, .05f);
+    b.roundBox({-.22f, 1.10f, 0}, {.05f, .16f, .49f}, .04f);
+    b.st = S(0x3a2a22, M_CLOTH, .9f);
+    b.bbox({-1.38f, .66f, -.50f}, {-.70f, .69f, .50f});
+    // the coachman's box
+    b.st = paint;
+    b.roundBox({.26f, 1.12f, 0}, {.24f, .22f, .44f}, .05f);
+    b.st = hide;
+    b.roundBox({.24f, 1.41f, 0}, {.23f, .06f, .46f}, .04f);
+    b.roundBox({.02f, 1.60f, 0}, {.03f, .13f, .45f}, .03f);
+    b.st = paint;
+    sheet(4, 6, [](float w, float v) { return vec3{.60f + .34f * powf(v, 1.7f), .84f + .62f * v, lerp(-.46f, .46f, w)}; });
+    b.st = S(0x2a2420, M_WOOD, .8f);
+    b.bbox({.44f, .80f, -.45f}, {.92f, .84f, .45f});
+    // hood, folded
+    b.st = black;
+    for (int k = 0; k < 4; k++) {
+      const float r = .10f + .045f * k;
+      sheet(8, 4, [&](float w, float v) { return vec3{-2.05f - .06f * k - r * .9f * sinf(PI * v), 1.37f + .065f * k + r * .55f * cosf(PI * v), lerp(-.63f, .63f, w)}; });
+    }
+    // springs, axles, shafts
+    b.st = iron;
+    for (float x : {FRONT, REAR}) {
+      const float r = x > 0 ? R0 : R1;
+      b.cyl({x, r, -.80f}, {x, r, .80f}, .025f, .025f, 8);
+      for (float s : {-.46f, .46f})
+        for (int i = 0; i < 6; i++) {
+          auto p = [&](int q) { const float u = q / 3.f - 1; return vec3{x + u * .38f, r + .05f + .14f * u * u, s}; };
+          b.cyl(p(i), p(i + 1), .016f, .016f, 5, false);
+        }
+    }
+    b.cyl({REAR, .62f, 0}, {.55f, .74f, 0}, .035f, .03f, 7);
+    b.st = S(0x2c1d14, M_WOOD, .5f);
+    for (float s : {-1.f, 1.f}) {
+      b.cyl({.38f, .72f, s * .30f}, {1.30f, .90f, s * .43f}, .028f, .026f, 7);
+      b.cyl({1.30f, .90f, s * .43f}, {3.20f, 1.10f, s * .40f}, .026f, .018f, 7);
+    }
+    for (float s : {-1.f, 1.f}) {  // lamps
+      b.st = brass;
+      b.cyl({.02f, 1.12f, s * .60f}, {.02f, 1.12f, s * .74f}, .012f, .012f, 5);
+      b.box({.02f, 1.13f, s * .74f}, {.055f, .012f, .055f});
+      b.cyl({.02f, 1.30f, s * .74f}, {.02f, 1.38f, s * .74f}, .065f, .012f, 8);
+      b.st = S(0xffd890, M_PLAIN, .15f, .16f);
+      b.box({.02f, 1.22f, s * .74f}, {.045f, .08f, .045f});
+    }
+    for (int k = 0; k < 2; k++) {  // mudguards
+      b.st = black;
+      const float x = k ? REAR : FRONT, r = (k ? R1 : R0) + .07f;
+      for (float s : {-1.f, 1.f}) sheet(10, 1, [&](float u, float v) { const float a = PI * lerp(.12f, .88f, u); return vec3{x + cosf(a) * r, (k ? R1 : R0) + sinf(a) * r, s * lerp(.68f, .86f, v)}; });
+    }
+    body.upload(m);
+    for (int k = 0; k < 2; k++) {
+      Mesh w;
+      MB q(&w);
+      const float r = k ? R1 : R0;
+      const int n = 28;
+      auto ring = [&](float a, float b_, float z, Finish f) {  // a hoop between two radii, z thick to either side
+        q.st = f;
+        for (int i = 0; i < n; i++) {
+          const float t0 = TAU * i / n, t1 = TAU * (i + 1) / n;
+          auto P = [&](float t, float rr, float zz) { return vec3{cosf(t) * rr, sinf(t) * rr, zz}; };
+          q.quad(P(t0, b_, z), P(t1, b_, z), P(t1, b_, -z), P(t0, b_, -z));
+          q.quad(P(t0, a, -z), P(t1, a, -z), P(t1, a, z), P(t0, a, z));
+          q.quad(P(t0, a, z), P(t1, a, z), P(t1, b_, z), P(t0, b_, z));
+          q.quad(P(t1, a, -z), P(t0, a, -z), P(t0, b_, -z), P(t1, b_, -z));
+        }
+      };
+      ring(r * .90f, r * .965f, .022f, S(0xffffff, M_CARPAINT, .4f));
+      ring(r * .965f, r, .018f, S(0x15161a, M_RUBBER, .8f));
+      q.st = S(0xffffff, M_CARPAINT, .4f);
+      for (int i = 0; i < 12; i++) {
+        const float a = TAU * i / 12;
+        q.cyl({cosf(a) * .05f, sinf(a) * .05f, 0}, {cosf(a) * r * .91f, sinf(a) * r * .91f, 0}, .016f, .012f, 6, false);
+      }
+      q.cyl({0, 0, -.07f}, {0, 0, .07f}, .06f, .06f, 12);
+      q.st = S(0xa8843c, M_METAL, .3f, 0, .9f);
+      q.cyl({0, 0, -.10f}, {0, 0, .10f}, .030f, .030f, 10);
+      wheel[k].upload(w);
+    }
+  }
+  static vec4 paint(int id) {
+    static const unsigned C[] = {0xe9e5da, 0x5a1218, 0x16301f, 0x1c2440};
+    const vec3 c = rgb(C[id % 4]);
+    return {c.x, c.y, c.z, 1};
+  }
+  // p: on the ground below its middle. turned: how far the wheels have come, metres
+  void draw(vec3 p, float yaw, float turned, int id) const {
+    const mat4 X = mAt(p, yaw);
+    const vec4 c = paint(id);
+    R.inst(&body, X, c);
+    for (int k = 0; k < 2; k++)
+      for (float s : {-.76f, .76f}) R.inst(&wheel[k], X * mTrans({k ? REAR : FRONT, k ? R1 : R0, s}) * mQuat(qaxis({0, 0, 1}, -turned / (k ? R1 : R0))), c);
+  }
+};
+static Coach coach;
+// ============================================================================
 //  8. AUDIO
 //     Every sound is synthesised by this file. One-shots, voices and the 48-bar
 //     boom-bap tape are rendered into memory by worker threads at start-up;
@@ -40081,6 +41465,16 @@ enum Sfx {
   SX_CLINK,
   SX_THUP,
   SX_PLANK,
+  SX_MEOW,  // animals, up to SX_HAWK; dogs, pigeons and gulls are above
+  SX_PURR,
+  SX_HISS,
+  SX_CHITTER,
+  SX_QUACK,
+  SX_HONK,
+  SX_SNORT,
+  SX_HOOF,
+  SX_CROW,
+  SX_HAWK,
   SX_VOX,  // recorded lines, one id each
   SX_VOX_END = SX_VOX + 160,
   SX_N
@@ -41259,6 +42653,41 @@ struct Noises : Foley {
     m.say(w, at, s, {hz, size, rate, .05f, swing}, amp);
   }
 
+  // The throat of an animal: a glottal pulse, or for the hoarse ones a crowded, saturated one, whose pitch goes through the points of tone, pushed through formants
+  // that glide between vowels. size: how much shorter the throat is than a man's; rough: how much the voice breaks.
+  void call(Wave &w, float at, float dur, std::initializer_list<float> tone, std::initializer_list<int> vow, float size, float amp, float breath, float rough = 0, float fall_ = .55f) {
+    static const Vowel V[] = {{790, 1230, 2550}, {540, 1850, 2500}, {310, 2250, 3000}, {500, 900, 2450}, {340, 830, 2300}, {700, 1650, 2450}};
+    const float *f = tone.begin();
+    const int *v = vow.begin(), nf = (int)tone.size(), nv = (int)vow.size();
+    Svf F[3];
+    float ph = r.f(), prev = 0, jit = 0;
+    const size_t i0 = (size_t)(at * SR), n = (size_t)(dur * SR);
+    for (size_t i = 0; i < n && i0 + i < w.size(); i++) {
+      const float u = (float)i / n;
+      if (i % 32 == 0) {
+        const float x = u * (nv - 1);
+        const int a = std::min((int)x, std::max(0, nv - 2)), b = std::min(a + 1, nv - 1);
+        const float k = smooth(0, 1, x - a);
+        F[0].set(lerp(V[v[a]].f1, V[v[b]].f1, k) * size, 5);
+        F[1].set(lerp(V[v[a]].f2, V[v[b]].f2, k) * size, 7);
+        F[2].set(lerp(V[v[a]].f3, V[v[b]].f3, k) * size, 8);
+        jit = .96f * jit + (.010f + .10f * rough) * nz();
+      }
+      const float y = u * (nf - 1);
+      const int c = std::min((int)y, std::max(0, nf - 2));
+      const float hz = lerp(f[c], f[std::min(c + 1, nf - 1)], smooth(0, 1, y - c)) * (1 + jit);
+      ph += hz / SR;
+      ph -= floorf(ph);
+      const float g = ph < .42f ? .5f - .5f * cosf(PI * ph / .42f) : ph < .60f ? cosf(PI * .5f * (ph - .42f) / .18f) : 0;
+      float src = (g - prev) * SR / hz * .16f;
+      prev = g;
+      if (rough > 0) src = tanhf(src * (1 + 3 * rough)) * (1 + rough * .8f * osc(ph * .5f));  // every other pulse is weaker: hoarse
+      src += nz() * breath * (.35f + .65f * g);
+      const float e = smooth(0, .07f, u) * smooth(1, fall_, u);
+      w[i0 + i] += (F[0].bp(src) + .75f * F[1].bp(src) + .40f * F[2].bp(src)) * e * amp;
+    }
+  }
+
   std::vector<Wave> city(int kind) {
     std::vector<Wave> out;
     auto add = [&](Wave w, float pk) {
@@ -42002,6 +43431,150 @@ struct Noises : Foley {
           }
           room(w, .15f);
           add(w, .7f);
+        }
+        break;
+      case SX_MEOW:  // asking, short, long and plaintive, a small one, and the trill of a cat that greets
+        for (int v = 0; v < 5; v++) {
+          Wave w = len(1.15f);
+          const float z = v == 3 ? 2.35f : 1.95f, h = v == 3 ? 1.35f : 1;
+          if (v == 4) {
+            for (int k = 0; k < 9; k++) call(w, k * .036f, .032f, {430.f + k * 14, 470.f + k * 14}, {V_U, V_E}, z, .7f, .05f);
+            call(w, .32f, .30f, {560, 700, 620}, {V_E, V_AE, V_A}, z, .8f, .05f);
+          } else if (v == 1)
+            call(w, 0, .42f, {520, 690, 560}, {V_I, V_AE, V_U}, z, 1, .06f);
+          else if (v == 2)
+            call(w, 0, 1.05f, {450, 640, 600, 420}, {V_I, V_AE, V_A, V_O, V_U}, z, 1, .07f, .08f);
+          else
+            call(w, 0, .68f, {500 * h, 720 * h, 640 * h, 470 * h}, {V_I, V_AE, V_A, V_U}, z, 1, .06f);
+          room(w, .08f);
+          add(w, .55f);
+        }
+        break;
+      case SX_PURR:  // some 26 small knocks a second, breathing out and in, with hardly a gap
+        for (int v = 0; v < 3; v++) {
+          Wave w = len(2.5f);
+          float ph = 0;
+          Svf a, b, c;
+          for (size_t i = 0; i < w.size(); i++) {
+            const float t = i / SR, br = fmodf(t, 1.25f), in = smooth(.66f, .72f, br), hz = lerp(26.5f, 23.f, in) + v;
+            if (i % 32 == 0) a.set(lerp(150, 210, in), 2.2f), b.set(lerp(430, 620, in), 1.4f), c.set(lerp(1500, 2300, in), .9f);
+            ph += hz / SR;
+            ph -= floorf(ph);
+            const float k = expf(-ph * 7.5f), x = nz() * k + (ph < .06f ? sinf(PI * ph / .06f) * 1.2f : 0), e = smooth(0, .06f, br) * smooth(1.25f, 1.17f, br) * (1 - .75f * smooth(.60f, .66f, br) * smooth(.76f, .70f, br));
+            w[i] = (a.bp(x) * 1.5f + b.bp(x) * .8f + c.bp(x) * lerp(.18f, .30f, in)) * e * lerp(1, .8f, in);
+          }
+          add(w, .5f);
+        }
+        break;
+      case SX_HISS:
+        for (int v = 0; v < 3; v++) {
+          Wave w = len(.95f);
+          Svf a, b;
+          for (size_t i = 0; i < w.size(); i++) {
+            const float t = i / SR;
+            if (i % 32 == 0) a.set(3300 + 900 * smooth(0, .3f, t) + 180 * v, 1.1f), b.set(7200, .8f);
+            const float x = nz(), e = smooth(0, .035f, t) * smooth(.62f + .1f * v, .2f, t);
+            w[i] = (a.bp(x) + .7f * b.bp(x)) * e;
+          }
+          if (v) burst(w, 0, 2100, 1.2f, 60, 1.4f, .002f);  // it spits first
+          add(w, .5f);
+        }
+        break;
+      case SX_CHITTER:  // a squirrel scolding, a raccoon, a rat
+        for (int v = 0; v < 6; v++) {
+          Wave w = len(1.5f);
+          if (v < 2) {
+            float t = 0;
+            for (int k = 0; k < 7; k++) {
+              call(w, t, .055f, {1700, 2300, 1300}, {V_AE, V_A}, 2.6f, .9f - .06f * k, .25f, .35f, .4f);
+              t += .115f + .012f * k;
+            }
+            if (v) call(w, t + .05f, .34f, {1500, 1750, 1250}, {V_AE, V_A, V_O}, 2.4f, .8f, .22f, .5f);
+          } else if (v < 4) {
+            for (int k = 0; k < 16 + v * 2; k++) call(w, k * .052f, .045f, {620.f + 40 * (k % 5), 820.f + 30 * (k % 3), 600}, {V_E, V_AE}, 1.9f, .45f + .4f * sinf(PI * k / 20.f), .12f, .25f, .4f);
+          } else
+            for (int k = 0; k < 3 + v % 2 * 2; k++) sweep(w, k * (.11f + .03f * (v & 1)), .055f, 4300 + 500 * (k & 1), 6200, .7f, .5f, .05f);
+          room(w, .06f);
+          add(w, .5f);
+        }
+        break;
+      case SX_QUACK:
+        for (int v = 0; v < 4; v++) {
+          Wave w = len(1.7f);
+          float t = 0;
+          for (int k = 0; k < (v ? 3 + v : 1); k++) {
+            const float d = k ? .15f : .24f, f = 300 - 14 * k - 10 * v;
+            call(w, t, d, {f * .92f, f * 1.08f, f * .84f}, {V_AE, V_AE, V_E}, 1.42f, 1 - .13f * k, .10f, .42f, .5f);
+            t += d + .075f;
+          }
+          room(w, .10f);
+          add(w, .55f);
+        }
+        break;
+      case SX_HONK:  // a goose: the voice jumps up in the middle
+        for (int v = 0; v < 4; v++) {
+          Wave w = len(1.65f);
+          for (int k = 0; k < 1 + v % 3; k++) {
+            const float t = k * .52f, f = 300 + 22 * v;
+            call(w, t, .13f, {f, f * 1.15f}, {V_O, V_A}, 1.15f, .55f, .06f, .3f, .9f);
+            call(w, t + .11f, .30f, {f * 1.9f, f * 2.05f, f * 1.7f}, {V_A, V_AE, V_O}, 1.25f, 1, .05f, .28f, .5f);
+          }
+          room(w, .16f);
+          add(w, .55f);
+        }
+        break;
+      case SX_SNORT:
+        for (int v = 0; v < 3; v++) {
+          Wave w = len(1.25f);
+          Svf a, b;
+          float ph = 0;
+          for (size_t i = 0; i < w.size(); i++) {
+            const float t = i / SR, d = .75f + .12f * v;
+            if (i % 32 == 0) a.set(420 + 500 * smooth(0, .15f, t) - 260 * smooth(.2f, d, t), .9f), b.set(2100 - 700 * t, .8f);
+            ph += lerp(25, 13, sat(t / d)) / SR;
+            const float x = nz(), flap = .35f + .65f * powf(.5f + .5f * osc(ph), 2.f), e = smooth(0, .05f, t) * smooth(d, d * .45f, t);
+            w[i] = (a.bp(x) * 1.5f + .6f * b.bp(x)) * flap * e;
+          }
+          room(w, .08f);
+          add(w, .6f);
+        }
+        break;
+      case SX_HOOF:  // iron on stone
+        for (int v = 0; v < 6; v++) {
+          Wave w = len(.24f);
+          const float k = .92f + .035f * v;
+          mode(w, 0, 172 * k, 48, .7f);
+          mode(w, 0, 890 * k, 62, 1);
+          mode(w, 0, 1330 * k, 74, .7f);
+          mode(w, .001f, 2240 * k, 105, .35f);
+          burst(w, 0, 1900 * k, .8f, 170, .7f, .0004f);
+          burst(w, .004f, 520, .7f, 70, .3f, .001f);
+          add(w, .7f);
+        }
+        break;
+      case SX_CROW:
+        for (int v = 0; v < 4; v++) {
+          Wave w = len(1.9f);
+          for (int k = 0; k < 2 + v % 3; k++) call(w, k * .47f, .30f + .03f * (v & 1), {470.f + 20 * v, 560.f + 18 * v, 430}, {V_AE, V_A, V_A}, 1.55f, 1 - .1f * k, .22f, .62f, .55f);
+          room(w, .18f);
+          add(w, .55f);
+        }
+        break;
+      case SX_HAWK:
+        for (int v = 0; v < 2; v++) {
+          Wave w = len(2.3f);
+          float ph = 0;
+          Svf s;
+          for (size_t i = 0; i < w.size(); i++) {
+            const float t = i / SR, u = t / (1.75f + .2f * v), f = (2350 + 950 * smooth(0, .16f, u) - 1350 * powf(sat((u - .2f) / .8f), 1.2f)) * (1 + .010f * osc(t * 31));
+            if (u > 1) break;
+            ph += f / SR;
+            if (i % 32 == 0) s.set(f * 1.4f, 1.1f);
+            const float x = tanhf(1.9f * osc(ph) + .8f * osc(ph * 2 + .15f) + (.35f + .5f * u) * nz());
+            w[i] = (s.bp(x) + .35f * x) * smooth(0, .05f, u) * smooth(1, .55f, u);
+          }
+          room(w, .2f);
+          add(w, .5f);
         }
         break;
       case SX_PAGER: {
@@ -52479,10 +54052,6 @@ static void drawFar(MB &b, const Skel &s, const Look &L) {
     b.box(j[J_CHEST] - f * .19f - up * .06f, {.09f, .19f, .09f});
   }
 }
-static vec3 petCoat(int id) {
-  static const unsigned c[] = {0x8a5c34, 0x2a2420, 0xb09468, 0xc8bca8, 0x5a4030, 0xa8743c};
-  return rgb(c[(unsigned)id % 6]);
-}
 static float petSize(int id) {
   static const float s[] = {1.f, .92f, .55f, .62f, 1.12f, .5f};
   return s[(unsigned)id * 7 % 6];
@@ -52664,50 +54233,12 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
 }
 
 static void dog(MB &b, const NpcS &n, bool fine) {
-  const int id = n.id;
-  const float s = petSize(id), ph = n.petPh;
-  const vec3 c = petCoat(id), dk = c * .7f;
-  const bool small = s < .7f;
-  b.X = mAt(n.pet, n.petYaw) * mQuat({0, 0, 0, 1});
-  for (int k = 0; k < 12; k++) b.X.m[k] *= s;
-  auto G = [&](float x, float y, float h, float w, vec3 col) { return Ring{{x, y, 0}, {0, h, 0}, {0, 0, w}, col, M_CLOTH, .9f}; };
-  const int seg = fine ? 9 : 5;
-  float bob = .008f * sinf(ph * 2), nod = .02f * sinf(ph);
-  Ring body[] = {G(-.33f, .46f + bob, .03f, .04f, dk),  G(-.29f, .455f + bob, .085f, .075f, c), G(-.10f, .45f + bob, .09f, .085f, c),
-                 G(.12f, .445f - bob, .115f, .095f, c), G(.26f, .475f - bob, .095f, .080f, c),  G(.36f, .56f - bob + nod * .4f, .070f, .055f, c)};
-  b.loft(body, 6, seg);
-  float hy = .64f - bob + nod;
-  Ring head[] = {G(.34f, hy, .05f, .05f, c), G(.40f, hy + .01f, .072f, .064f, c), G(.47f, hy, .062f, .055f, c),
-                 G(.51f, hy - .025f, .036f, .036f, small ? c : dk), G(.60f, hy - .035f, .028f, .028f, dk)};
-  b.loft(head, 5, seg);
-  if (fine) {
-    b.st = S(0x141210, M_PLAIN, .3f);
-    b.ball({.61f, hy - .02f, 0}, {.014f, .012f, .014f}, 6, 4);
-    for (float z : {-.036f, .036f}) b.ball({.485f, hy + .03f, z}, {.009f, .009f, .007f}, 5, 4);
-  }
-  for (float z : {-1.f, 1.f}) {
-    b.st = S(dk, M_CLOTH, .9f);
-    vec3 r{.39f, hy + .06f, z * .045f};
-    if (id & 1)
-      b.quad(r, r + vec3{.05f, 0, z * .012f}, r + vec3{.035f, -.10f, z * .035f}, r + vec3{-.01f, -.08f, z * .03f});
-    else
-      b.cyl(r - vec3{0, .02f, 0}, r + vec3{-.012f, .075f, z * .012f}, .024f, .003f, 4, false);
-  }
-  for (int q = 0; q < 4; q++) {
-    bool front = q < 2;
-    float z = q & 1 ? .055f : -.055f, a = ph + (q == 0 || q == 3 ? 0 : PI), x = front ? .23f : -.24f, sw = sinf(a) * .11f, up = std::max(0.f, cosf(a)) * .05f;
-    b.st = S(c * .92f, M_CLOTH, .9f);
-    vec3 h{x, .42f, z}, f{x + sw, .02f + up, z}, k{x + sw * .5f + (front ? .015f : -.045f), .22f + up * .5f, z};
-    b.cyl(h, k, .042f, .026f, fine ? 6 : 4, false);
-    b.cyl(k, f, .026f, .018f, fine ? 6 : 4, false);
-    if (fine) b.box(f + vec3{.012f, -.005f, 0}, {.028f, .014f, .019f});
-  }
-  b.st = S(c, M_CLOTH, .9f);
-  float wag = sinf(ph * .9f + n.phase * 3) * .06f;
-  b.cyl({-.32f, .49f, 0}, {-.46f, .60f, wag}, .022f, .010f, 5, false);
-  b.st = S(0xa02a20, M_CLOTH, .6f);
-  b.cyl({.315f, .53f, 0}, {.345f, .57f, 0}, .078f, .072f, 8, false);
-  b.X = mat4();
+  BeastS q;
+  q.kind = AN_DOG, q.id = n.id, q.coat = (uint8_t)(n.id * 5 % 7);
+  q.p = n.pet, q.yaw = n.petYaw, q.at = n.petPh, q.v = n.petV, q.t = gTime + n.id;
+  q.pose = q.from = n.petV < .05f && fmodf(q.t, 17) < 6 ? BP_FEED : BP_GO;  // left to itself it sniffs at the ground
+  q.look = .5f * sinf(gTime * .7f + n.id) * (n.petV < .3f);
+  beasts.draw(*b.out, q, fine ? 0 : 1, petSize(n.id), fine);
 }
 static void leash(MB &b, vec3 a, vec3 c) {
   b.st = S(0x7a2420, M_CLOTH, .7f);
@@ -54897,8 +56428,7 @@ struct Life {
       W.collide(n.pet, .17f, .3f, .6f, nn);
       n.pet.y = damp(n.pet.y, W.ground(n.pet.x, n.pet.z, n.p.y + .5f).y, 14, dt * 4);
     }
-    n.petPh += n.petV * dt * 7.6f / petSize(n.id);
-    if (n.petV < .05f) n.petPh += dt * .4f;
+    n.petPh += n.petV * dt / (petSize(n.id) * zoo::strideOf(zoo::BEAST[AN_DOG], std::max(.1f, n.petV / petSize(n.id))));  // in whole steps
   }
 
   // Returns true when the player ran into him.
@@ -56050,6 +57580,7 @@ struct Life {
       o.pet = n.pet;
       o.petYaw = n.petYaw;
       o.petPh = n.petPh;
+      o.petV = n.petV;
       o.a = n.a;
       o.b = n.b;
       if (n.rag >= 0) {
@@ -56164,7 +57695,8 @@ struct Life {
       k.speed = o.kit & FG_STILL ? 0 : o.kit & FG_RUN ? 4.5f : o.kit & FG_JOG ? 3.1f : 1.4f;
       k.pet = k.p + l.d * .9f - side(l.d) * .5f;
       k.petYaw = k.yaw;
-      k.petPh = o.s * 7.6f;
+      k.petV = k.speed;
+      k.petPh = o.s / (petSize(o.id) * zoo::strideOf(zoo::BEAST[AN_DOG], std::max(.1f, k.speed / petSize(o.id))));
       const bool far = L * zoom >= 58;
       who.push_back({k, &w, far ? 3 : 2, far ? 1e9f : L, k.kit && L * zoom < 80, Skel()});
     }
@@ -64145,6 +65677,1080 @@ struct Lots {
 };
 static Lots lots;
 // ============================================================================
+//  26. ANIMALS: HOW THEY LIVE
+//     Where they are about, what they do there, what frightens them and what
+//     they say.
+// ============================================================================
+
+// What a kind is like. walk, trot, run: metres a second; shy: how near somebody may come at a walk; wide: how much room it needs; up: what it jumps onto;
+// seen: from further off nobody makes it out, so it may come and go there
+struct Nature {
+  float walk, trot, run, shy, wide, up, seen;
+};
+static const Nature NATURE[AN_N] = {{.62f, 1.9f, 7.6f, 1.3f, .11f, 1.45f, 46},  {1.05f, 2.7f, 8.5f, .8f, .18f, .6f, 95},  {.55f, 1.5f, 4.4f, 3.2f, .05f, .35f, 26},
+                                    {.34f, 1.2f, 2.8f, 3.0f, .04f, .30f, 20},   {.44f, 1.4f, 4.4f, 3.2f, .13f, 1.2f, 50}, {.90f, 2.5f, 9.5f, 13, .15f, 1.1f, 80},
+                                    {.60f, 2.2f, 8.5f, 7, .07f, .4f, 44},       {1.15f, 3.4f, 13, 20, .30f, 1.3f, 170},   {1.55f, 3.3f, 7, 0, .45f, 0, 250},
+                                    {.30f, .55f, 9, 5, .10f, 0, 60},            {.34f, .60f, 11, 4, .15f, 0, 90},         {.36f, .65f, 12, 3, .20f, 0, 120},
+                                    {.35f, .9f, 9, 7, .08f, 0, 50},             {.30f, .5f, 11, 25, .10f, 0, 130}};
+struct Fauna {
+  enum Doing : uint8_t { DO_REST, DO_GO, DO_FLEE, DO_HIDE, DO_LEAP, DO_STALK, DO_GREET, DO_CLIMB, DO_SWIM, DO_FLY, DO_STAND, DO_HAUL };
+  struct Beast {
+    bool on = false;
+    int id = 0, kind = 0;
+    uint8_t coat = 0;
+    Doing doing = DO_REST, then = DO_REST;        // then: what comes after a leap
+    vec3 p, v, home, goal, foe, a, b;             // foe: what it runs from; a, b: from where to where it leaps
+    float yaw = 0, sp = 0, want = 0, at = 0, pitch = 0;
+    int pose = BP_GO, was = BP_GO, next = BP_SIT;  // next: how it settles once it has arrived
+    float poseT = 0, mix = 1, t = 0, fear = 0, think = 0, look = 0, nod = 0, eyeT = 0, sayT = 5, stuck = 0, airT = 0, air = 0, lift = 0, turn = 0, wary = 0;
+    vec3 eye, last;
+    int car = -1, tree = -1;                       // it sits on, or hides under, this car; the trunk it climbs
+    uint32_t gen = 0;
+    bool high = false, under = false, tame = false;  // high: up on something; under: below a car; tame: likes people
+    float tall = 0, round = 0;                     // on a trunk: how high, and where round it
+    bool own = false;                              // belongs to a place: the pond, the stand of the carriages
+    int lead = -1;                                 // whom it follows; for a carriage horse which stand is its own
+    float wing = 0, way = 0;                       // how far the wings are open; a carriage: metres it has rolled
+    int link = -1;                                 // the piece of the park loop it trots along, and how far
+    float along = 0;
+    vec3 axle;                                     // where the hind wheels of its carriage are
+  };
+  Beast b[BEAST_N];
+  Rng r{717};
+  int ids = 0;
+  long tick = 0;
+  vec3 me{1e6f, 0, 1e6f}, mv;
+  float still = 0;  // how long he has stood quietly
+  int fled = 0;     // for the tests: how many were frightened, and how near a car ever came to one
+  float closest = 1e9f;
+
+  // ---- what the place is like ----
+  static float yawOf(vec3 d) { return atan2f(d.z, d.x); }
+  static bool lane(vec3 p) { return gMap.nearest(p, nullptr, {0, 0, 0}, true, 2.4f) >= 0; }  // where cars drive
+  static float floorAt(vec3 p, float step) { return W.ground(p.x, p.z, p.y + step).y; }
+  static bool room(vec3 a, vec3 c, float up = .24f) {  // nothing in the way from a to c, for something that steps over what is lower than up
+    const vec3 d = flat(c - a);
+    const float L = len(d);
+    return L < .05f || W.ray(a + vec3{0, up, 0}, d / L, L, true) >= L;
+  }
+  static bool parked(const Vehicle &c) { return c.on && c.mode == VM_PARKED && c.s().cls == VC_CAR && c.driver < 0 && dot(c.v, c.v) < .01f && c.up().y > .97f && c.fireT <= 0 && !c.wrecked && !c.siren; }
+  bool peopleNear(vec3 p, float R) const {
+    for (const auto &n : life.folk())
+      if (n.on && len(n.p - p) < R) return true;
+    return false;
+  }
+  // Somewhere to stroll to: along walls rather than across the open, never in the roadway, and not far from home.
+  bool stroll(const Beast &q, float near_, float far_, float leash, vec3 &out) {
+    float best = -1e9f;
+    const float up = std::min(NATURE[q.kind].up, .35f);
+    for (int k = 0; k < 9; k++) {
+      const float a = q.yaw + (k < 5 ? r.r(-1.1f, 1.1f) : r.r(-PI, PI)), L = r.r(near_, far_);
+      vec3 g = q.p + yawDir(a) * L;
+      const Ground f = W.ground(g.x, g.z, q.p.y + .7f);
+      g.y = f.y;
+      if (fabsf(g.y - q.p.y) > .8f || f.n.y < .75f || g.y < waterY(g.x, g.z) + .05f || len(flat(g - q.home)) > leash || lane(g) || !Life::openGround(g) || !room(q.p, g, std::max(.2f, up))) continue;
+      float wall = 1e9f;
+      for (float e : {0.f, PI / 2, PI, -PI / 2}) wall = std::min(wall, W.ray(g + vec3{0, .3f, 0}, yawDir(e), 2, true));
+      const float s = r.r(0, 1) - .55f * std::min(wall, 2.f) - (peopleNear(g, 1.6f) ? 1.5f : 0) - (len(flat(g - me)) < 2.5f && !q.tame ? 1 : 0);
+      if (s > best) best = s, out = g;
+    }
+    return best > -1e8f;
+  }
+  // Something flat to jump onto: a step, a wall, a bin, a planter, or the bonnet of a parked car, still warm. foot: where it jumps from
+  struct Perch {
+    vec3 at, foot;
+    int car = -1;
+    float score = -1e9f;
+  };
+  Perch perch(const Beast &q, float R, float lo, float hi) {
+    Perch o;
+    int looked = 0;
+    auto offer = [&](vec3 at, int car, float worth) {
+      const float s = worth + r.r(0, .8f) - .07f * len(flat(at - q.p));
+      if (s <= o.score || peopleNear(at, 1.4f) || W.ray(at + vec3{0, .03f, 0}, {0, 1, 0}, .5f, true) < .5f) return;
+      const vec3 to = flat(q.p - at);
+      const float a0 = yawOf(to);
+      for (float e : {0.f, .7f, -.7f, 1.5f, -1.5f}) {  // from which side it can be reached
+        const vec3 d = yawDir(a0 + e);
+        for (float l : {.55f, .95f, 1.35f}) {
+          vec3 f = at + d * l;
+          f.y = floorAt({f.x, at.y - .1f, f.z}, 0);
+          if (at.y - f.y < lo * .5f || at.y - f.y > hi + .1f || !Life::openGround(f) || life.carAt(f, .12f) >= 0) continue;
+          if (W.ray(f + vec3{0, at.y - f.y + .12f, 0}, d * -1.f, l - .1f, true) < l - .12f || !room(q.p, f, .24f)) break;
+          o = {at, f, car, s};
+          return;
+        }
+      }
+    };
+    W.near(q.p.x, q.p.z, R, [&](int, const Solid &s) {
+      const float h = s.yb - q.p.y;
+      if ((s.t != SOL_BOX && s.t != SOL_CYL) || h < lo || h > hi || s.yb < s.y0 || ++looked > 60) return looked > 60;
+      if (s.prop >= 0) {
+        const int k = W.props[s.prop].kind;
+        if (k != PR_DUMPSTER && k != PR_NEWSBOX && k != PR_NEWS2 && k != PR_NEWS3 && k != PR_NEWS4 && k != PR_BENCH && k != PR_PLANTER && k != PR_JERSEY) return false;
+      }
+      const float hz = s.t == SOL_CYL ? s.hx : s.hz;
+      if (std::min(s.hx, hz) < .10f) return false;
+      float u, v;
+      s.local(q.p.x, q.p.z, u, v, 1);
+      const float mu = std::max(0.f, s.hx - .16f), mv_ = std::max(0.f, hz - .16f);
+      u = clampf(u + r.r(-.8f, .8f), -mu, mu), v = clampf(v + r.r(-.8f, .8f), -mv_, mv_);
+      const vec3 at{s.cx + u * s.cs - v * s.sn, s.yb, s.cz + u * s.sn + v * s.cs};
+      if (fabsf(W.ground(at.x, at.z, s.yb + .3f).y - s.yb) < .02f) offer(at, -1, h > .5f ? .35f : 0);
+      return false;
+    });
+    for (const auto &c : cars.v) {
+      if (!parked(c) || len(c.p - q.p) > R) continue;
+      const float x = c.s().half.x * (bodyTop(c.kind, c.s().half.x * .6f) < c.s().cy + c.s().half.y * .6f ? .60f : 0.f);
+      const vec3 at = c.at({x, bodyTop(c.kind, x), r.r(-.35f, .35f)});
+      if (at.y - q.p.y < hi) offer(at, c.id, .75f);
+    }
+    return o;
+  }
+  // Where to when frightened: under a parked car, up onto something, or simply far away.
+  // Off the roadway: the nearest pavement, yard or lawn. Returns false if it stands on one.
+  bool offRoad(Beast &q, float sp) {
+    if (!lane(q.p)) return false;
+    for (float R = 1.5f; R < 16; R += 1.5f)
+      for (int k = 0; k < 12; k++) {
+        vec3 g = q.p + yawDir(q.yaw + (k & 1 ? 1 : -1) * k * TAU / 24) * R;
+        g.y = W.ground(g.x, g.z, q.p.y + .5f).y;
+        if (lane(g) || !Life::openGround(g) || !room(q.p, g, .3f)) continue;
+        q.next = BP_SIT, q.home = g;
+        go(q, g, sp);
+        return true;
+      }
+    return false;
+  }
+  bool refuge(Beast &q) {
+    const Nature &n = NATURE[q.kind];
+    const vec3 off = norm(flat(q.p - q.foe) + vec3{1e-3f, 0, 0});
+    float best = -1e9f;
+    q.under = false, q.car = -1, q.tree = -1;
+    if (q.kind == AN_CAT || q.kind == AN_RAT)
+      for (const auto &c : cars.v) {
+        if (!parked(c) || c.s().cy - c.s().half.y < .14f) continue;
+        const vec3 e = flat(c.p - q.p);
+        const float L = len(e);
+        if (L > 14 || fabsf(c.p.y - q.p.y) > .5f) continue;
+        const float s = 6 - L * .5f + 3.5f * dot(e / std::max(L, .1f), off) + r.r(0, 1);
+        if (s > best) best = s, q.goal = c.at({c.s().half.x * r.r(-.35f, .35f), 0, 0}), q.goal.y = c.p.y, q.under = true, q.car = c.id, q.gen = c.gen;
+      }
+    if (q.kind == AN_SQUIRREL)
+      if (const int t = trunk(q.p, 16, &q.foe); t >= 0) {
+        q.tree = t, q.goal = {W.sol[t].cx, q.p.y, W.sol[t].cz};
+        return true;
+      }
+    for (int k = 0; k < 14; k++) {
+      const float a = yawOf(off) + r.r(-1, 1) * (.3f + k * .16f), L = r.r(7, 15) * (n.run > 9 ? 1.8f : 1);
+      vec3 g = q.p + yawDir(a) * L;
+      const Ground f = W.ground(g.x, g.z, q.p.y + 1.2f);
+      g.y = f.y;
+      if (g.y < waterY(g.x, g.z) + .05f || f.n.y < .6f || lane(g)) continue;
+      const float s = 3 * dot(norm(flat(g - q.p)), off) + (room(q.p, g, .3f) ? 1.5f : 0) + r.r(0, .7f) - (fabsf(g.y - q.p.y) > 1.5f ? 2 : 0);
+      if (s > best) best = s, q.goal = g, q.under = false, q.car = -1;
+    }
+    if (best < -1e8f) q.goal = q.p + off * 8;
+    return true;
+  }
+  static bool isTrunk(const Solid &s) { return s.t == SOL_CYL && s.R > 0; }
+  static float toBark(const Beast &q) { return q.tree < (int)W.sol.size() ? W.sol[q.tree].hx + NATURE[q.kind].wide + .10f : .3f; }  // it is there when it touches the trunk
+  int trunk(vec3 p, float R, const vec3 *foe = nullptr) const {  // the best tree to run up: near, and not past the one it fears
+    int o = -1;
+    float best = R;
+    W.near(p.x, p.z, R, [&](int i, const Solid &s) {
+      if (!isTrunk(s)) return false;
+      const vec3 e{s.cx - p.x, 0, s.cz - p.z};
+      const float d = len(e) + (foe && dot(e, flat(*foe - p)) > 0 ? 6 : 0);
+      if (d < best) best = d, o = i;
+      return false;
+    });
+    return o;
+  }
+
+  // ---- body ----
+  void strike(Beast &q, int pose) {
+    if (q.pose == pose) return;
+    q.was = q.mix > .5f ? q.pose : q.was;
+    q.pose = pose;
+    q.poseT = q.mix = 0;
+  }
+  void settle(Beast &q, int pose, float sec) {
+    q.doing = DO_REST, q.want = 0, q.t = sec;
+    strike(q, pose);
+  }
+  void go(Beast &q, vec3 to, float sp, Doing how = DO_GO) {
+    q.doing = how, q.goal = to, q.want = sp, q.stuck = 0, q.t = 20;
+    if (how != DO_STALK) strike(q, BP_GO);
+  }
+  void leap(Beast &q, vec3 to, Doing then) {
+    const float rise = std::max(q.p.y, to.y) + .10f + .07f * len(flat(to - q.p)), up = sqrtf(2 * 9.8f * (rise - q.p.y)), down = sqrtf(2 * (rise - to.y) / 9.8f);
+    q.a = q.p, q.b = to, q.lift = up, q.air = up / 9.8f + down, q.airT = -.16f;  // it gathers itself first
+    q.doing = DO_LEAP, q.then = then;
+    q.yaw = len(flat(to - q.p)) > .05f ? yawOf(to - q.p) : q.yaw;
+    strike(q, BP_STALK);
+  }
+  void frighten(Beast &q, vec3 from, float sec) {
+    if (q.kind >= AN_FEET) {
+      if (q.doing != DO_FLY && q.fear <= 0) {
+        fled++;
+        const bool wet = q.doing == DO_SWIM;
+        vec3 to = q.p;
+        for (int k = 0; k < 12; k++) {
+          to = q.p + norm(flat(q.p - from) + r.dir() * .6f) * r.r(wet ? 12 : 16, wet ? 26 : 34);
+          if (wet ? open_(to, 3) : openLand(to, q.p.y)) break;
+        }
+        if (wet && !open_(to, 3)) to = {POND.x + r.r(-14, 14), POND_Y, POND.y + r.r(-14, 14)};
+        fly(q, to);
+        if (q.sayT < 3) say(q, q.kind == AN_DUCK ? SX_QUACK : q.kind == AN_CROW ? SX_CROW : SX_HONK, .55f, r.r(.95f, 1.1f)), q.sayT = r.r(4, 9);
+      }
+      q.fear = sec, q.foe = from;
+      return;
+    }
+    if (q.kind == AN_HORSE) {  // a carriage horse only throws up its head
+      q.eye = from, q.eyeT = 2.5f, q.fear = std::max(q.fear, .6f);
+      return;
+    }
+    if (q.fear <= 0) fled++;
+    q.fear = std::max(q.fear, sec), q.foe = from, q.wary = 40;
+    if (q.doing == DO_LEAP || q.doing == DO_CLIMB || (q.doing == DO_HIDE && !q.under) || (q.doing == DO_FLEE && q.t > -1.2f)) return;  // one decision at a time: who thinks again at every step stays where he is
+    if (q.doing == DO_HIDE && len(flat(q.p - from)) > 1.6f) return;  // it is as well hidden as it can be
+    q.high = false;
+    refuge(q);
+    q.doing = DO_FLEE, q.want = NATURE[q.kind].run * r.r(.75f, 1), q.t = 0, q.stuck = 0;
+    strike(q, BP_GO);
+  }
+  // Legs on the ground: turns towards the goal, goes round what stands in the way. Returns true on arrival.
+  bool walk(Beast &q, float dt, float reach) {
+    const Nature &n = NATURE[q.kind];
+    const vec3 e = flat(q.goal - q.p);
+    const float L = len(e), size = Menagerie::size(q.kind);
+    if (L < reach && q.want > 0) return true;
+    if (q.want > 0 && (q.think -= dt) <= 0) {
+      q.think = .10f;
+      const float straight = yawOf(e), look = std::min(L, .5f + q.sp * .35f + size), up = .22f;
+      float best = -1e9f;
+      for (float a : {0.f, .45f, -.45f, .95f, -.95f, 1.6f, -1.6f, 2.5f, -2.5f}) {
+        const vec3 d = yawDir(straight + a);
+        const float f = std::min(look, W.ray(q.p + vec3{0, up, 0}, d, look, true)) / look, s = f * 1.6f + .8f * cosf(a) + .30f * cosf(straight + a - q.turn);
+        if (s > best) best = s, q.turn = straight + a;
+        if (a == 0 && f > .99f) break;
+      }
+      if (len(flat(q.p - q.last)) < q.want * .03f) q.stuck += .1f;
+      q.last = q.p;
+    }
+    const float err = q.want > 0 ? wrapPi(q.turn - q.yaw) : 0, quick = lerp(9.f, 3.5f, sat(size / 2.2f));
+    q.yaw += clampf(err * quick, -quick, quick) * dt;
+    q.sp = damp(q.sp, q.want * sat(.25f + .9f * cosf(err)) * (q.doing == DO_FLEE ? 1 : smooth(-.05f, .5f, L)), q.doing == DO_FLEE ? 7.f : 4.f, dt);
+    if (q.want <= 0 && q.sp < .02f) q.sp = 0;
+    q.v = yawDir(q.yaw) * q.sp;
+    q.p += q.v * dt;
+    vec3 nn;
+    if ((tick + q.id) % 2 == 0) W.collide(q.p, n.wide, std::max(.24f, size * .25f), size * .5f, nn);
+    if ((tick + q.id) % 3 == 0) {
+      const float y = floorAt(q.p, std::max(.30f, size * .3f));
+      if (y < q.p.y - .45f && q.kind != AN_HORSE) {  // an edge: down it goes
+        const vec3 to = q.p + yawDir(q.yaw) * (.35f + .2f * q.sp);
+        leap(q, {to.x, floorAt({to.x, q.p.y, to.z}, .1f), to.z}, q.doing);
+        return false;
+      }
+      q.a.y = y;
+    }
+    if (q.sp > 0 || (tick + q.id) % 12 == 0) q.p.y = damp(q.p.y, q.a.y, 16, dt);
+    if ((tick + q.id) % 8 == 0) {  // the slope under it
+      const vec3 f = yawDir(q.yaw) * (size * .35f);
+      const float s = clampf((floorAt(q.p + f, .3f + size * .2f) - floorAt(q.p - f, .3f + size * .2f)) / (size * .7f), -.7f, .7f);
+      q.pitch = damp(q.pitch, atanf(s), 9, dt * 8);
+    }
+    return false;
+  }
+  void head(Beast &q, float dt) {  // it looks at what matters: q.eye while q.eyeT lasts, else ahead, now and then to one side
+    float look = 0, nod = 0;
+    if ((q.eyeT -= dt) > 0) {
+      const vec3 e = q.eye - (q.p + vec3{0, Menagerie::size(q.kind) * .55f, 0});
+      look = clampf(wrapPi(yawOf(e) - q.yaw), -1.2f, 1.2f), nod = clampf(atan2f(e.y, len(flat(e))), -.5f, .7f);
+    } else if (q.pose != BP_WASH && q.pose != BP_FEED && q.sp < .1f)
+      look = .7f * sinf(gTime * .37f + q.id * 2.1f) * smooth(.2f, .6f, sinf(gTime * .23f + q.id));
+    q.look = damp(q.look, look, 6, dt);
+    q.nod = damp(q.nod, nod, 6, dt);
+  }
+  void say(Beast &q, int sfx, float vol, float pitch = 1) {
+    const vec3 e = q.p - me;
+    if (dot(e, e) < 60 * 60) noiseAt(sfx, q.p + vec3{0, .2f, 0}, vol, pitch);
+  }
+
+  // ---- fear ----
+  // What comes near by itself: people, dogs, the player and above all cars. Loud things reach everybody through hear().
+  void feel(Beast &q) {
+    if (q.kind == AN_HORSE || q.doing == DO_FLY) return;
+    const Nature &n = NATURE[q.kind];
+    const float shy = n.shy * (q.tame ? .55f : 1) * (q.under || q.high ? .55f : 1);
+    auto near_ = [&](vec3 p, vec3 v, float R) {
+      const vec3 e = flat(q.p - p);
+      const float L = len(e), sp = len(flat(v)), at = sp > .3f ? dot(e, v) / (sp * std::max(L, .01f)) : 0;  // at: 1 it comes straight at us
+      return fabsf(p.y - q.p.y) < 2.5f && L < R * (1 + (sp > 2.2f ? 1.6f : .25f * sp) * std::max(0.f, at)) && (sp > .25f || L < R * .4f);
+    };
+    if (hero.veh < 0 && !(q.doing == DO_GREET) && near_(hero.p, hero.v, shy)) return frighten(q, hero.p, 6);
+    for (const auto &m : life.folk()) {
+      if (!m.on) continue;
+      const vec3 e = m.p - q.p;
+      if (dot(e, e) > 100) continue;
+      if (near_(m.p, m.v, shy * .7f)) return frighten(q, m.p, 4);
+      if (m.kit & KT_DOG && (q.kind == AN_CAT || q.kind == AN_SQUIRREL || q.kind == AN_RABBIT)) dogNear(q, m.pet);
+    }
+    for (const Beast &d : b)
+      if (d.on && d.kind == AN_DOG && (q.kind == AN_CAT || q.kind == AN_SQUIRREL || q.kind == AN_RABBIT)) dogNear(q, d.p);
+    for (const auto &c : cars.v) {  // where will it be when it is nearest?
+      if (!c.on || dot(c.v, c.v) < 1.5f) continue;
+      const vec3 e = flat(q.p - c.p), v = flat(c.v);
+      const float vv = dot(v, v), t = clampf(dot(e, v) / std::max(vv, .1f), 0, 1.7f), L = len(e - v * t);
+      if (dot(e, e) < 9 * 9) closest = std::min(closest, std::max(0.f, len(e) - c.s().half.x));
+      if (L > c.s().half.z + 1.5f + (t <= 0 ? .6f : 0) || fabsf(c.p.y - q.p.y) > 2.5f || q.high) continue;
+      const vec3 s{-v.z, 0, v.x};  // out of its way, to the side it is on already
+      return frighten(q, q.p - norm(s * (dot(e, s) < 0 ? -1.f : 1.f)) * 3.f - norm(v) * -1.5f, 3);
+    }
+  }
+  void dogNear(Beast &q, vec3 d) {
+    const vec3 e = q.p - d;
+    const float L = len(e);
+    if (L > 5 || q.fear > 0 || q.high || q.doing == DO_LEAP) return;
+    if (L < 1.7f || q.kind != AN_CAT) return frighten(q, d, 7);
+    q.eye = d, q.eyeT = 1;
+    if (q.pose == BP_ARCH || q.doing == DO_HIDE) return;
+    q.yaw += clampf(wrapPi(yawOf(d - q.p) + .9f - q.yaw), -.8f, .8f);  // broadside, so that it looks big
+    settle(q, BP_ARCH, 3);
+    say(q, SX_HISS, .55f, r.r(.95f, 1.1f));
+  }
+  void hear() {
+    for (const Event &e : gEvents.last) {
+      const float R = e.type == EV_SHOT ? 65 : e.type == EV_EXPLODE ? 120 : e.type == EV_CRASH ? std::min(40.f, e.mag * 5) : e.type == EV_HORN ? 13 : e.type == EV_PROP ? 9 : e.type == EV_WRECKED ? 40 : 0;
+      if (R <= 0) continue;
+      for (Beast &q : b)
+        if (q.on && len(q.p - e.p) < R) frighten(q, e.p, e.type == EV_HORN || e.type == EV_PROP ? 4 : 12);
+    }
+  }
+
+  // ---- how they spend the day. Asked whenever one has nothing left to do ----
+  void cat(Beast &q) {
+    const float day = 1 - gEnv.night();
+    if (q.pose == BP_LOAF || q.pose == BP_SIDE) return settle(q, BP_STRETCH, 3.2f);
+    if (q.high) {
+      if (r.chance(.45f)) return settle(q, r.chance(.5f) ? BP_LOAF : r.chance(.5f) ? BP_WASH : BP_SIT, r.r(12, 45));
+      for (int k = 0; k < 10; k++) {  // down again
+        const vec3 to = q.p + yawDir(r.r(0, TAU)) * r.r(.7f, 1.3f);
+        const vec3 g{to.x, floorAt({to.x, q.p.y - .1f, to.z}, 0), to.z};
+        if (q.p.y - g.y < 1.9f && Life::openGround(g) && life.carAt(g, .1f) < 0 && !lane(g) && W.ray(q.p + vec3{0, .2f, 0}, norm(flat(to - q.p)), len(flat(to - q.p)), true) > .69f) {
+          q.high = false, q.car = -1;
+          return leap(q, g, DO_REST);
+        }
+      }
+      return settle(q, BP_SIT, r.r(5, 15));
+    }
+    const float c = r.f();
+    if (day > .4f && c < .25f)  // pigeons on the ground?
+      for (const auto &p : life.bird)
+        if (p.st == 0 && len(p.p - q.p) < 13 && len(p.p - q.p) > 2.5f && fabsf(p.p.y - q.p.y) < .4f && room(q.p, p.p)) {
+          strike(q, BP_STALK);
+          q.eye = p.p, q.eyeT = 9;
+          return go(q, p.p + norm(q.p - p.p) * 1.8f, .32f, DO_STALK);
+        }
+    if (c < .52f)
+      if (const Perch o = perch(q, 8, .28f, 1.4f); o.score > -1e8f) {
+        q.b = o.at, q.car = o.car, q.gen = o.car >= 0 ? cars.v[o.car].gen : 0, q.next = BP_SIT, q.high = true;
+        go(q, o.foot, NATURE[AN_CAT].walk);
+        return;
+      }
+    if (vec3 g; c < .80f && stroll(q, 2.5f, 9, 26, g)) {
+      q.next = r.chance(.5f) ? BP_SIT : r.chance(.5f) ? BP_WASH : BP_GO;
+      return go(q, g, NATURE[AN_CAT].walk * r.r(.8f, 1.25f));
+    }
+    const bool warm = day > .7f && gEnv.rain < .05f && !peopleNear(q.p, 3.5f);
+    settle(q, warm && r.chance(.3f) ? BP_SIDE : r.chance(.4f) ? BP_LOAF : r.chance(.5f) ? BP_WASH : BP_SIT, r.r(8, 30));
+  }
+  void dogDay(Beast &q) {
+    if (vec3 g; r.chance(.75f) && stroll(q, 5, 16, 70, g)) {
+      q.next = r.chance(.6f) ? BP_FEED : r.chance(.5f) ? BP_SIT : BP_GO;
+      return go(q, g, r.chance(.4f) ? NATURE[AN_DOG].trot * .8f : NATURE[AN_DOG].walk);
+    }
+    settle(q, r.chance(.5f) ? BP_SIT : r.chance(.5f) ? BP_LOAF : BP_FEED, r.r(3, 14));
+  }
+  void small(Beast &q) {  // rats, squirrels, rabbits, raccoons: a few quick steps, then a pause with something to eat
+    const Nature &n = NATURE[q.kind];
+    const bool rat = q.kind == AN_RAT, coon = q.kind == AN_RACCOON;
+    if (q.kind == AN_SQUIRREL && r.chance(.10f))
+      if (const int t = trunk(q.p, 14); t >= 0) {
+        q.tree = t;
+        return go(q, {W.sol[t].cx, q.p.y, W.sol[t].cz}, n.trot);
+      }
+    if (vec3 g; r.chance(coon ? .5f : .62f) && stroll(q, rat ? .5f : coon ? 2 : 1.f, rat ? 3.5f : coon ? 7 : 5, rat ? 7 : 22, g)) {
+      q.next = r.chance(.5f) ? BP_FEED : BP_UP;
+      return go(q, g, coon ? n.walk * r.r(1, 1.6f) : n.trot * r.r(.5f, 1.1f));
+    }
+    settle(q, r.chance(rat ? .75f : .45f) ? BP_FEED : BP_UP, r.r(1.2f, coon ? 9 : 5));
+  }
+  void grazer(Beast &q) {
+    if (vec3 g; r.chance(.4f) && stroll(q, 2, 9, 40, g)) {
+      q.next = BP_FEED;
+      return go(q, g, NATURE[q.kind].walk * r.r(.5f, .9f));
+    }
+    settle(q, r.chance(.65f) ? BP_FEED : BP_GO, r.r(3, 11));
+  }
+  void idle(Beast &q) {
+    if (!q.high && offRoad(q, NATURE[q.kind].trot)) return;
+    switch (q.kind) {
+      case AN_CAT: return cat(q);
+      case AN_DOG:
+      case AN_FOX: return dogDay(q);
+      case AN_DEER: return grazer(q);
+      case AN_DUCK:
+      case AN_GOOSE:
+      case AN_SWAN:
+      case AN_CROW: return onFoot(q);
+      default: small(q);
+    }
+  }
+
+  // ---- one animal, one tick ----
+  void live(Beast &q, int i, float dt) {
+    const Nature &n = NATURE[q.kind];
+    q.poseT += dt;
+    q.mix = std::min(1.f, q.mix + dt / (q.pose == BP_SIDE || q.was == BP_SIDE ? .9f : q.pose == BP_LEAP || q.fear > 0 ? .10f : .38f));
+    q.fear -= dt, q.wary -= dt, q.sayT -= dt, q.t -= dt;
+    if (q.doing != DO_LEAP && q.doing != DO_CLIMB && (tick + i) % 12 == 0) feel(q);
+    if (q.car >= 0 && (q.high || q.under) && q.doing != DO_LEAP) {  // the car it trusted
+      const Vehicle &c = cars.v[q.car];
+      if (!c.on || c.gen != q.gen || !parked(c)) {
+        const vec3 from = c.p;
+        const bool up = q.high && q.doing == DO_REST;
+        q.car = -1, q.under = q.high = false;
+        if (up) return leap(q, [&] { vec3 g = q.p + norm(flat(q.p - from) + vec3{0, 0, .1f}) * 1.6f; g.y = floorAt({g.x, q.p.y - .1f, g.z}, 0); return g; }(), DO_REST), void(q.fear = 5), void(q.foe = from);
+        q.fear = 0;
+        return frighten(q, from, 6);
+      }
+    }
+    switch (q.doing) {
+      case DO_REST:
+        q.sp = damp(q.sp, 0, 8, dt);
+        q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+        if (q.pose == BP_GO && q.sp > .02f) walk(q, dt, 0);
+        if (q.kind == AN_CAT && greets(q)) break;
+        if (q.t <= 0) q.fear > 0 ? frighten(q, q.foe, q.fear) : idle(q);
+        break;
+      case DO_GO:
+      case DO_STALK: {
+        const bool there = walk(q, dt, q.tree >= 0 ? toBark(q) : q.high ? .16f : .12f + n.wide);
+        q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+        if (q.doing == DO_LEAP) break;  // it came to an edge
+        if (q.doing == DO_GO && q.kind == AN_CAT && !q.high && greets(q)) break;
+        if (q.doing == DO_STALK) {
+          strike(q, BP_STALK);
+          bool any = false;
+          for (const auto &p : life.bird) any |= p.st == 0 && len(p.p - q.goal) < 4;
+          if (!any) return settle(q, BP_SIT, r.r(4, 9));  // they have seen it
+          if (there) {  // the leap that never catches anything
+            for (auto &p : life.bird)
+              if (p.st == 0 && len(p.p - q.p) < 5) p.scare = .01f;
+            vec3 to = q.p + yawDir(q.yaw) * 1.5f;
+            to.y = floorAt(to, .2f);
+            return leap(q, to, DO_REST);
+          }
+        } else if (there) {
+          if (q.tree >= 0) return mount(q);
+          if (q.high) return leap(q, q.b, DO_REST);
+          return settle(q, q.next, q.next == BP_GO ? .2f : r.r(3, 14));
+        }
+        if (q.stuck > .8f || q.t <= 0) q.high = false, q.car = q.tree = -1, settle(q, BP_SIT, r.r(1, 3));
+        break;
+      }
+      case DO_FLEE: {
+        const bool there = walk(q, dt, q.tree >= 0 ? toBark(q) : q.under ? .30f : .6f);
+        q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+        if (q.doing == DO_LEAP) break;
+        if (there && q.tree >= 0) return mount(q);
+        if (there && q.under) {
+          q.doing = DO_HIDE, q.want = 0, q.t = r.r(9, 24);
+          strike(q, BP_LOAF);
+          break;
+        }
+        if (there || q.stuck > .5f || q.t < -6) {
+          if (len(flat(q.p - q.foe)) < 6 + n.shy && q.fear > 0 && q.t > -9) {  // not far enough
+            q.stuck = 0;
+            refuge(q);
+          } else if (q.under = false, q.tree = -1; !offRoad(q, n.trot))
+            settle(q, q.kind == AN_CAT || q.kind == AN_DOG ? BP_SIT : BP_UP, r.r(2, 6)), q.eye = q.foe, q.eyeT = 3;
+        }
+        break;
+      }
+      case DO_HIDE:
+        q.sp = damp(q.sp, 0, 8, dt);
+        q.yaw += clampf(wrapPi(yawOf(q.foe - q.p) - q.yaw), -2, 2) * dt;  // it keeps an eye on what drove it here
+        if (q.t <= 0 && q.fear <= 0) {
+          q.under = false, q.car = -1;
+          if (vec3 g; stroll(q, 2.5f, 7, 60, g)) {
+            q.home = lerp(q.home, g, .5f), q.next = BP_SIT;
+            go(q, g, n.walk);
+          } else
+            q.t = 4, q.under = true;
+        }
+        break;
+      case DO_LEAP: {
+        q.airT += dt;
+        if (q.airT < 0) break;
+        if (q.pose != BP_LEAP) strike(q, BP_LEAP), q.mix = .4f;
+        const float t = std::min(q.airT, q.air), u = t / q.air;
+        q.p = lerp(q.a, q.b, u);
+        q.p.y = q.a.y + q.lift * t - 4.9f * t * t;
+        q.poseT = u;
+        q.pitch = damp(q.pitch, 0, 8, dt);
+        if (q.airT >= q.air) {
+          q.p = q.b, q.a = q.p;
+          q.sp = 0;
+          strike(q, BP_GO);
+          if (q.then == DO_FLEE) q.doing = DO_FLEE, q.sp = q.want * .7f;
+          else if (q.then == DO_GO) q.doing = DO_GO;
+          else settle(q, q.high ? (r.chance(.5f) ? BP_SIT : r.chance(.6f) ? BP_LOAF : BP_WASH) : BP_GO, q.high ? r.r(14, 50) : .6f);
+          if (q.fear > 0 && q.doing == DO_REST) q.t = .05f;
+        }
+        break;
+      }
+      case DO_CLIMB: climb(q, dt); break;
+      case DO_SWIM: swim(q, dt); break;
+      case DO_FLY: inTheAir(q, dt); break;
+      case DO_STAND: waits(q, dt); break;
+      case DO_HAUL: haul(q, dt); break;
+      case DO_GREET: greet(q, dt); break;
+      default: break;
+    }
+    if (q.doing != DO_CLIMB) head(q, dt);
+  }
+  // ---- cats and the player ----
+  // He stands quietly, or crouches: a tame one comes, rubs along his legs, purrs, and sits down to look up at him.
+  bool greets(Beast &q) {
+    if (!q.tame || q.wary > 0 || q.fear > 0 || q.high || hero.veh >= 0 || hero.dead || hero.mode != PM_FOOT || still < (hero.low ? .5f : 1.6f) || hero.heat > 0) return false;
+    const vec3 e = hero.p - q.p;
+    if (len(flat(e)) > (hero.low ? 14.f : 9.f) || fabsf(e.y) > .5f || !room(q.p, hero.p - norm(flat(e)) * .4f)) return false;
+    go(q, hero.p, NATURE[AN_CAT].walk * 1.5f, DO_GREET);
+    q.t = 26;
+    if (q.sayT < 0) say(q, SX_MEOW, .42f, r.r(1, 1.25f)), q.sayT = 5;
+    return true;
+  }
+  void greet(Beast &q, float dt) {
+    const vec3 e = flat(hero.p - q.p);
+    const float L = len(e);
+    if (still <= 0 && len(hero.v) > 2.4f) return settle(q, BP_SIT, 6);
+    if (q.t <= 0 || L > 16 || hero.veh >= 0) {
+      q.wary = 25;  // enough for now
+      return settle(q, BP_SIT, r.r(5, 12));
+    }
+    q.eye = hero.p + vec3{0, 1.5f, 0}, q.eyeT = .5f;
+    if (q.t < 7 && L < 1.2f) {  // at last it sits before him
+      q.want = 0;
+      strike(q, BP_SIT);
+      q.sp = damp(q.sp, 0, 8, dt);
+      q.yaw += clampf(wrapPi(yawOf(e) - q.yaw), -3, 3) * dt;
+    } else if (L > .75f) {
+      strike(q, BP_GO);
+      q.goal = hero.p, q.want = NATURE[AN_CAT].walk * (L > 3 ? 2.2f : 1.3f);
+      walk(q, dt, .3f);
+    } else {  // round his legs
+      strike(q, BP_RUB);
+      const float R = .27f, a = yawOf(e * -1.f), out = (L - R) * 2.5f;
+      const vec3 g = hero.p + yawDir(a + .55f) * R;
+      q.yaw += clampf(wrapPi(a + PI / 2 + out - q.yaw), -4, 4) * dt;
+      q.sp = damp(q.sp, .30f, 5, dt);
+      q.p += yawDir(q.yaw) * (q.sp * dt);
+      q.p.y = damp(q.p.y, floorAt(q.p, .25f), 14, dt);
+      (void)g;
+    }
+    q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+    if (L < 1.2f && q.sayT < 0) {
+      const bool purr = r.chance(.8f);
+      say(q, purr ? SX_PURR : SX_MEOW, purr ? .34f : .36f, r.r(.92f, 1.12f));
+      q.sayT = purr ? 2.3f : 4;
+    }
+  }
+  // ---- water and air ----
+  // Water with room to swim: not at the edge, not where the jetty and the moored boats are.
+  static const vec3 *snags() {  // x, z and radius
+    static const vec3 S_[] = {{612, -1010.5f, 8.5f}, {622.5f, -1015, 5.5f}, {622.5f, -1006, 5.5f}, {648, -988, 2.2f}, {668, -1000, 2.2f}, {0, 0, 0}};
+    return S_;
+  }
+  static bool open_(vec3 p, float room_) {
+    if (len(vec2{p.x, p.z} - POND) > POND_R - 5 - room_) return false;
+    for (const vec3 *s = snags(); s->z > 0; s++)
+      if (len(vec2{p.x - s->x, p.z - s->y}) < s->z + room_ * .5f) return false;
+    return true;
+  }
+  static bool openLand(vec3 &p, float y) {
+    const Ground g = W.ground(p.x, p.z, y + 2.5f);
+    p.y = g.y;
+    return g.n.y > .85f && g.y > waterY(p.x, p.z) + .05f && !lane(p) && Life::openGround(p);
+  }
+  void fly(Beast &q, vec3 to) {
+    q.a = q.p, q.b = to, q.doing = DO_FLY, q.airT = 0, q.air = std::max(1.2f, len(to - q.p) / (NATURE[q.kind].run * .85f)), q.lift = std::min(7.f, .5f + .10f * len(to - q.p));
+    strike(q, BP_GO);
+  }
+  void inTheAir(Beast &q, float dt) {
+    q.airT += dt;
+    const float u = sat(q.airT / q.air), rise = smooth(0, .16f, u), s = lerp(u, smooth(0, 1, u), .6f);
+    const vec3 was = q.p, e = flat(q.b - q.a);
+    q.p = lerp(q.a, q.b, s);
+    q.p.y = lerp(q.a.y, q.b.y, s) + q.lift * sinf(PI * powf(u, .85f));
+    q.sp = len(flat(q.p - was)) / dt;
+    q.yaw += clampf(wrapPi(yawOf(e) - q.yaw) * 5, -5, 5) * dt;
+    q.pitch = damp(q.pitch, lerp(.30f, -.12f, smooth(.1f, .8f, u)) + .35f * smooth(.86f, 1, u), 5, dt);
+    q.wing = damp(q.wing, u < .97f ? 1.f : 0.f, 9, dt);
+    q.at += dt * lerp(3.2f, 6.5f, sat(1 - Menagerie::size(q.kind))) * (1.35f - .5f * rise);
+    if (u >= 1) {
+      q.p = q.b, q.v = {0, 0, 0}, q.sp = .5f;
+      const float w = waterY(q.p.x, q.p.z);
+      if (w > -100 && W.ground(q.p.x, q.p.z, w + .4f).y < w) {
+        q.p.y = w, q.doing = DO_SWIM, q.t = 0, q.want = .3f, q.goal = q.p;
+        fx.splash({q.p.x, w, q.p.z}, .35f + Menagerie::size(q.kind) * .4f);
+      } else
+        q.home = q.p, q.a = q.p, settle(q, BP_FOLD, r.r(1, 4));
+    }
+  }
+  // Afloat: they paddle about, dabble, preen and sleep; the young ones stay with their leader. When somebody stands at the shore they come and beg.
+  void swim(Beast &q, float dt) {
+    const Nature &n = NATURE[q.kind];
+    const Beast *l = q.lead >= 0 && b[q.lead].on && b[q.lead].kind == q.kind && b[q.lead].doing == DO_SWIM ? &b[q.lead] : nullptr;
+    q.wing = damp(q.wing, 0, 6, dt), q.pitch = damp(q.pitch, 0, 6, dt);
+    const vec3 e = flat(q.goal - q.p);
+    const float L = len(e);
+    if (q.t <= 0) {
+      const float c = r.f(), shore = len(vec2{me.x, me.z} - POND);
+      const bool beg = still > 2 && shore < POND_R + 9 && q.kind != AN_SWAN && q.wary <= 0;
+      q.t = r.r(3, 8);
+      if (l) {
+        const float row = 1 + ((q.id * 7) & 3) * .5f, side_ = ((q.id & 1) ? 1.f : -1.f) * (.35f + .25f * ((q.id >> 1) & 3));
+        q.goal = l->p - yawDir(l->yaw) * (n.wide * 5 * row) + Life::side(yawDir(l->yaw)) * (side_ * n.wide * 7), q.t = 1.1f;
+        q.want = clampf(len(flat(q.goal - q.p)) * .5f, 0, n.trot * 1.4f);
+        if (l->want <= 0 && c < .35f) q.want = 0, q.t = r.r(4, 9), strike(q, c < .18f ? BP_FEED : BP_WASH);
+        else strike(q, BP_FOLD);
+      } else if (beg) {
+        const vec2 d = norm(vec2{me.x, me.z} - POND);
+        q.goal = {POND.x + d.x * (POND_R - 6.5f), POND_Y, POND.y + d.y * (POND_R - 6.5f)};
+        q.want = L > 2 || len(flat(q.goal - q.p)) > 2 ? n.trot : 0, q.eye = me + vec3{0, 1.5f, 0}, q.eyeT = 4, q.t = 2;
+        strike(q, BP_FOLD);
+      } else if (c < .55f) {
+        for (int k = 0; k < 10; k++) {
+          const vec3 g = q.p + yawDir(q.yaw + r.r(-1.8f, 1.8f)) * r.r(4, 15);
+          if (!open_(g, 1.5f) || !open_(lerp(q.p, g, .5f), 1.2f)) continue;
+          q.goal = {g.x, POND_Y, g.z}, q.want = n.walk * r.r(.8f, 1.3f), q.t = len(g - q.p) / std::max(.1f, q.want) + 1;
+          break;
+        }
+        strike(q, BP_FOLD);
+      } else
+        q.want = 0, q.t = r.r(5, 16), strike(q, c < .72f ? BP_FEED : c < .88f ? BP_WASH : BP_LOAF);
+      if (q.sayT < 0 && r.chance(.5f)) say(q, q.kind == AN_DUCK ? SX_QUACK : SX_HONK, q.kind == AN_SWAN ? .16f : .36f, q.kind == AN_SWAN ? .7f : r.r(.92f, 1.1f)), q.sayT = r.r(14, 45);
+    }
+    const float want = L > .35f ? q.want : 0, err = L > .35f ? wrapPi(yawOf(e) - q.yaw) : 0;
+    q.yaw += clampf(err * 2, -1.1f, 1.1f) * dt * (want > 0 ? 1 : 0);
+    q.sp = damp(q.sp, want * sat(.35f + cosf(err)), 1.4f, dt);
+    q.p += yawDir(q.yaw) * (q.sp * dt);
+    if (const vec2 d = vec2{q.p.x, q.p.z} - POND; len(d) > POND_R - 5.5f) {
+      const vec2 k = norm(d) * (POND_R - 5.5f);
+      q.p.x = POND.x + k.x, q.p.z = POND.y + k.y;
+    }
+    auto aside = [&](float x, float z, float R) {  // round boats, the jetty and one another
+      const vec2 d{q.p.x - x, q.p.z - z};
+      const float l = len(d);
+      if (l >= R || l < 1e-4f) return;
+      const vec2 k = d * ((R - l) / l * std::min(1.f, 3 * dt * 4));
+      q.p.x += k.x, q.p.z += k.y;
+    };
+    for (const vec3 *s = snags(); s->z > 0; s++) aside(s->x, s->y, s->z + n.wide);
+    if ((tick + q.id) % 2 == 0)
+      for (const Beast &o : b)
+        if (o.on && &o != &q && o.doing == DO_SWIM) aside(o.p.x, o.p.z, (n.wide + NATURE[o.kind].wide) * 2.1f);
+    q.p.y = damp(q.p.y, POND_Y, 6, dt);
+  }
+  void onFoot(Beast &q) {  // birds on the ground: a few steps, a bite, a look round
+    if (vec3 g; r.chance(.5f) && stroll(q, .8f, 4, 16, g)) {
+      q.next = r.chance(.7f) ? BP_FEED : BP_FOLD;
+      go(q, g, NATURE[q.kind].walk * r.r(.8f, 1.2f));
+      strike(q, BP_FOLD);
+      return;
+    }
+    settle(q, r.chance(.6f) ? BP_FEED : r.chance(.4f) ? BP_WASH : BP_FOLD, r.r(2, 8));
+    if (q.sayT < 0) say(q, q.kind == AN_CROW ? SX_CROW : q.kind == AN_DUCK ? SX_QUACK : SX_HONK, .34f, r.r(.94f, 1.08f)), q.sayT = r.r(18, 60);
+  }
+
+  // ---- carriage horses ----
+  static vec3 standAt(int i) { return {700 + i * 11.f, 0, -904.2f}; }  // where the carriages wait for a fare, heads to the west; see Park::carriage
+  void waits(Beast &q, float dt) {
+    q.sp = 0;
+    if (q.fear > 0) q.nod = damp(q.nod, .5f, 8, dt);
+    if (q.t <= 0) {
+      const float c = r.f();
+      strike(q, c < .25f ? BP_FEED : BP_GO);
+      q.t = r.r(6, 20);
+      if (q.sayT < 0 && c > .7f) say(q, SX_SNORT, .5f, r.r(.92f, 1.08f)), q.sayT = r.r(15, 50);
+    }
+  }
+  // Round and round the park at a trot; it stops for whoever stands in the way.
+  void haul(Beast &q, float dt) {
+    if (q.link < 0 || q.link >= (int)life.net.link.size()) {
+      q.on = false;
+      return;
+    }
+    const WalkNet::Link *l = &life.at(q.link);
+    float want = NATURE[AN_HORSE].trot * .92f;
+    if ((tick + q.id) % 10 == 0) {
+      q.want = want;
+      const vec3 f = yawDir(q.yaw);
+      auto ahead = [&](vec3 p, float wide) {
+        const vec3 e = flat(p - q.p);
+        const float d = dot(e, f);
+        if (d > .5f && d < 9 && fabsf(dot(e, Life::side(f))) < wide) q.want = std::min(q.want, std::max(0.f, (d - 3.2f) * .8f));
+      };
+      ahead(hero.p, 1.3f);
+      for (const auto &m : life.folk())
+        if (m.on) ahead(m.p, .95f);
+      for (const auto &c : cars.v)
+        if (c.on) ahead(c.p, 2.6f);
+    }
+    q.sp = damp(q.sp, q.want, q.want < q.sp ? 3.f : .9f, dt);
+    if (q.want < .05f && q.sp < .06f) q.sp = 0;
+    q.along += q.sp * dt;
+    while (q.along > l->len) {
+      q.along -= l->len;
+      int next = -1;
+      float best = -2;
+      for (int o : life.net.node[l->b].out) {
+        const auto &c = life.at(o);
+        if (c.kind == WalkNet::DRIVE && o != l->rev && dot(c.d, l->d) > best) best = dot(c.d, l->d), next = o;
+      }
+      if (next < 0) {
+        q.on = false;
+        return;
+      }
+      q.link = next, l = &life.at(next);
+    }
+    const vec3 g = l->p + l->d * q.along + Life::side(l->d) * (l->hi * .42f);
+    const vec3 e = flat(g + l->d * 3.f - q.p);
+    q.yaw += clampf(wrapPi(yawOf(e) - q.yaw) * 1.6f, -.8f, .8f) * dt * sat(q.sp);
+    const vec3 to = damp(q.p, g, .9f, dt * sat(q.sp));
+    q.p = {q.p.x + cosf(q.yaw) * q.sp * dt, q.p.y, q.p.z + sinf(q.yaw) * q.sp * dt};
+    q.p.x = lerp(q.p.x, to.x, .02f), q.p.z = lerp(q.p.z, to.z, .02f);
+    if (tick % 3 == 0) q.a.y = floorAt(q.p, .8f);
+    q.p.y = damp(q.p.y, q.a.y, 10, dt);
+    const float step = zoo::strideOf(zoo::BEAST[AN_HORSE], std::max(q.sp, .1f)), was = q.at;
+    q.at += q.sp * dt / step;
+    if (q.sp > .3f && floorf(was * 2) != floorf(q.at * 2)) {  // at a trot two feet meet the ground at a time
+      say(q, SX_HOOF, .42f, r.r(.92f, 1.1f));
+      say(q, SX_HOOF, .30f, r.r(.85f, 1.0f));
+    }
+    if (q.sayT < 0) say(q, SX_SNORT, .45f, r.r(.92f, 1.08f)), q.sayT = r.r(20, 60);
+    // the carriage: its hind wheels run after the horse
+    const float D = Coach::HITCH - Coach::REAR;
+    vec3 d = flat(q.p - q.axle);
+    const float Ld = len(d);
+    if (Ld > D * 1.6f || Ld < .1f) q.axle = q.p - yawDir(q.yaw) * D;
+    else q.axle += d * (1 - D / Ld);
+    q.way += q.sp * dt;
+    if (tick % 4 == 0) q.axle.y = floorAt({q.axle.x, q.p.y, q.axle.z}, .8f);
+    q.pitch = damp(q.pitch, clampf(atan2f(q.a.y - q.axle.y, D), -.2f, .2f), 3, dt);
+  }
+  static bool live(vec3 p) {  // is that part of the world there in full?
+    for (const auto &t : W.tile)
+      if (t->state == Tile::LIVE && t->kind != TK_WATER && t->dist(p) < .1f) return true;
+    return false;
+  }
+  Beast *fresh() {
+    for (Beast &q : b)
+      if (!q.on) {
+        q = Beast();
+        return &q;
+      }
+    return nullptr;
+  }
+  // Those who belong to a place are there whenever the place is.
+  void residents() {
+    const bool pond = live({POND.x, 0, POND.y}), stand = live(standAt(0));
+    int birds = 0, horses = 0, coaches = 0;
+    for (Beast &q : b) {
+      if (!q.on || !q.own) continue;
+      if (q.kind == AN_HORSE) {
+        if (q.doing == DO_STAND) horses |= 1 << q.lead, q.on = stand;
+        else coaches++, q.on = len(q.p - me) < 240;
+      } else
+        birds++, q.on = pond;
+    }
+    auto born = [&](Beast &q, int kind, vec3 p, float yaw, int coat) {
+      q.on = q.own = true, q.id = ++ids & 0x7fff, q.kind = kind, q.coat = (uint8_t)coat, q.p = q.a = q.home = q.last = q.goal = p, q.yaw = yaw, q.t = r.r(0, 4), q.sayT = r.r(4, 40);
+      q.pose = q.was = kind == AN_HORSE ? BP_GO : BP_FOLD;
+    };
+    if (stand)
+      for (int i = 0; i < 3; i++)
+        if (!(horses >> i & 1))
+          if (Beast *q = fresh()) {
+            const vec3 p = standAt(i) + vec3{-Coach::HITCH, 0, 0};
+            born(*q, AN_HORSE, {p.x, W.ground(p.x, p.z, 1).y, p.z}, PI, i), q->lead = i, q->doing = DO_STAND;
+          }
+    if (pond && !birds) {
+      int duck = -1, goose = -1, swan = -1;
+      for (int i = 0; i < 12; i++) {
+        const int kind = i < 6 ? AN_DUCK : i < 9 ? AN_GOOSE : AN_SWAN;
+        int &l = kind == AN_DUCK ? duck : kind == AN_GOOSE ? goose : swan;
+        vec3 p = kind == AN_SWAN ? vec3{POND.x + 12, POND_Y, POND.y + 10} : kind == AN_DUCK ? vec3{POND.x - 10, POND_Y, POND.y + 16} : vec3{POND.x + 6, 0, POND.y + POND_R + 9};
+        p += vec3{r.r(-3, 3), 0, r.r(-2, 2)};
+        const bool land = kind == AN_GOOSE;
+        if (land && !openLand(p, 6)) continue;
+        Beast *q = fresh();
+        if (!q) break;
+        born(*q, kind, p, r.r(-PI, PI), i);
+        q->doing = land ? DO_REST : DO_SWIM, q->lead = l;
+        if (l < 0) l = (int)(q - b);
+      }
+    }
+    if (!coaches && inPark(me.x, me.z) && gEnv.hour > 8.5f && gEnv.hour < 23 && tick % 120 < 30) {  // one is always on its round
+      const int s = r.i((int)life.net.link.size());
+      const auto &l = life.at(s);
+      const float d = len(l.p - me);
+      if (l.kind == WalkNet::DRIVE && d > 45 && d < 170 && !life.seen(l.p))
+        if (Beast *q = fresh()) {
+          born(*q, AN_HORSE, l.p + Life::side(l.d) * (l.hi * .42f), yawOf(l.d), 1 + r.i(4));
+          q->doing = DO_HAUL, q->link = s, q->axle = q->p - l.d * (Coach::HITCH - Coach::REAR), q->sp = 2;
+        }
+    }
+  }
+
+  // ---- trees ----
+  static vec3 bark(const Solid &s, float h, float a, float *rad = nullptr) {  // the skin of a trunk h metres up, a: which side
+    const float k = sat(h / s.R), q = lerp(s.pt[1].x, s.pt[1].y, k) + .3f * s.pt[1].x * smooth(.6f, 0, h);
+    if (rad) *rad = q;
+    return {s.cx + s.pt[0].x * k + cosf(a) * q, s.pt[2].x + h, s.cz + s.pt[0].y * k + sinf(a) * q};
+  }
+  void mount(Beast &q) {
+    const Solid &s = W.sol[q.tree];
+    if (!isTrunk(s)) {
+      q.tree = -1;
+      return settle(q, BP_UP, 1);
+    }
+    q.doing = DO_CLIMB, q.tall = .05f, q.round = yawOf({q.p.x - s.cx, 0, q.p.z - s.cz});
+    q.last = q.p, q.want = s.R * r.r(.55f, .92f), q.t = 0;  // want: how high it goes; t: how long it has been up there
+    strike(q, BP_GO);
+  }
+  void climb(Beast &q, float dt) {
+    if (q.tree >= (int)W.sol.size() || !isTrunk(W.sol[q.tree])) {  // the place has been left behind
+      q.on = false;
+      return;
+    }
+    const Solid &s = W.sol[q.tree];
+    const float run = NATURE[q.kind].run * .42f;
+    const bool up = q.t < 14 || q.fear > 0;
+    q.t += 2 * dt;  // live() takes one off
+    const float goal = up ? q.want : 0, d = goal - q.tall;
+    if (fabsf(d) > .03f) {
+      const float go_ = std::min(fabsf(d) * 4, run * (up ? 1 : .6f)) * sgn(d) * (fmodf(gTime * .8f + q.id, 1.f) < .72f || q.fear > 0 ? 1.f : .05f);  // in bursts
+      q.tall += go_ * dt;
+      q.sp = fabsf(go_);
+      if (q.fear > 0) {  // keeps the trunk between itself and what it fears
+        const float away = yawOf(flat(vec3{s.cx, 0, s.cz} - q.foe));
+        q.round += clampf(wrapPi(away - q.round), -2.2f, 2.2f) * dt;
+      } else
+        q.round += .5f * go_ * dt;
+    } else
+      q.sp = 0;
+    q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+    q.p = bark(s, q.tall, q.round);
+    const float slope = up || q.sp < .05f ? PI / 2 : -PI / 2;
+    q.pitch = damp(q.pitch, slope, 12, dt);
+    q.yaw = q.round + (slope > 0 ? PI : 0);
+    q.look = damp(q.look, 0, 5, dt), q.nod = damp(q.nod, 0, 5, dt);
+    if (up && q.sp < .05f && q.sayT < 0 && q.fear > 0) say(q, SX_CHITTER, .4f, r.r(1.1f, 1.4f)), q.sayT = r.r(2, 6);
+    if (!up && q.tall < .05f) {
+      const vec3 o = yawDir(q.round);
+      q.p = {q.p.x + o.x * .15f, 0, q.p.z + o.z * .15f};
+      q.p.y = W.ground(q.p.x, q.p.z, s.pt[2].x + .8f).y;
+      q.yaw = q.round, q.pitch = 0, q.tree = -1, q.a = q.p;
+      settle(q, BP_UP, 2);
+    }
+  }
+
+  // ---- who is about ----
+  // How many of each kind belong around the player, by place, hour and weather.
+  void wants(int *w) const {
+    for (int k = 0; k < AN_N; k++) w[k] = 0;
+    const float night = gEnv.night(), dry = 1 - gEnv.rain;
+    const int ds = districtAt(me);
+    const float h = me.y - terrainY(me.x, me.z);
+    if (inRiver(me.x) || ds == DS_BRIDGE || h > 14) return;
+    const float busy = Life::bustle(me);
+    const bool green = ds == DS_PARK, town = ds == DS_JERSEY;
+    w[AN_CAT] = green ? 1 : (int)(1.6f + 4.2f * sat(1.05f - busy) * (.55f + .45f * dry));
+    if (!green && night > .45f) w[AN_RAT] = town ? 1 : 3;
+    if ((green || town) && night > .5f) w[AN_RACCOON] = 1;
+    if (night < .5f && dry > .5f) w[AN_SQUIRREL] = green ? 6 : town ? 3 : 0;
+    if (night < .3f && green) w[AN_CROW] = 2;
+    w[AN_DOG] = ((int)(gTime / 240) * 7 + ds) % 3 == 0 && !green;
+  }
+  // A place where one of the kind may be found, out of the player's sight. Fills in where it lives and how it stands there.
+  bool place(int kind, Beast &q) {
+    const float sight = NATURE[kind].seen, R = r.r(9, std::min(sight + 14, 58.f));
+    vec3 p = me + yawDir(r.r(0, TAU)) * R;
+    if (kind == AN_RAT || kind == AN_RACCOON) {  // where there is something to eat
+      int n = 0, at = -1;
+      for (int i = 0; i < (int)W.props.size(); i++) {
+        const Prop &o = W.props[i];
+        if (o.broken || !(o.kind == PR_GARBAGE || o.kind == PR_DUMPSTER || o.kind == PR_TRASH) || o.nsol + o.nrail + o.kind == 0) continue;
+        const float d = len(o.p - me);
+        if (d < 7 || d > sight + 12) continue;
+        if (r.i(++n) == 0) at = i;
+      }
+      if (at < 0) return false;
+      p = W.props[at].p + yawDir(r.r(0, TAU)) * r.r(.8f, 1.6f);
+    } else if (kind == AN_SQUIRREL) {
+      const int t = trunk(p, 14);
+      if (t < 0) return false;
+      const Solid &s = W.sol[t];
+      p = vec3{s.cx, s.pt[2].x, s.cz} + yawDir(r.r(0, TAU)) * r.r(1, 3);
+    } else {  // along the houses, in the side streets rather than the avenues
+      const int l = life.net.find(p, 12);
+      if (l < 0) return false;
+      const auto &k = life.at(l);
+      if (k.kind == WalkNet::CROSS || k.kind == WalkNet::DECK) return false;
+      if (k.kind == WalkNet::SIDE && (fabsf(k.d.x) < .5f ? !r.chance(.22f) : false)) return false;
+      if (!r.chance(1.15f - Life::bustle(p))) return false;
+      const bool path = k.kind == WalkNet::PATH || k.kind == WalkNet::DRIVE;
+      const float in = -Life::kerbSide(k), lat = path ? r.r(2, 6) * (r.chance(.5f) ? 1.f : -1.f) : in > 0 ? k.hi + r.r(-.4f, .25f) : k.lo - r.r(-.4f, .25f);
+      p = k.p + k.d * clampf(dot(p - k.p, k.d), 0, k.len) + Life::side(k.d) * lat;
+    }
+    const Ground g = W.ground(p.x, p.z, p.y + .8f);
+    p.y = g.y;
+    if (g.n.y < .8f || g.y < waterY(p.x, p.z) + .1f || lane(p) || !Life::openGround(p) || life.carAt(p, .2f) >= 0 || len(p - me) < 7) return false;
+    vec3 nn, c = p;
+    if (W.collide(c, NATURE[kind].wide, .2f, .3f, nn) && len(flat(c - p)) > .02f) p = c;
+    if (len(p - me) < sight && life.seen(p + vec3{0, -.9f, 0})) return false;
+    q = Beast();
+    q.on = true, q.id = ++ids & 0x7fff, q.kind = kind, q.coat = (uint8_t)r.i(256);
+    q.p = q.home = q.last = q.a = p, q.yaw = r.r(-PI, PI), q.t = r.r(0, 3), q.sayT = r.r(5, 40);
+    q.tame = kind == AN_CAT && r.chance(.6f);
+    q.pose = q.was = kind == AN_CAT ? BP_SIT : BP_GO;
+    return true;
+  }
+  void census() {
+    int w[AN_N], have[AN_N] = {};
+    wants(w);
+    for (Beast &q : b) {
+      if (!q.on || q.own) continue;
+      const float d = len(q.p - me), gone = NATURE[q.kind].seen + 24;
+      have[q.kind]++;
+      if (d > gone * 1.35f || (d > NATURE[q.kind].seen && (d > gone || have[q.kind] > w[q.kind])) || (have[q.kind] > w[q.kind] && d > 16 && !life.seen(q.p))) q.on = false, have[q.kind]--;
+    }
+    for (int k = 0; k < AN_N; k++)
+      for (int go_ = 0; have[k] < w[k] && go_ < 5; go_++) {
+        Beast *s = nullptr;
+        for (Beast &q : b)
+          if (!q.on) {
+            s = &q;
+            break;
+          }
+        if (!s) return;
+        if (place(k, *s)) have[k]++;
+      }
+  }
+  void step(float dt) {
+    tick++;
+    const vec3 was = me;
+    me = hero.p;
+    mv = hero.v;
+    if (len(me - was) > 40)
+      for (Beast &q : b)
+        if (q.on && len(q.p - me) > 90) q.on = false;  // he is somewhere else altogether
+    still = hero.mode == PM_FOOT && len(flat(hero.v)) < .35f ? still + dt : 0;
+    if (tick % 30 == 7) residents(), census();
+    hear();
+    for (int i = 0; i < BEAST_N; i++)
+      if (b[i].on) live(b[i], i, dt);
+  }
+  void write(Snap &s) const {
+    for (int i = 0; i < BEAST_N; i++) {
+      const Beast &q = b[i];
+      BeastS &o = s.beast[i];
+      if (!q.on) continue;
+      o.id = (int16_t)q.id, o.kind = (int8_t)q.kind, o.coat = q.coat;
+      o.p = q.p, o.yaw = q.yaw, o.pitch = q.pitch, o.at = fmodf(q.at, 64), o.v = q.sp;
+      o.wing = q.wing, o.prop = q.doing == DO_SWIM ? 1 : 0;
+      if (q.kind == AN_HORSE) {
+        const vec3 d = q.p - q.axle;
+        o.prop = q.doing == DO_HAUL ? 2 : 1, o.wing = q.doing == DO_HAUL ? wrapPi(yawOf(d) - q.yaw) : 0;
+      }
+      o.pose = (int8_t)q.pose, o.from = (int8_t)q.was, o.t = q.poseT, o.mix = q.mix, o.look = q.look, o.nod = q.nod;
+      if (q.doing == DO_HAUL) o.t = o.look = 0, o.t = q.way;
+    }
+  }
+  // What a horse pulls, the coachman on his box and, on the way round the park, two who have paid for it.
+  static void carriage(MB &b, const BeastS &o, const Snap &s, float L) {
+    const float yaw = o.yaw + o.wing;
+    const vec3 f = yawDir(yaw);
+    vec3 g = o.p - f * Coach::HITCH;
+    g.y = W.ground(g.x, g.z, o.p.y + .8f).y;
+    coach.draw(g, yaw, o.prop == 2 ? o.t : 0, o.coat);
+    if (gEnv.night() > .3f)
+      for (float e : {-.74f, .74f}) R.halo(xform(mAt(g, yaw), {.02f, 1.22f, e}), vec3{1, .72f, .36f} * .5f, .16f);
+    fx.shade({g.x - f.x * .7f, g.y + .012f, g.z - f.z * .7f}, f * 1.2f, vec3{-f.z, 0, f.x} * .55f, .6f, .55f * smooth(70, 50, L));
+    static const Look man = [] { Rng q(41); Look l = randomLook(q); l.fem = l.skirt = false, l.topT = 3, l.hatT = 4, l.top = rgb(0x17181c), l.pants = rgb(0x1c1c20), l.hat = rgb(0x101012), l.bag = 0, l.hold = 0; return l; }();
+    static const Look fare[2] = {[] { Rng q(8); Look l = randomLook(q); l.bag = l.hold = 0; return l; }(), [] { Rng q(15); Look l = randomLook(q); l.bag = l.hold = 0; return l; }()};
+    if (L > 110) return;
+    for (int i = 0; i < (o.prop == 2 ? 3 : 1); i++) {
+      NpcS n;
+      n.pose = PK_SIT, n.a = 1, n.id = (int16_t)(i ? 200 + i : 100 + o.coat), n.yaw = yaw;
+      n.p = xform(mAt(g, yaw), i ? vec3{-1.60f, 1.07f, i == 1 ? -.24f : .24f} : vec3{.22f, 1.47f, 0});
+      const Look &l = i ? fare[i - 1] : man;
+      const Skel k = personSkel(n, l, s);
+      drawPerson(b, k, l, L < 9 ? 0 : L < 30 ? 1 : 2);
+    }
+  }
+  // All animals in view, from a snapshot. How much of them is drawn goes by their size on the screen.
+  void draw(const Snap &s, const View &v) {
+    static Mesh m;
+    m.clear();
+    MB b_(&m);
+    const vec3 f = norm(v.at - v.eye), rt = norm(cross(f, vec3{0, 1, 0})), up = cross(rt, f);
+    const float ty = tanf(v.fov * .5f), tx = ty * R.W / std::max(1, R.H), zoom = ty / tanf(.5f) / R.q().near, night = gEnv.night();
+    for (const BeastS &o : s.beast) {
+      if (o.id < 0) continue;
+      const float size = Menagerie::size(o.kind);
+      const vec3 d = o.p + vec3{0, size * .4f, 0} - v.eye;
+      const float L = len(d), z = dot(d, f), far = L * zoom / size, r = size * (o.kind == AN_HORSE ? 2.6f : 1.6f) + (L < 12 ? 1.5f : 0);  // shadows reach further than bodies
+      if (far > 120 || z < -r - (o.kind == AN_HORSE ? 4 : 0) || fabsf(dot(d, rt)) > std::max(z, 0.f) * tx * 1.03f + r || fabsf(dot(d, up)) > std::max(z, 0.f) * ty * 1.03f + r) continue;
+      BeastS q = o;
+      if (o.kind == AN_HORSE && o.prop) carriage(b_, o, s, L);
+      if (night > .3f && o.pose != BP_WASH && o.kind < AN_FEET) {  // eyes throw the light of a headlamp straight back to where it came from
+        float shine = 0;
+        for (const VehS &c : s.veh_) {
+          if (c.kind < 0 || !(c.lights & VL_HEAD)) continue;
+          const vec3 e = o.p + vec3{0, size * .5f, 0} - (c.p + vec3{0, .7f, 0});
+          const float D = len(e);
+          if (D < 2 || D > 48 || dot(e, qrot(c.q, {1, 0, 0})) < .86f * D) continue;
+          shine = std::max(shine, smooth(48, 20, D) * smooth(.93f, .995f, dot(e, d) / (D * std::max(L, .1f))));
+        }
+        if (shine > .02f) {
+          const vec3 h = Menagerie::headOf(o), side_{-sinf(o.yaw + o.look), 0, cosf(o.yaw + o.look)}, to = norm(v.eye - h);
+          const float facing = dot(to, yawDir(o.yaw + o.look));
+          if (facing > .1f) {
+            q.eye = (uint8_t)(255 * sat(shine));
+            const vec3 c = (o.kind == AN_CAT || o.kind == AN_RACCOON ? vec3{.75f, 1, .45f} : vec3{1, .75f, .45f}) * (shine * smooth(.1f, .5f, facing) * .9f);
+            for (float e : {-1.f, 1.f}) R.halo(h + yawDir(o.yaw + o.look) * (size * .17f) + side_ * (e * size * .06f) + vec3{0, size * .05f, 0}, c, size * .10f);
+          }
+        }
+      }
+      beasts.draw(m, q, far < 12 ? 0 : far < 34 ? 1 : 2, 1, far < 40);
+      if (L < 60 && fabsf(o.pitch) < .8f) {  // the dark right under it
+        const float low = o.pose == BP_LOAF || o.pose == BP_SIDE || o.pose == BP_SIT ? 1.f : .62f, g = W.ground(o.p.x, o.p.z, o.p.y + .2f).y;
+        const float up_ = o.pose == BP_LEAP ? std::max(0.f, o.p.y - g) : 0;
+        const vec3 u = yawDir(o.yaw);
+        if (up_ < 1) fx.shade({o.p.x, (o.pose == BP_LEAP ? g : o.p.y) + .012f, o.p.z}, u * (size * .34f), vec3{-u.z, 0, u.x} * (size * .10f), size * .30f, .62f * low * smooth(60, 40, L) * (1 - up_));
+      }
+    }
+    if (!m.i.empty()) R.moving.push_back(&m);
+  }
+};
+static Fauna fauna;
+// ============================================================================
 //  15. REPLAY + CAMERA
 //     Every simulation tick is recorded. Z turns the last trick into a short
 //     edit: the run is split into beats, each beat gets the clearest of many
@@ -64153,14 +66759,14 @@ static Lots lots;
 
 // The last half minute of the world, tick by tick. Little of a Snap changes from one tick to the next, so every person, bird, vehicle, loose piece and limp
 // body is stored on its own, when it has changed, in one ring of bytes; a tick is a table saying where the newest version of each lies. Whatever is far from
-// the player is stored every fourth tick only. Everything in Snap before npc[] and after far[] is kept as it is, so new fields there need nothing here.
+// the player is stored every fourth tick only. Everything in Snap before npc[] and after beast[] is kept as it is, so new fields there need nothing here.
 struct Recorder {
-  static const int CAP = 120 * 30, CLUMP = 32, SLOTS = NPC_ALL + BIRD_N + VEH_MAX + DEB_N + RAG_ALL + FAR_N / CLUMP, FAR = 4;
-  static const size_t BYTES = 30u << 20, HEAD = offsetof(Snap, npc), TAIL = offsetof(Snap, far) + sizeof(FarS) * FAR_N;
+  static const int CAP = 120 * 30, CLUMP = 32, BEAST0 = NPC_ALL + BIRD_N + VEH_MAX + DEB_N + RAG_ALL + FAR_N / CLUMP, SLOTS = BEAST0 + BEAST_N, FAR = 4;
+  static const size_t BYTES = 30u << 20, HEAD = offsetof(Snap, npc), TAIL = offsetof(Snap, beast) + sizeof(BeastS) * BEAST_N;
   static_assert(offsetof(Snap, bird) == HEAD + sizeof(NpcS) * NPC_ALL && offsetof(Snap, veh_) == offsetof(Snap, bird) + sizeof(BirdS) * BIRD_N &&
                     offsetof(Snap, deb) == offsetof(Snap, veh_) + sizeof(VehS) * VEH_MAX && offsetof(Snap, rag) == offsetof(Snap, deb) + sizeof(DebS) * DEB_N &&
-                    offsetof(Snap, far) == offsetof(Snap, rag) + sizeof(RagS) * RAG_ALL,
-                "the lists of a Snap must follow each other: npc, bird, veh_, deb, rag, far");
+                    offsetof(Snap, far) == offsetof(Snap, rag) + sizeof(RagS) * RAG_ALL && offsetof(Snap, beast) == offsetof(Snap, far) + sizeof(FarS) * FAR_N,
+                "the lists of a Snap must follow each other: npc, bird, veh_, deb, rag, far, beast");
   struct Tick {
     uint64_t from;
     uint32_t head;
@@ -64187,6 +66793,7 @@ struct Recorder {
     run(offsetof(Snap, deb), sizeof(DebS), DEB_N);
     run(offsetof(Snap, rag), sizeof(RagS), RAG_ALL);
     run(offsetof(Snap, far), sizeof(FarS) * CLUMP, FAR_N / CLUMP);
+    run(offsetof(Snap, beast), sizeof(BeastS), BEAST_N);
   }
   static bool away(const Snap &s, int k, int i) {
     vec3 d;
@@ -64197,12 +66804,15 @@ struct Recorder {
       d = s.bird[i].p - s.pos, r = 12;
     else if (k < NPC_ALL + BIRD_N + VEH_MAX)
       d = s.veh_[i].p - s.pos, r = 48;
+    else if (k >= BEAST0)
+      d = s.beast[i].p - s.pos, r = 14;
     else
-      return k >= SLOTS - FAR_N / CLUMP;
+      return k >= BEAST0 - FAR_N / CLUMP;
     return dot(d, d) > r * r;
   }
   static bool other(const Snap &a, const Snap &b, int k, int i) {
     return k < NPC_ALL ? a.npc[i].id != b.npc[i].id || a.npc[i].pose != b.npc[i].pose
+           : k >= BEAST0 ? a.beast[i].id != b.beast[i].id || a.beast[i].pose != b.beast[i].pose
                        : k >= NPC_ALL + BIRD_N && k < NPC_ALL + BIRD_N + VEH_MAX && (a.veh_[i].kind != b.veh_[i].kind || a.veh_[i].gen != b.veh_[i].gen);
   }  // somebody else has taken the slot
   uint32_t store(const uint8_t *p, size_t n, const uint8_t *more = nullptr, size_t m = 0) {
@@ -77861,6 +80471,8 @@ struct Game {
     bikeArt.init();
     helmetArt.init();
     show(.9f);
+    beasts.init();
+    coach.make();
     life.init();
     traffic.init();
     police.init();
@@ -78022,6 +80634,7 @@ struct Game {
     if (h >= 0 && hero.mode == PM_BOARD) {
       sk8.bump(flat(life.npc[h].p - sk8.pos));
     }
+    fauna.step(DT);
     if (mode == TITLE)
       hero.p = home;
     else
@@ -78038,6 +80651,7 @@ struct Game {
     cars.write(cur);
     arsenal.write(cur);
     life.write(cur);
+    fauna.write(cur);
     police.write(cur);
     recd.push(cur);
     fx.step(cur, DT);
@@ -78264,6 +80878,7 @@ struct Game {
     if ((s.flags & SNF_BOARD) && (s.mode == PM_BOARD || (len(s.boardP - v.eye) > .62f && len(v.eye - s.sk.j[J_HEAD]) > .42f)))
       R.inst(&life.boardMesh, mTrans(s.boardP) * mQuat(s.boardQ));
     life.draw(b, s, v);
+    fauna.draw(s, v);
     police.draw(b, s, v);
     drawRiders(b, s, v);
     cars.draw(s, v);
