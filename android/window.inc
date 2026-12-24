@@ -70,6 +70,8 @@ struct Window {
     pictures++;
   }
   void loading(float k) {
+    static double t0 = now(), said = -1;
+    if (const double t = now(); t - said > .9 || said < 0) said = t, fprintf(stderr, "loading %.0f%% after %.1f s\n", k * 100, t - t0);
     gwPump();
     place();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

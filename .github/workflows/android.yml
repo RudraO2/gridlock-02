@@ -27,7 +27,7 @@ jobs:
             grep -E "error|undefined|not found|rror:" build.log | head -9 | cut -c1-900 | sed 's/^/::error::/'
             exit 1
           fi
-          tail -4 build.log | sed 's/^/::notice::/'
+          grep -E "^(built|arm64|x86_64)" build.log | sed 's/^/::notice::/'
       - uses: actions/upload-artifact@v4
         with:
           name: gridlock02

@@ -1,24 +1,31 @@
 #!/bin/bash
 # Starts the finished app in an emulator (a complete Android 14 whose graphics are done by the processor) and says whether it lives: tools/phone/emulator.sh app.apk
-# For GitHub's Linux machines or any with KVM and the Android SDK. Pictures and the log go to build/emulator. Lines that begin with ::notice:: show up in the notes of a run.
-A="$1"; O=build/emulator; mkdir -p "$O"; SDK="${ANDROID_HOME:?}"; T="$SDK/cmdline-tools/latest/bin"; I="system-images;android-34;default;x86_64"; P=game.gridlock02
-export PATH="$SDK/platform-tools:$SDK/emulator:$T:$PATH"; [ -w /dev/kvm ] || sudo chmod 666 /dev/kvm
-yes 2>/dev/null | sdkmanager --install emulator platform-tools "$I" > "$O/sdk.txt" 2>&1 || { echo "::error::no emulator: $(tail -1 "$O/sdk.txt")"; exit 1; }
-echo no | avdmanager create avd -f -n phone -k "$I" -d pixel_5 > /dev/null 2>&1
-for gpu in ${GPUS:-swangle_indirect swiftshader_indirect}; do
-  emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu $gpu -feature GLESDynamicVersion -memory 4096 -cores 4 > "$O/emulator_$gpu.txt" 2>&1 & e=$!
-  adb wait-for-device; for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
-  echo "::notice::$gpu: Android $(adb shell getprop ro.build.version.release | tr -d '\r'), OpenGL ES $(adb shell getprop ro.opengles.version | tr -d '\r')"
-  adb install -r "$A" 2>&1 | tail -1; adb logcat -c; adb shell am start -W -n $P/android.app.NativeActivity 2>&1 | tail -3
-  for i in $(seq 1 200); do adb logcat -d -s gridlock:V 2>/dev/null | grep -qE "loaded in|has no OpenGL|taken away" && break; [ "$i" -gt 8 ] && ! adb shell pidof $P > /dev/null && break; sleep 3; done
-  sleep 25; adb exec-out screencap -p > "$O/title_$gpu.png"
-  s=($(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1 | tr x ' ')); w=$((s[0] > s[1] ? s[0] : s[1])); h=$((s[0] > s[1] ? s[1] : s[0]))
-  adb shell input tap $((w * 12 / 100)) $((h * 50 / 100)); sleep 40; adb exec-out screencap -p > "$O/street_$gpu.png"
-  live=$(adb shell pidof $P | tr -d '\r'); adb logcat -d > "$O/log_$gpu.txt"
-  grep -E " gridlock *:" "$O/log_$gpu.txt" | sed 's/^.*gridlock *: //' | awk '!s[$0]++' | head -14 | cut -c1-300 | sed "s/^/::notice::$gpu: /"
-  grep -E "F DEBUG|FATAL|E AndroidRuntime|E libEGL|ANR in" "$O/log_$gpu.txt" | head -12 | cut -c1-300 | sed "s/^/::warning::$gpu: /"
-  adb emu kill > /dev/null 2>&1; sleep 3; kill $e 2>/dev/null; wait $e 2>/dev/null
-  if [ -n "$live" ] && grep -q "loaded in" "$O/log_$gpu.txt"; then echo "::notice::$gpu: the app started and lives"; exit 0; fi
-  echo "::warning::$gpu: the app did not get through"
+# For GitHub's Linux machines or any with KVM and the Android SDK. Pictures and the log go to build/emulator. Every step has a time limit, and whatever happens the
+# summary is printed as one note of the run.
+A="$1"; O=build/emulator; mkdir -p "$O"; SDK="${ANDROID_HOME:?}"; I="system-images;android-34;${IMAGE:-default};x86_64"; P=game.gridlock02; T0=$(date +%s); G=0
+export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"; : > "$O/summary.txt"
+say() { echo "$(($(date +%s) - T0)) s: $*" | cut -c1-400 | tee -a "$O/summary.txt"; }
+sh_() { timeout 20 adb shell "$@" 2>/dev/null | tr -d '\r'; }
+finish() { local k=error; [ "$G" = 1 ] && k=notice; echo "::$k title=emulator::$(sed 's/%/%25/g' "$O/summary.txt" | head -c 60000 | awk '{printf "%s%%0A",$0}')"; [ "$G" = 1 ]; exit $?; }
+trap finish EXIT
+[ -w /dev/kvm ] || sudo chmod 666 /dev/kvm; [ -w /dev/kvm ] || { say "no KVM on this machine"; exit; }
+yes 2>/dev/null | timeout 420 sdkmanager --install emulator platform-tools "$I" > "$O/sdk.txt" 2>&1 || { say "no emulator: $(tail -2 "$O/sdk.txt" | tr '\n' ' ')"; exit; }
+echo no | timeout 60 avdmanager create avd -f -n phone -k "$I" -d pixel_5 > "$O/avd.txt" 2>&1 || { say "no device: $(tail -2 "$O/avd.txt" | tr '\n' ' ')"; exit; }
+say "$(emulator -version 2>/dev/null | head -1)"
+for gpu in ${GPUS:-swiftshader_indirect swangle_indirect}; do
+  emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu $gpu -memory 4096 -cores 4 -skin 1280x576 > "$O/emulator_$gpu.txt" 2>&1 & e=$!
+  timeout 90 adb wait-for-device; for i in $(seq 1 120); do [ "$(sh_ getprop sys.boot_completed)" = 1 ] && break; kill -0 $e 2>/dev/null || break; sleep 2; done
+  if [ "$(sh_ getprop sys.boot_completed)" != 1 ]; then say "$gpu: Android did not come up. $(grep -iE 'error|fatal|fail' "$O/emulator_$gpu.txt" | tail -3 | tr '\n' ' ')"; kill -9 $e 2>/dev/null; continue; fi
+  say "$gpu: Android $(sh_ getprop ro.build.version.release) is up, OpenGL ES $(sh_ getprop ro.opengles.version), $(sh_ dumpsys SurfaceFlinger | grep -m1 GLES)"
+  say "$gpu: $(timeout 180 adb install -r "$A" 2>&1 | tail -1)"; timeout 10 adb logcat -c
+  timeout 900 adb logcat -v time > "$O/log_$gpu.txt" 2>/dev/null & l=$!
+  timeout 60 adb shell am start -W -n $P/android.app.NativeActivity > "$O/start.txt" 2>&1; say "$gpu: $(grep -E 'Status|Error|TotalTime' "$O/start.txt" | tr '\n' ' ')"
+  for i in $(seq 1 150); do grep -qE "loaded in|has no OpenGL|taken away|Fatal signal" "$O/log_$gpu.txt" && break; [ "$i" -gt 5 ] && [ -z "$(sh_ pidof $P)" ] && break; sleep 3; done
+  say "$gpu: $(grep -E 'loaded in' "$O/log_$gpu.txt" | tail -1 | sed 's/^.*: //')"; sleep 20; timeout 30 adb exec-out screencap -p > "$O/title_$gpu.png"
+  s=($(sh_ wm size | grep -oE "[0-9]+x[0-9]+" | tail -1 | tr x ' ')); w=$((s[0] > s[1] ? s[0] : s[1])); h=$((s[0] > s[1] ? s[1] : s[0]))
+  sh_ input tap $((w * 9 / 100)) $((h * 50 / 100)); sleep 45; timeout 30 adb exec-out screencap -p > "$O/street_$gpu.png"
+  live="$(sh_ pidof $P)"; [ -n "$live" ] && say "$gpu: alive, $(sh_ dumpsys meminfo $P | grep -m1 -E 'TOTAL PSS|TOTAL')" || say "$gpu: it is gone"
+  kill $l 2>/dev/null; { echo "--- what the app said ($gpu)"; grep -E "gridlock *\(" "$O/log_$gpu.txt" | cut -c7-19,20- | sed 's/I\/gridlock *( *[0-9]*)//' | head -45; echo "--- what the system said"; grep -E "F/DEBUG|F/libc|AndroidRuntime|E/libEGL|ANR in|NativeActivity|$P.*(died|crash)" "$O/log_$gpu.txt" | head -30; } | cut -c1-260 >> "$O/summary.txt"
+  timeout 20 adb emu kill > /dev/null 2>&1; sleep 3; kill -9 $e 2>/dev/null; wait $e 2>/dev/null
+  if [ -n "$live" ] && grep -q "loaded in" "$O/log_$gpu.txt"; then G=1; say "$gpu: the app started and lives"; exit; fi
 done
-exit 1
