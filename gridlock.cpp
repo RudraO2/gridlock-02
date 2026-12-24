@@ -32201,7 +32201,7 @@ static vec3 latticeAt(const VehSpec &s, const vec3 *d, vec3 p) {  // displacemen
 // use this, so a bent axle looks and steers alike.
 static const float SUSP_REST = .42f;
 static float suspTravel(int kind) {
-  static const float t[VK_N] = {.25f, .23f, .20f, .13f, .20f, .29f, .27f, .20f, .27f, .29f, .30f, .13f, .13f, .11f, .06f};
+  static const float t[VK_N] = {.31f, .27f, .22f, .13f, .24f, .32f, .33f, .20f, .30f, .30f, .32f, .13f, .13f, .11f, .06f};
   return t[kind];
 }
 static vec3 wheelHub(int kind, int w, float susp, const vec3 *d) {
@@ -46755,19 +46755,78 @@ static Ears ears;
 
 static const float CAR_G = 11.5f;  // a little more than real, so that cars feel planted and fall quickly
 
-// How each car drives, on top of its VehSpec.
+// How a car drives, on top of its VehSpec. What stands here is an honest family car; feelOf() says of every kind only what is different about it.
 struct Feel {
-  float front, rear, lean, turn, hand, spin;
-  int gears;
-  float red, pull;
-};  // tyre grip front and rear, share of cornering force that rolls the body, steering quickness, handbrake turn, wheelspin the engine may cause, gears, red
-    // line, extra pull for the heavy ones
-static const Feel FEEL[VK_SPORTBIKE] = {{1.02f, 1.10f, .92f, 1.0f, 1.00f, .94f, 4, 5400, 1},      {1.02f, 1.08f, .92f, 1.0f, 1.00f, .94f, 4, 5600, 1},
-                                        {1.04f, 1.08f, .85f, 1.25f, 1.05f, .95f, 5, 6400, 1.15f}, {1.06f, 1.10f, .45f, 1.45f, 1.05f, .96f, 6, 8000, 1},
-                                        {1.05f, 1.00f, .80f, 1.15f, 1.20f, 1.35f, 4, 6200, 1},    {.98f, 1.08f, 1.0f, .85f, .85f, .93f, 5, 5400, 1},
-                                        {.96f, 1.08f, .95f, .75f, .70f, .93f, 5, 5600, 1},        {1.05f, 1.07f, .70f, 1.2f, 1.10f, 1.02f, 5, 6000, 1},
-                                        {.97f, 1.10f, 1.0f, .85f, .75f, .93f, 5, 4800, 1.3f},     {.95f, 1.12f, .95f, .7f, .50f, .92f, 5, 3400, 1.7f},
-                                        {.95f, 1.14f, .95f, .62f, .40f, .92f, 5, 2700, 2.0f}};
+  float front = 1.02f, rear = 1.08f;       // grip of the tyres at each end
+  float bite = 13.5f, left = .76f;         // how soon they grip when they are turned across the road, and what is left of it once they slide
+  float lean = .92f, nose = 1.15f;         // share of the cornering force that rolls the body, and how much further than it must it goes down at the nose or the tail
+  float bump = .30f, rebound = .46f;       // dampers, 1: the car never swings back
+  float barF = .16f, barR = .16f;          // anti-roll bars, against the springs. A stiffer one in front lets the nose run wide, a stiffer one behind the tail
+  float turn = 1, hand = 1, tame = 1;      // how quickly the wheel is turned, how willingly the handbrake throws the tail round, how much the car catches its own slides
+  float spin = .94f;                       // wheelspin the engine may cause
+  int gears = 4;
+  float red = 5600, pull = 1;              // red line, extra pull for the heavy ones
+  float peak = .6f, low = .28f, high = .12f;  // where between a stand and the red line it pulls hardest, and what it has lost at either end
+  float shift = .20f, coast = .045f;       // seconds between two gears, engine brake
+  float down = .0007f;                     // the air pressing it on the road
+};
+static Feel feelOf(int kind) {
+  Feel f;
+  switch (kind) {
+    case VK_CAB:  // two hundred thousand miles on it: soft, lazy, leans like a boat and runs out of breath
+      f.rear = 1.10f, f.nose = 1.5f, f.bump = .16f, f.rebound = .24f, f.barF = .07f, f.barR = .04f, f.turn = .85f;
+      f.red = 5400, f.peak = .48f, f.low = .16f, f.high = .30f, f.shift = .28f;
+      break;
+    case VK_SEDAN:  // the same car, looked after
+      f.bump = .26f, f.rebound = .40f, f.barF = .12f, f.barR = .09f;
+      f.peak = .54f, f.low = .20f, f.high = .20f, f.shift = .22f;
+      break;
+    case VK_COMPACT:  // light, pulled by its front wheels, wants to be wrung out. Lift in a bend and it tucks its nose in
+      f.front = 1.02f, f.rear = 1.04f, f.lean = .88f, f.bump = .28f, f.barF = .10f, f.barR = .26f, f.turn = 1.25f, f.hand = 1.15f, f.spin = 1.0f;
+      f.gears = 5, f.red = 6400, f.pull = 1.15f, f.peak = .76f, f.low = .62f, f.high = .06f, f.shift = .18f, f.coast = .07f;
+      break;
+    case VK_SPORT:  // stiff, direct, sticks until it does not, and howls all the way to the red line
+      f.front = 1.06f, f.rear = 1.10f, f.bite = 17, f.left = .70f, f.lean = .45f, f.bump = .42f, f.rebound = .62f, f.barF = .22f, f.barR = .20f, f.nose = 1, f.turn = 1.45f, f.hand = 1.05f, f.spin = .985f;
+      f.gears = 6, f.red = 8000, f.peak = .76f, f.low = .46f, f.high = .05f, f.shift = .09f, f.coast = .075f, f.down = .0016f;
+      break;
+    case VK_MUSCLE:  // more engine than tyre: the tail comes round when he asks for it, and it can be held there
+      f.front = 1.05f, f.rear = 1.00f, f.bite = 11.5f, f.left = .84f, f.lean = .88f, f.nose = 1.7f, f.bump = .24f, f.rebound = .38f, f.barF = .16f, f.barR = .06f, f.turn = 1.15f, f.hand = 1.20f, f.tame = .72f, f.spin = 1.35f;
+      f.red = 6200, f.peak = .44f, f.low = .04f, f.high = .32f, f.shift = .20f, f.coast = .06f;
+      break;
+    case VK_SUV:  // high, heavy, driven on all four, at home on grass
+      f.front = .98f, f.lean = 1, f.nose = 1.3f, f.bump = .22f, f.rebound = .32f, f.barF = .09f, f.barR = .07f, f.turn = .85f, f.hand = .85f, f.spin = .93f;
+      f.gears = 5, f.red = 5400, f.peak = .46f, f.low = .12f, f.high = .30f, f.shift = .26f;
+      break;
+    case VK_LIMO:  // glides: soft, long, slow to answer
+      f.front = .96f, f.lean = .95f, f.nose = 2, f.bump = .15f, f.rebound = .22f, f.barF = .10f, f.barR = .08f, f.turn = .75f, f.hand = .70f, f.spin = .93f;
+      f.gears = 5, f.peak = .50f, f.low = .10f, f.high = .24f, f.shift = .32f, f.coast = .03f;
+      break;
+    case VK_POLICE:  // the cab's body on the chassis it should have had
+      f.front = 1.05f, f.rear = 1.09f, f.lean = .74f, f.nose = 1.1f, f.bump = .36f, f.rebound = .54f, f.barF = .20f, f.barR = .15f, f.turn = 1.2f, f.hand = 1.10f, f.spin = .97f;
+      f.gears = 5, f.red = 6000, f.peak = .58f, f.low = .14f, f.high = .14f, f.shift = .14f, f.coast = .055f;
+      break;
+    case VK_VAN:  // tall and empty behind
+      f.front = .97f, f.rear = 1.06f, f.lean = 1, f.bump = .24f, f.rebound = .36f, f.barF = .10f, f.barR = .03f, f.turn = .85f, f.hand = .80f, f.spin = .95f;
+      f.gears = 5, f.red = 4800, f.pull = 1.3f, f.peak = .44f, f.low = .12f, f.high = .34f, f.shift = .28f;
+      break;
+    case VK_TRUCK:  // a diesel: everything at the bottom, and a pause between the gears that one can count
+      f.front = .95f, f.rear = 1.12f, f.lean = .95f, f.bump = .26f, f.rebound = .40f, f.barF = .14f, f.barR = .10f, f.turn = .7f, f.hand = .50f, f.spin = .92f;
+      f.gears = 5, f.red = 3400, f.pull = 1.8f, f.peak = .40f, f.low = .10f, f.high = .42f, f.shift = .46f, f.coast = .07f;
+      break;
+    case VK_BUS:
+      f.front = .95f, f.rear = 1.14f, f.lean = .95f, f.bump = .22f, f.rebound = .34f, f.barF = .12f, f.barR = .10f, f.turn = .62f, f.hand = .40f, f.spin = .92f;
+      f.gears = 5, f.red = 2700, f.pull = 2.25f, f.peak = .42f, f.low = .08f, f.high = .40f, f.shift = .40f, f.coast = .07f;
+      break;
+  }
+  return f;
+}
+static const struct Feels {
+  Feel f[VK_SPORTBIKE];
+  Feels() {
+    for (int k = 0; k < VK_SPORTBIKE; k++) f[k] = feelOf(k);
+  }
+  const Feel &operator[](int k) const { return f[k]; }
+} FEEL;
 
 // What a kind of vehicle is like from outside: where its skin is, how far each node may move and what it takes to bend it.
 struct Hull {
@@ -47931,18 +47990,19 @@ static void driveCar(Shell &b, float dt) {
     c.gear = 1;
   float vg = rev ? 9.5f : gearTop(s, f, c.gear), x = fabsf(fwd) / vg;
   if (!rev && c.shiftT <= 0) {
-    if (x > .95f && c.gear < f.gears && a > vg * .7f) {
+    const float up = lerp(.50f, .95f, sat(thr * 1.2f));  // who only strokes the pedal changes up early
+    if (x > up && c.gear < f.gears && a > vg * up * .74f) {
       c.gear++;
-      c.shiftT = .17f;
-    } else if (c.gear > 1 && a < gearTop(s, f, c.gear - 1) * (thr > .8f ? .72f : .5f))
+      c.shiftT = f.shift;
+    } else if (c.gear > 1 && a < gearTop(s, f, c.gear - 1) * (thr > .8f ? .72f : .40f))
       c.gear--;
   }
   float fine = lerp(.70f, 1.f, sat(c.health / .28f));
   if (c.health < .09f && fmodf(gTime * 1.7f + c.id, 1.f) < .16f) fine *= .45f;  // dents do not slow it down; an engine that smokes loses some power, and one about to burn stutters
   float push = 0;
   if (thr != 0 && c.shiftT <= 0 && x < 1.03f) {
-    float q = std::max(x, .3f);
-    push = s.power * f.pull * 1000 * (.72f + .9f * q - .75f * q * q) / (.87f * vg) * thr * fine * (rev ? .55f : 1);
+    const float q = std::max(x, .3f), off = q < f.peak ? (f.peak - q) / f.peak : (q - f.peak) / (1 - f.peak);
+    push = s.power * f.pull * 1000 * (1 - (q < f.peak ? f.low : f.high) * off * off) / (.87f * vg) * thr * fine * (rev ? .55f : 1);
   }
   float idle = c.kind == VK_BUS || c.kind == VK_TRUCK ? 620 : 850,
         rpm = dead ? 0 : idle + (f.red - idle) * std::max(std::min(x, 1.08f), c.thr * .34f * (x < .35f));
@@ -47964,7 +48024,7 @@ static void driveCar(Shell &b, float dt) {
     if (g[w].y < terrainY(hub[w].x, hub[w].z) - .5f) continue;
     comp[w] = (g[w].y + s.wheelR - hub[w].y) / std::max(.35f, b.Y.y);
   }
-  const float tc = c.in.hand ? 1.6f : f.spin;
+  const float tc = c.in.hand ? 1.6f : f.spin, slide_ = 2 - asinf(f.left) * (2 / PI);  // the curve goes over its top at a few degrees and ends at what is left
   float wet = 1 - .26f * gEnv.wet, slide = 0, slam = 6;
   vec3 slamP;
   vec3 X = b.X, Z = b.Z;
@@ -47981,22 +48041,22 @@ static void driveCar(Shell &b, float dt) {
     }
     c.contact[w] = true;
     down++;
+    const bool front = w < 2;
     float k = N0[w] / (SUSP_REST * T), z = comp[w];
     vec3 gp{hub[w].x, g[w].y, hub[w].z}, n = g[w].n, vc = b.vel(gp);
-    float vd = -dot(vc, n) / std::max(.4f, dot(b.Y, n)), cd = 2 * sqrtf(k * N0[w] / CAR_G) * (vd > 0 ? .30f : .46f), o = std::max(0.f, comp[w ^ 1]),
-          load = k * z + cd * vd + k * .16f * (z - o);
+    float vd = -dot(vc, n) / std::max(.4f, dot(b.Y, n)), cd = 2 * sqrtf(k * N0[w] / CAR_G) * (vd > 0 ? f.bump : f.rebound), o = std::max(0.f, comp[w ^ 1]),
+          load = k * z + cd * vd + k * (front ? f.barF : f.barR) * (z - o);
     if (z > T * .9f) load += k * 7 * (z - T * .9f);
     N[w] = clampf(load, 0, N0[w] * 6);
     if (z > T * .85f && c.susp[w] < .8f && vd > slam) slam = vd, slamP = hub[w] - b.O;
     c.susp[w] = clampf(z / T, 0, 1.45f);  // past its stop the wheel goes up into the arch, not into the road
-    bool front = w < 2;
     const float toe = clampf(c.toe[w] * lerp(.10f, .03f, sat(c.health / .3f)), -.014f, .014f);  // a crooked wheel is there to be seen. Only a wreck pulls to one side
     float st = (front ? c.steer : 0) + toe, cs = cosf(st), sn = sinf(st);
     vec3 u = norm(projPlane(X * cs + Z * sn, n)), r = cross(u, n);
     float vx = dot(vc, u), vy = dot(vc, r), hold = N0[w] / CAR_G / dt, over = N[w] / N0[w],
           mu = s.grip * (front ? f.front : f.rear) * surfaceGrip(g[w].surf) * wet * (1.04f - .06f * std::min(over, 3.f)) * (1 - 1.1f * fabsf(toe)),
           F = mu * N[w];
-    float drive = push * (front ? s.drive : 1 - s.drive) * .5f, stop = brk * s.brake * N[w] + (c.thr < .05f ? .045f : .012f) * N[w], fx_, fy;
+    float drive = push * (front ? s.drive : 1 - s.drive) * .5f, stop = brk * s.brake * N[w] + (c.thr < .05f ? f.coast * (.5f + sat(x)) : .012f) * N[w], fx_, fy;
     bool lock4 = c.in.hand && !front;
     float sl;
     if (lock4) {
@@ -48006,7 +48066,7 @@ static void driveCar(Shell &b, float dt) {
       c.wv[w] = damp(c.wv[w], 0, 26, dt);
       sl = v;
     } else {
-      float at = vy / (fabsf(vx) + .9f), curve = sinf(1.45f * atanf(13.5f * at));
+      float at = vy / (fabsf(vx) + .9f), curve = sinf(slide_ * atanf(f.bite * at));
       fy = -curve * F;
       float slow = fabsf(vy) * hold * .42f;
       fy = clampf(fy, -slow, slow);
@@ -48027,8 +48087,8 @@ static void driveCar(Shell &b, float dt) {
       sl = sqrtf(vy * vy + (c.wv[w] * s.wheelR - vx) * (c.wv[w] * s.wheelR - vx));
     }
     c.spin[w] += c.wv[w] * dt;
-    vec3 J = (u * fx_ + r * fy) * dt;
-    b.push(gp + b.Y * (s.cgY * .9f * (1 - f.lean)), J);
+    b.push(gp + b.Y * (s.cgY * .9f * (1 - f.lean)), r * (fy * dt));
+    b.push(gp + b.Y * (s.cgY * (.9f * (1 - f.lean) - (f.nose - 1))), u * (fx_ * dt));
     b.push(gp, n * (N[w] * dt));
     float mk = sat((sl - 2.4f) / 6) * sat(over * 1.2f);
     c.slip[w] = mk;
@@ -48077,8 +48137,8 @@ static void driveCar(Shell &b, float dt) {
     if (!c.in.hand && V > 4) {
       const bool past = fabsf(beta) > 1.62f;
       const float al = past ? beta - sgn(beta) * PI : beta;  // past broadside he swings on round, tail first, instead of back
-      yaw(clampf(al, -.8f, .8f) * 4.2f * sat(V / 12) * dt);
-      if (!past && turn * beta < 0) yaw(-turn * std::min(1.f, sat((fabsf(beta) - .38f) * 3) * 11 * dt));
+      yaw(clampf(al, -.8f, .8f) * 4.2f * f.tame * sat(V / 12) * dt);
+      if (!past && turn * beta < 0) yaw(-turn * std::min(1.f, sat((fabsf(beta) - .38f) * 3) * 11 * f.tame * dt));
     }
     float mx = CAR_G * s.grip * 1.3f / std::max(a, 5.f) + (c.in.hand ? 1.3f : .15f);
     if (fabsf(turn) > mx) yaw(-sgn(turn) * std::min(fabsf(turn) - mx, 1.f) * 7 * dt);
@@ -48101,7 +48161,7 @@ static void driveCar(Shell &b, float dt) {
     c.flipT = std::max(0.f, c.flipT - dt * 2);
   float cdA = s.power * 1000 * .84f / (s.vmax * s.vmax * s.vmax * m);
   c.v -= c.v * (std::min(len(c.v) * cdA, .5f) * dt);
-  if (down) c.v -= b.Y * (a * a * (c.kind == VK_SPORT ? .0016f : .0007f) * CAR_G * .5f * dt);
+  if (down) c.v -= b.Y * (a * a * f.down * CAR_G * .5f * dt);
   c.w *= 1 - .25f * dt;
   float wy = waterY(b.G.x, b.G.z);
   if (b.G.y < wy + .3f) {  // in the water: it floats for a moment, then goes down by the nose
@@ -65551,7 +65611,7 @@ struct ModeCam {
   float climb = 0, tightT = 0, dodge = 0, dodgeTo = 0, hid = 0, yaw = 0, pitch = .14f, dist = 4, fov = 1.05f, freeT = 0, roll = 0, side = .34f, revT = 0,
         back = 0, over = 0, lift = 0, blend = 1, clock = 0;
   vec3 eye, piv, oldEye, oldAt, relEye, relAt;
-  float oldFov = 1, seat = 0, seen = 0, spin = 0, hd0 = 0, clear = 0;
+  float oldFov = 1, seat = 0, seen = 0, spin = 0, hd0 = 0, clear = 0, calm = 0, haul = 0;  // calm: the speed of the car, following slowly; haul: metres the camera falls back under power
   bool init = false;
   bool through = false;
   int mode = 0, was = -1;  // mode: C key, 0 normal 1 far 2 close. lift: looking down on him when his back is to a wall. climb: looking over the car behind his.
@@ -65681,6 +65741,9 @@ struct ModeCam {
       if (big > 3.5f) D += (big - 3.5f) * .6f;
       wantFov = 1.02f + .30f * smooth(8, 48, sp);
       D *= 1 - .10f * smooth(8, 48, sp);
+      // under power it falls back a little, under the brakes it closes up: what the engine does is seen and not only read off the dial
+      calm = damp(calm, fw, 3, dt), haul = damp(haul, clampf((fw - calm) * .18f, -.45f, .50f), 4, dt);
+      D += haul;
       if (bike) wantRoll = vs->lean * .38f;
       if (player.aiming) {
         freeT = std::max(freeT, 1.2f);
@@ -65692,7 +65755,7 @@ struct ModeCam {
       if (player.lookBack) vy = s.heading + (revT > .8f ? 0 : PI);
       hood = mode == 2 && !ended;
     } else {
-      seat = back = revT = 0;
+      seat = back = revT = calm = haul = 0;
       const bool aim = player.aiming && s.mode == PM_FOOT;
       D = mode == 1 ? 5.4f : mode == 2 ? 2.3f : 3.5f;
       wantSide = mode == 1 ? .1f : .32f;

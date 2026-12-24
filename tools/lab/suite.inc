@@ -44,9 +44,19 @@ static void partRoad() {
   struct Aim {
     int kind;
     float quick, slow, stop, grip;  // 0-100 km/h between these, metres from 100 to a stand at most, sideways g at least
+    float roll[2], dive[2], loose[2];  // its character: degrees it leans in a bend, goes down at the nose under the brakes, and swings its tail out of a corner under full power
   };
-  static const Aim AIM[] = {{VK_CAB, 5.5f, 9, 36, 1.0f},     {VK_SEDAN, 5.5f, 9, 36, 1.0f},  {VK_COMPACT, 6.5f, 10, 36, 1.0f}, {VK_SPORT, 2.4f, 4, 26, 1.6f},   {VK_MUSCLE, 3.8f, 6, 34, 1.2f}, {VK_SUV, 5.5f, 9, 39, .9f},
-                            {VK_LIMO, 7, 11, 39, .95f}, {VK_POLICE, 4, 6.5f, 32, 1.15f}, {VK_VAN, 6.5f, 11, 40, .9f},      {VK_TRUCK, 9, 15, 44, .8f},      {VK_BUS, 15, 26, 46, .75f}};
+  static const Aim AIM[] = {{VK_CAB, 6.5f, 9, 36, 1.0f, {4, 7}, {3, 5.5f}, {1, 9}},           // a boat
+                            {VK_SEDAN, 6, 8.5f, 36, 1.05f, {3, 5}, {1.7f, 3.5f}, {1, 9}},     // the same, looked after
+                            {VK_COMPACT, 7.5f, 10, 36, 1.0f, {2.4f, 4.5f}, {1.5f, 3.5f}, {0, 7}},  // front wheels: never a tail
+                            {VK_SPORT, 2.4f, 4, 26, 1.6f, {.4f, 1.8f}, {.3f, 1.4f}, {3, 14}},      // flat
+                            {VK_MUSCLE, 3.8f, 5.5f, 34, 1.05f, {2.2f, 4.5f}, {2.4f, 4.5f}, {18, 40}},  // all tail
+                            {VK_SUV, 6.5f, 9, 39, .95f, {5, 8}, {3.4f, 6}, {1, 9}},
+                            {VK_LIMO, 8, 11, 39, .95f, {4, 6.5f}, {.9f, 2.5f}, {1, 13}},
+                            {VK_POLICE, 4, 6, 32, 1.2f, {1.6f, 3.4f}, {.8f, 2.2f}, {2, 12}},
+                            {VK_VAN, 8, 11.5f, 40, .9f, {5, 8.5f}, {2.2f, 4.5f}, {1, 12}},
+                            {VK_TRUCK, 12, 17, 44, .8f, {4, 7.5f}, {1.2f, 3}, {1, 13}},
+                            {VK_BUS, 20, 29, 46, .75f, {3, 6}, {.5f, 1.8f}, {1, 14}}};
   for (auto &a : AIM) {
     const Road o = road(a.kind);
     const std::string n = VEH[a.kind].name;
@@ -59,6 +69,11 @@ static void partRoad() {
     court.want(n + ", handbrake for a second turns it by", o.hb[1].turned, 40, 125, " degrees");
     court.most(n + ", straight again after the handbrake", o.hb[1].home, 1.8f, " s");
     court.most(n + ", tail after a swerve at 80", o.over, 14, " degrees");
+    court.want(n + ", leans in a bend by", o.roll, a.roll[0], a.roll[1], " degrees");
+    court.want(n + ", dives under the brakes by", o.dive, a.dive[0], a.dive[1], " degrees");
+    court.most(n + ", rocks after a stop for", o.rock, 2.2f, " s");
+    court.want(n + ", tail out of a corner under full power", o.loose, a.loose[0], a.loose[1], " degrees");
+    court.most(n + ", tail when he lifts in a bend at 90", o.lift, 10, " degrees");
   }
 }
 // ---- crashes: seen, but the car drives on; out through the windscreen only in the worst -------

@@ -124,6 +124,8 @@ struct Road {
   float g[2], rate, quick, most;    // full lock at 20 and 30 m/s: sideways g; degrees a second, seconds until nine tenths of it, the worst slip
   struct { float turned, slip, left, home; } hb[2];  // the handbrake for .4 s and for 1 s: degrees turned, worst slip, km/h left, seconds until it runs straight again
   float over, off;                  // round something in the road at 80: how far the tail swings, how far off the line it ends
+  float roll, dive, squat, rock;    // degrees the body leans in a bend, goes down at the front under the brakes and at the back under power; seconds until it stands still after a stop
+  float loose, lift;                // out of a tight corner with the throttle down: how far the tail comes round; and when he takes his foot off in the middle of a bend
 };
 static Road road(int k) {
   Road o = {};
@@ -133,10 +135,13 @@ static Road road(int k) {
   int i = seat(k, {1000, 0, -800}, PI / 2);
   Vehicle &c = cars.v[i];
   run(1);
+  auto pitch = [](const Vehicle &q) { return asinf(clampf(q.fwd().y, -1, 1)) / RAD; };
   float t = 0;
+  const float flat0 = pitch(c);
   hands(0, 1);
   run(38, [&] {
     t += DT;
+    if (t < 3) o.squat = std::max(o.squat, pitch(c) - flat0);
     if (!o.t50 && len(c.v) > 50 / KMH) o.t50 = t;
     if (!o.t100 && len(c.v) > 100 / KMH) o.t100 = t;
     o.top = std::max(o.top, len(c.v) * KMH);
@@ -150,8 +155,18 @@ static Road road(int k) {
   b.v = yawDir(PI / 2) * (100 / KMH);
   const vec3 p0 = b.p;
   hands(0, -1);
-  run(12, [&] { return len(b.v) < .5f; });
+  run(12, [&] {
+    o.dive = std::max(o.dive, flat0 - pitch(b));
+    return len(b.v) < .5f;
+  });
   o.stop = len(b.p - p0);
+  hands(0, 0);
+  t = 0;
+  run(4, [&] {
+    t += DT;
+    if (fabsf(pitch(b) - flat0) > .15f) o.rock = t;
+    return false;
+  });
   // full lock
   for (int e = 0; e < 2; e++) {
     const float v = e ? 30 : 20;
@@ -170,11 +185,12 @@ static Road road(int k) {
       hands(1, len(q.v) < v ? 1 : 0);
       w.push_back(turnRate(q));
       o.most = std::max(o.most, fabsf(slip(q)));
-      if (tt > 1.2f) sum += turnRate(q) * len(q.v), n++;
+      if (tt > 1.2f) sum += turnRate(q) * len(q.v), n++, o.roll += e ? 0 : asinf(clampf(-q.right().y, -1, 1)) / RAD;
       return false;
     });
     o.g[e] = sum / n / 9.81f;
     if (!e) {
+      o.roll = fabsf(o.roll) / n;
       o.rate = sum / n / v / RAD;
       for (size_t j = 0; j < w.size() && !o.quick; j++)
         if (w[j] > .9f * sum / n / v) o.quick = (j + 1) * DT;
@@ -204,6 +220,21 @@ static Road road(int k) {
     });
     o.hb[e] = {turned / RAD, ms, left, home};
   }
+  // out of a tight corner: half a turn at 40 km/h, then everything the engine has. And a bend at 90 in which he takes his foot off
+  for (int e = 0; e < 2; e++) {
+    quiet();
+    i = seat(k, {900, 0, 300}, PI / 2, (e ? 90 : 40) / KMH);
+    Vehicle &h = cars.v[i];
+    run(.3f);
+    hands(1, e ? 1 : 0);
+    run(.7f);
+    hands(1, e ? 0 : 1);
+    run(1.3f, [&] {
+      float &m = e ? o.lift : o.loose;
+      m = std::max(m, fabsf(slip(h)));
+      return false;
+    });
+  }
   // round something in the road at 80: left, right, straight. How far the tail swings past where it should
   quiet();
   i = seat(k, {900, 0, 300}, PI / 2, 80 / KMH);
@@ -221,12 +252,15 @@ static Road road(int k) {
 }
 static void drive(int from, int to) {
   printf("%-18s | 0-50 0-100 top | 100-0 m | full lock at 20 m/s: g, deg/s, to 90%% | 30 m/s: g | worst slip | handbrake at 65 km/h for .4 s        and 1 s: turned, slip, km/h left, s until straight | swerve at 80: deg over\n", "car");
+  std::string body;
   for (int k = from; k < to; k++) {
     const Road o = road(k);
     printf("%-18s | %4.1f %5.1f %4.0f | %5.1f   | %11.2f %8.0f %8.2f     | %6.2f    | %6.0f     | %4.0f %4.0f %4.0f %4.1f               %4.0f %4.0f %4.0f %4.1f | slip %.0f, off line %.0f\n", VEH[k].name, o.t50, o.t100, o.top, o.stop, o.g[0], o.rate, o.quick,
            o.g[1], o.most, o.hb[0].turned, o.hb[0].slip, o.hb[0].left, o.hb[0].home, o.hb[1].turned, o.hb[1].slip, o.hb[1].left, o.hb[1].home, o.over, o.off);
+    body += fmt("%-18s | %5.1f %5.1f %5.1f %5.1f | %5.0f %5.0f\n", VEH[k].name, o.roll, o.dive, o.squat, o.rock, o.loose, o.lift);
     fflush(stdout);
   }
+  printf("%-18s | rolls, dives, squats, degrees; still after s | tail out of a corner under power, and when he lifts in a bend, degrees\n%s", "", body.c_str());
 }
 
 // ---- what a crash does --------------------------------------------------------------
