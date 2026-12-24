@@ -163,7 +163,7 @@ static void hearHits() {
   arsenal.smash(hero.p + vec3{0, .2f, -5}, 0);
   listen(7);
   tape.save("fire");
-  arsenal.fires.clear(), fx.hearth.clear();
+  fires.clear(), fx.hearth.clear();
   snd.music = false;
   listen(3);
   hero.hp = 1;

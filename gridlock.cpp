@@ -920,7 +920,7 @@ out vec3 vB; out vec3 vK;
 void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.5); if(aDef>.5){ bend(p,n,sq,amt); if(m==19||m==6) p+=normalize(n)*min(.16*(sq.x+sq.y+sq.z)+.02*amt,.035); } vec4 q=vec4(p,1.),w=vec4(dot(aI0,q),dot(aI1,q),dot(aI2,q),1.); if(m==12){ float g=uGust,a=.035+.03*sin(g*.43+w.x*.031+w.z*.023); w.x+=a*sin(g*1.9+w.x*.55+w.z*.37+w.y*.6)+.012*sin(g*6.3+dot(w.xyz,vec3(2.1,3.3,1.7))); w.z+=a*cos(g*1.6+w.x*.41-w.z*.52+w.y*.5); w.y+=.5*a*sin(g*2.7+w.x*.9+w.z*.7); }      // foliage stirs in the wind
   gl_Position=uVP*w;
 #ifdef COLOUR
-  vN=vec4(dot(aI0.xyz,n),dot(aI1.xyz,n),dot(aI2.xyz,n),amt); vec3 c=aC.rgb; if(m==17&&aTint.w>0.) c*=aTint.rgb; c=pow(c,vec3(2.2)); c*=.94-.30*pow(dot(c,vec3(.33)),1.5); vC=vec4(c,aM.y);
+  vN=vec4(dot(aI0.xyz,n),dot(aI1.xyz,n),dot(aI2.xyz,n),amt); vec3 c=aC.rgb; if(m==17&&aTint.w>0.) c*=aTint.rgb; if(aTint.w<0.) c=mix(c,vec3(.11,.105,.10),-aTint.w); c=pow(c,vec3(2.2)); c*=.94-.30*pow(dot(c,vec3(.33)),1.5); vC=vec4(c,aM.y);
   if(m==19||m==6) gl_Position.z-=gl_Position.w*5e-7;                 // paint and posters win over the surface they lie on, however far away
 #endif
 #if defined(P_BASE)&&defined(COLOUR)
@@ -938,6 +938,12 @@ void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.
 // Foliage picture (Renderer::makeLeaves), shared by the scene and the shadow maps. Layers: 0 a branch with many twigs, 1 a single twig, 2 a closed hedge that
 // tiles, 3 the crown of a whole tree, 4 leaves lying about, 5 a bough of a fir, 6 a dense bunch. Twigs grow from the middle of the lower edge upwards. The parameter of M_LEAF
 // picks one: 0 a card (one picture per unit of uv, mirrored by its whole part; small cards get the twig, those of bushes and flower beds the bunch), .25 litter, .375 fir, .5 crown, 1 hedge.
+static const char *BURN_GLSL = R"GLSL(
+// Crowns that have burnt, or burn: a ball round each and how far it has come. Leaves go one after the other, each by its place.
+uniform int uBurntN; uniform vec4 uBurnt[8],uBurntK[2];
+float burntAt(vec3 p,vec2 k){ float a=0.; for(int i=0;i<uBurntN;i++){ vec3 q=p-uBurnt[i].xyz; float r=length(q*vec3(1.,q.y<0.?k.x:k.y,1.))/uBurnt[i].w; if(r<1.) a=max(a,uBurntK[i/4][i%4]*smoothstep(1.,.88,r)); } return a; }
+float leafLeft(vec3 p){ float a=burntAt(p,vec2(.8)); if(a<=0.) return 9.; vec3 q=floor(p*6.5); return fract(sin(dot(q,vec3(12.98,78.23,37.72)))*4375.5)*.95+.04-a; }      // how long a leaf still has, below 0: it is gone
+)GLSL";
 static const char *LEAF_GLSL = R"GLSL(
 uniform sampler2DArray uLeaf;
 float leafLayer(float par,float metres){ return par>.75?2.:par>.44?3.:par>.3?5.:par>.15?4.:metres>1.15?0.:metres>.66?1.:6.; }
@@ -1380,8 +1386,10 @@ void main(){
   } else if(id==12){                               // foliage: cards cut out by a picture of twigs, lit as one soft crown
     vec2 dx=dFdx(uv),dy=dFdy(uv); float lay=leafLayer(par,length(dFdx(vP))/max(length(dx),1e-7)); vec4 t=textureGrad(uLeaf,vec3(leafUV(uv,par),lay),dx,dy); if(lay<1.5||lay>4.5) t.a*=smoothstep(.04,.30,abs(dot(Ng,V)));      // a card seen from its edge would be a streak
     alpha=clamp((t.a-.5)/max(fwidth(t.a),.02)+.5,0.,1.); if(alpha<.02) discard;
+    float left=uBurntN>0?leafLeft(vP):9.; if(left<0.) discard;
     float sh=t.r*1.35+.10,hue=t.g-.5; alb=desat(alb,.86)*mix(vec3(1.),vec3(1.22,.96,.62),hue)*sh*(.60+.62*t.b); N=normalize(vN.xyz+vec3(0,.25,0)+V*.6*max(1.-length(vN.xyz),0.)); wrap=.45; rough=.72; spec=.03; alb*=mix(1.,.8,uWet);
     float back=max(dot(-N,uSun),0.)*.55+pow(max(dot(-V,uSun),0.),4.)*.8; if(uSunCol.g>.002) emi+=alb*vec3(1.05,1.,.55)*uSunCol*back*shadowAt(vP+uSun*.35,uSun)*.62;      // the sun shining through
+    if(left<.40){ alb*=smoothstep(.02,.40,left)*.92+.08; emi+=vec3(2.4,.62,.07)*smoothstep(.16,.03,left)*(.55+.45*sin(uTime*7.+vP.x*9.+vP.z*7.)); }      // about to go: brown, black, glowing
   } else {                                         // chain link
     vec2 g=vec2(uv.x+uv.y,uv.x-uv.y)/.085; vec2 f=abs(fract(g)-.5); float d=.5-max(f.x,f.y); float k=fw/.085; alpha=mix(1.-smoothstep(.10-k*.7,.10+k*.7,d),.36,smoothstep(.20,.50,k)); if(alpha<.06) discard; metal=.7; rough=.45;
   }
@@ -1396,7 +1404,7 @@ void main(){
     metal=par; float s=ns(uv*vec2(.7,3.)); rough=clamp(rough*(.75+.5*s),.05,1.); alb*=.82+.3*s; float rust=smoothstep(.60,.86,ns(uv*vec2(.37,.21)+vP.zx*.043)*.65+ns(uv*vec2(1.9,.55))*.45)*(1.-par); alb=mix(desat(alb,.82)*mix(.92,1.,par),vec3(.16,.075,.035),rust*.40); clear=(1.-par)*.35*(1.-rust);
   } else if(id==8||id==9){                         // planks / skate-lite plywood
     // wood. The parameter says how it was cut: 0 planks, .2 staves of a barrel, .35 one piece, .5 the boards of an old deck, greyed by the weather, .6 a pole, 1 bark
-    if(id==8&&par>.9){ float br=ns(uv*vec2(1.7,.30)); alb*=.45+1.0*br; rough=.95; if(hi) { bh=br*close; bk=.010; }; }      // bark: furrows running up the trunk
+    if(id==8&&par>.9){ float br=ns(uv*vec2(1.7,.30)); alb*=.45+1.0*br; rough=.95; if(hi) { bh=br*close; bk=.010; }; if(uBurntN>0) alb*=mix(1.,.14+.10*br,burntAt(vP,vec2(.55,.8))); }      // bark: furrows running up the trunk; black where the tree has burnt
     else if(id==8&&(abs(par-.35)<.04||abs(par-.6)<.04)){ if(par>.5) uv=uv.yx; float gr=ns(uv*vec2(2.2,26.))*.6+ns(uv*vec2(7.,90.)+.3)*.4; alb=desat(alb,.92)*(.55+.90*gr); }      // turned or carved from one piece
     else { bool deck=id==8&&abs(par-.5)<.04; if(id==8&&abs(par-.2)<.04){ uv=uv.yx; f2=f2.yx; }
     float w=id==8?.14:1.22; float k=floor(uv.y/w); float f=fract(uv.y/w); vec2 q=vec2(uv.x*.35+h11(k)*7.,uv.y*(id==8?3.5:1.2)); float gr=ns(q)*.7+ns(q*vec2(3.,4.))*.3;
@@ -1404,7 +1412,7 @@ void main(){
     if(deck){ float tn=h11(k*1.7+9.),far=smoothstep(.02,.10,max(f2.x,f2.y)); alb=mix(alb,vec3(lum(alb))*vec3(1.03,1.,.95),.45+.35*tn)*mix(.66+.62*tn,1.,smoothstep(.5,1.5,f2.y/w)); vec2 nl=vec2(abs(fract(uv.x/.61+.5*step(.5,h11(k+31.)))-.5)*.61,abs(abs(f-.5)-.28)*w); alb*=1.-.75*(1.-far)*smoothstep(.0065+f2.x*.5,.0035,length(nl)); alb*=.86+.28*ns(uv.yx*.21); }      // every board has greyed its own way, two nails on each joist
      rough=id==8?.75:.55; if(hi) { bh=gr*close-j; bk=.0016; };
     if(id==9){ float sc=smoothstep(.56,.72,texture(uNoise,uv*vec2(.12,1.9)).r); alb=mix(alb,alb*.58,sc*.5); alb*=1.-.35*smoothstep(.55,.8,ns(uv*.17+.2)); } }
-  } else if(id==11&&((vId>>8&31)==0||(vId>>16&255)==0)){ float w=ns(uv*2.3); alb=desat(alb,.76)*(.80+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
+  } else if(id==11&&((vId>>8&31)==0||(vId>>16&255)==0)){ float w=ns(uv*2.3); alb=desat(alb,.76)*(.80+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03; if((vId>>16&255)==1&&uBurntN>0) alb=mix(alb,vec3(.024,.020,.017)*(.5+1.1*w),smoothstep(.12,.55,burntAt(vP,vec2(.8))*1.15-w*.4));           // cloth; what hangs out of doors can have burnt
   } else if(id==11){                               // clothes. The parameter says what they are made of (Fabric) and which part of them this is (Garb), the roughness how far they are pushed together here, the glow byte how many centimetres they measure round
     const vec4 FB[12]=vec4[12](vec4(1.,.2,.25,.24),vec4(1.35,.2,.25,.24),vec4(1.15,0.,.10,.30),vec4(.75,1.2,.45,.20),vec4(.95,1.2,.55,.20),vec4(.50,.6,0.,.26),vec4(.90,.8,.40,.22),vec4(1.3,0.,0.,.32),vec4(1.,.3,.25,.24),vec4(0.),vec4(1.25,.1,.10,.26),vec4(1.4,.2,0.,.24));      // by fabric: how strong the folds are, how much softer than drawn, fibres on the edge, darkness of the hollows
     int fk=min(vId>>8&31,11),pt=vId>>13&7; vec4 fb=FB[fk]; float G=float(vId>>16&255)*.01,s=vC.a,t=uv.x,b=uv.y; vec2 f=vec2(f2.x*G,f2.y); if(pt==5){ t*=1.25; b*=.4; f*=vec2(1.25,.4); } t=fract(t); bool back=t>.5;
@@ -1454,7 +1462,7 @@ void main(){
       float s=0.; vec3 to=dark;
       if(fp==1||fp==2){ float f=11.,o=smoothstep(.25,.65,f2.y*f); s=smoothstep(.42,.80,.5+.5*sin((v*f+(textureLod(uNoise,vec2(u*2.,v*.6+.3),3.).r-.5)*.9+(textureLod(uNoise,vec2(u,v*.25),4.).r-.5)*1.3)*6.2832)+(st-.5)*.5); s=mix(s,.40,o)*smoothstep(1.,.62,sd); s=max(s,smoothstep(.15,.05,sd)*.85); }      // tabby: bars across the flanks and limbs, a line along the back
       else if(fp==10||fp==11){ float c=fract(u)-.5,o=smoothstep(.2,.5,f2.x*20.); s=smoothstep(.38,.80,.5+.5*cos(c*125.7))*smoothstep(.36,.22,sd); float ck=smoothstep(.5,.85,.5+.5*sin((v*13.+(ns(uv*vec2(1.,.8))-.5)*1.4)*6.2832))*smoothstep(.32,.44,sd)*smoothstep(.85,.66,sd); s=mix(max(s,ck*.8),.25,o); }      // the same on a head: lines over the brow, bars on the cheeks
-      else if(fp==4){ float a=u*6.2832; s=smoothstep(.50,.53,ns(vec2(cos(a)*.10+.3,v*.34+sin(a)*.06))*.6+ns(vec2(sin(a)*.10+.7,v*.31))*.4); to=vec3(.09,.08,.075)/max(alb,vec3(.02))*vec3(.10); s*=step(.0,s); }
+      else if(fp==4){ float a=u*6.2832; s=smoothstep(.44,.59,ns(vec2(cos(a)*.10+.3,v*.34+sin(a)*.06))*.6+ns(vec2(sin(a)*.10+.7,v*.31))*.4+(st-.5)*.14); }      // black patches, their edges as uneven as the hair
       else if(fp==5){ float f=9.6; s=mix(smoothstep(.40,.60,.5+.5*sin(v*f*6.2832)),.5,smoothstep(.25,.65,f2.y*f)); }
       if(fp==2||fp==11) to=vec3(.60,.40,.27);
       if(fp==4) alb=mix(alb,vec3(.0115,.0105,.010)*(.6+.8*st),s); else alb*=mix(vec3(1.),to,s);
@@ -1535,6 +1543,7 @@ static const char *FS_DEPTH = R"GLSL(
 in vec3 vP; in vec2 vUV; flat in int vId;
 uniform sampler2DArray uAtlas;
 void main(){ int id=vId&255; if(id==13){ vec2 g=vec2(vUV.x+vUV.y,vUV.x-vUV.y)/.085; vec2 f=abs(fract(g)-.5); if(.5-max(f.x,f.y)>.13) discard; }
+  if(id==12&&uBurntN>0&&leafLeft(vP)<0.) discard;
   if(id==12){ float par=float((vId>>8)&255)/255.; vec2 dx=dFdx(vUV),dy=dFdy(vUV); if(textureGrad(uLeaf,vec3(leafUV(vUV,par),leafLayer(par,length(dFdx(vP))/max(length(dx),1e-7))),dx,dy).a<.5) discard; }
   if(id==6&&texture(uAtlas,vec3(fract(vUV.x),vUV.y,floor(vUV.x))).a<.4) discard; }
 )GLSL";
@@ -1563,7 +1572,9 @@ uniform mat4 uVP; out vec4 vC; out vec2 vQ; flat out vec2 vK; flat out float vS;
 void main(){ vC=aCol; vQ=aQ; vK=aK; vS=aPS.w; vP=aPS.xyz; vL=vec3(0.); if(aK.x<7.5){ vL=uPal[17].rgb*lampGlow(vP); vec3 sp=vec3(0.); lamps(vP,vec3(0.,1.,0.),vec3(0.,1.,0.),1.,3.,vL,sp); vL/=max(1.,max(vL.r,vL.g)); } gl_Position=uVP*vec4(aPS.xyz,1.); }
 )GLSL";
 // kinds: 0 water drop, 1 vapour or dust, 2 spark, 3 leaf, 4 water jet (q.y = seconds in flight), 5 falling water sheet, 6 flame, 7 mark on the ground, 8
-// contact shadow, 9 crumbs of glass and trim, 10 the star at the muzzle of a gun, 11 a billow of an explosion (c.r how hot it still is, c.g how pale its smoke)
+// contact shadow, 9 crumbs of glass and trim, 10 the star at the muzzle of a gun, 11 a billow of an explosion (c.r how hot it still is, c.g how pale its smoke),
+// 12 flames that stand on what burns (q.y = 0 at the foot, 1 at the top; c.r how strong, c.g how quick), 13 burnt ground (c.r how much of it still glows, c.g 0
+// the singed rim, 1 the char)
 static const char *FS_PART = R"GLSL(
 in vec4 vC; in vec2 vQ; flat in vec2 vK; flat in float vS; in vec3 vP; in vec3 vL; out vec4 o; uniform sampler2DArrayShadow uShadow;
 void main(){ float r=length(vQ),a,k=vK.x,sd=vK.y; vec3 c=vC.rgb;
@@ -1573,10 +1584,19 @@ void main(){ float r=length(vQ),a,k=vK.x,sd=vK.y; vec3 c=vC.rgb;
     float y=vQ.y*.5+.5,n1=nsl(vec2(vQ.x*.07+sd*.37,y*.13-uTime*.45+sd*.71),0.)-.5,n2=nsl(vec2(vQ.x*.23+sd*.19,y*.27-uTime*.95+sd*.53),0.)-.5,x=vQ.x+(n1*2.1+n2*.9)*y,w=.80*pow(max(1.-y,0.),.62)*smoothstep(-.06,.26,y),e=1.-abs(x)/max(w,.02)-n2*(.5+1.9*y)-y*y*.35;
     a=smoothstep(.0,.55,e)*smoothstep(0.,.10,y)*smoothstep(1.,.86,y)*smoothstep(1.,.85,abs(vQ.x)); float T=e*(1.25-.75*y); vec3 h=mix(vec3(1.,.16,.015),vec3(1.,.40,.06),smoothstep(.1,.5,T)); h=mix(h,vec3(1.,.70,.28),smoothstep(.55,1.15,T));
     o=vec4(h*c*(a*vC.a*mix(2.8,1.7,uNight)),a*vC.a*.50); return; }
+  if(k>11.5&&k<12.5){                              // 12 rooted all along the foot, which is an arc because one looks down on it (c.b how deep; 1: up in a crown, where it is lost among the leaves); above, tongues that run up, part and go out
+    float dp=c.b<.4?c.b:.03,q=vQ.y-dp*vQ.x*vQ.x,y=max(q,0.),t=uTime*(.35+1.3*c.g),s=sd*.137,x=vQ.x+(nsl(vec2(s,y*.07-t*.10),0.)-.5)*1.2*y,n=nsl(vec2(x*.27+s*3.1,y*.10-t*.17),0.)*.62+nsl(vec2(x*.70-s,y*.26-t*.36),0.)*.38;
+    float h=pow(max(1.-x*x,0.),.75)*(.17+.74*smoothstep(.22,.78,nsl(vec2(x*.19+s*1.7,s-t*.05),0.)))*(.45+.55*c.r),u=y/max(h,.05),e=1.-u+(n-.5)*(.5+2.2*min(u,1.2));
+    a=smoothstep(.05,.50,e)*smoothstep(-.02,c.b<.4?.12+.45*c.b:.42,q)*smoothstep(1.,.82,abs(vQ.x))*smoothstep(1.02,.84,vQ.y)*vC.a; if(a<.004) discard; float T=clamp(e,0.,1.4)*(1.02-.42*min(u,1.))*(.45+.55*smoothstep(-.02,.25,q));
+    vec3 f=mix(vec3(1.,.16,.015),vec3(1.,.40,.06),smoothstep(.1,.5,T)); f=mix(f,vec3(1.,.70,.28),smoothstep(.50,1.0,T)); o=vec4(f*(a*mix(2.4,1.5,uNight)),a*.62); return; }
   if(k>9.5&&k<10.5){ float an=atan(vQ.y,vQ.x),p=.30+.70*pow(abs(cos(an*1.5+sd*9.)),5.)*(.6+.4*sin(sd*40.+an)); a=max(1.-r/p,0.); a*=a; o=vec4(mix(vec3(1.,.42,.10),vec3(1.,.86,.62),smoothstep(.05,.45,a))*(a*vC.a*mix(16.,9.,uNight)),0.); return; }      // 10 muzzle flash
   vec3 vd=normalize(vP-uCam); float mu=max(dot(vd,uSun),0.),sh=1.; for(int i=0;i<4;i++){ vec3 t=(uSh[i]*vec4(vP,1.)).xyz*.5+.5; if(all(greaterThan(t,vec3(.01)))&&all(lessThan(t,vec3(.99)))){ sh=texture(uShadow,vec4(t.xy,float(i),t.z-.001)); break; } }
   vec3 sky=uPal[8].rgb*vec3(.47,.53,.60)+vL*.8;
   if(k<.5){ a=smoothstep(1.,.45,r); float gl=smoothstep(.5,.0,length(vQ-vec2(.2,.3))); c=c*(sky*1.15+uSunCol*sh*(.13+.50*pow(mu,5.)))+(uSunCol*sh+vL)*gl*.30; }
+  else if(k>12.5){                                 // 13 its pattern lies in the world, so that burnt squares side by side are one patch
+    float n=nsl(vP.xz*.137,0.),m=nsl(vP.zx*.43+.3,0.),q=nsl(vP.xz*mat2(.8,.6,-.6,.8)*.61+.7,0.),e=r+(n-.5)*.8+(m-.5)*.5,ch=step(.5,c.g),hot=c.r;
+    a=smoothstep(1.,mix(.25,.60,ch),e)*smoothstep(1.,.86,r)*mix(.72,.74+.18*smoothstep(.3,.6,q),ch); c=mix(vec3(.235,.170,.065)*(.7+.6*m),mix(vec3(.040,.034,.028),vec3(.115,.108,.098),smoothstep(.42,.80,m*.5+q*.5)*.8),ch); c*=sky*1.1+uSunCol*sh*.6;
+    a*=vC.a; if(a<.004) discard; float g=smoothstep(.66,.84,q)*smoothstep(.42,.64,m)*hot*ch*smoothstep(1.,.5,e)*(.62+.38*sin(uTime*2.3+n*60.)); o=vec4(fogged(c,vP)*a+vec3(1.,.13,.012)*(g*vC.a*mix(.60,.85,uNight)),a); return; }
   else if(k>10.5){                                 // 11 petrol going up: fire that rolls, blackens from its skin inwards and is smoke in the end. The hollows stay bright longest
     vec2 u=vQ*.11+vec2(sd*.37,sd*.71-uTime*.035); float n=nsl(u,0.)*.55+nsl(u*2.4+vec2(sd*.2,-uTime*.05),0.)*.30+nsl(u*5.6-.3,0.)*.15,m=clamp((n-.27)*2.3,0.,1.),lt=clamp(.5+vQ.y*.38+(m-.5)*.9,0.,1.),heat=c.r;
     a=smoothstep(.0,.42,(1.-r*r)*1.05+(n-.5)*1.7-.10)*max(smoothstep(-.10,.12+vS*.3,vP.y),step(vP.y,-1.)); float f=smoothstep(1.02-1.25*heat,1.42-1.25*heat,1.-m*.55-r*.22); vec3 h=mix(vec3(1.,.12,.008),vec3(1.,.34,.04),smoothstep(.15,.75,f*heat*1.15)); h=mix(h,vec3(1.,.62,.22),smoothstep(.70,1.05,f*heat)*m);
@@ -2416,6 +2436,11 @@ struct Env {
     return h > 12 ? smooth(18.6f, 20.4f, h) : 1 - smooth(5.2f, 6.8f, h);
   }
   bool lamps() const { return night() > .25f; }
+  // The wind at some moment, metres a second: it turns slowly, comes in gusts and brings the rain.
+  vec3 wind(float t) const {
+    const float a = .6f + .9f * sinf(t * .0031f) + .3f * sinf(t * .021f + 1), k = 1.1f + .7f * sinf(t * .047f) + .4f * sinf(t * .23f + 2) + 2.2f * rain;
+    return vec3{cosf(a), 0, sinf(a)} * std::max(.2f, k);
+  }
   // Towards the sun (or, half a day behind it, the moon) as seen from the turned Manhattan grid in late summer: it sets over New Jersey. In the afternoon it
   // lags a little to the south, so that it still reaches into the cross streets.
   static vec3 orb(float hour, float dec) {
@@ -2712,7 +2737,7 @@ struct Renderer {
 
   static Prog material(int f, const char *defs) {
     static const char *fam[FM_N] = {"P_BASE", "P_GROUND", "P_WALL", "P_RICH", "P_CUT", "P_PANE"};
-    return makeProg(fam[f], VS_SCENE, FS_SCENE, std::string("#define COLOUR\n#define ") + fam[f] + "\n" + (f == FM_CUT ? LEAF_GLSL : "") + defs);
+    return makeProg(fam[f], VS_SCENE, FS_SCENE, std::string("#define COLOUR\n#define ") + fam[f] + "\n" + (f == FM_CUT || f == FM_BASE ? BURN_GLSL : "") + (f == FM_CUT ? LEAF_GLSL : "") + defs);
   }
   static void depthArray(GLuint &t, GLuint *fb, int n, bool cmp) {
     if (t) glDeleteFramebuffers(n, fb), glDeleteTextures(1, &t);
@@ -2763,7 +2788,7 @@ struct Renderer {
       show(.1f + .05f * (f + 1));
     }
     depth = makeProg("depth", VS_SCENE, "void main(){}", "", false, false);
-    depthCut = makeProg("depth cut-out", VS_SCENE, FS_DEPTH, std::string("#define CUTDEPTH\n") + LEAF_GLSL, false, false);
+    depthCut = makeProg("depth cut-out", VS_SCENE, FS_DEPTH, std::string("#define CUTDEPTH\n") + BURN_GLSL + LEAF_GLSL, false, false);
     sky = makeProg("sky", VS_FULL, FS_SKY);
     part = makeProg("particles", VS_PART, FS_PART, "", true);
     rainP = makeProg("rain", VS_RAIN, FS_RAIN, "", true);
@@ -3706,6 +3731,17 @@ struct Renderer {
   };
   std::vector<InstV> iv;
   std::vector<vec4> sph;
+  std::vector<vec4> burntAt;  // crowns of trees that have lost their leaves to a fire, middle and radius, and how far that has gone: see Fires::show
+  std::vector<float> burntK;
+  void burnt(Prog &p) const {
+    const int n = (int)std::min<size_t>(8, burntAt.size());
+    p.i("uBurntN", n);
+    if (!n) return;
+    float k[8] = {};
+    for (int i = 0; i < n; i++) k[i] = burntK[i];
+    glUniform4fv(p.u("uBurnt"), n, &burntAt[0].x);
+    glUniform4fv(p.u("uBurntK"), 2, k);
+  }
   // Sorts the queue by mesh so that every pass can draw each mesh once.
   void sortInsts() {
     std::stable_sort(insts.begin(), insts.end(), [](const Inst &a, const Inst &b) { return a.m < b.m; });
@@ -3817,6 +3853,7 @@ struct Renderer {
         p.use();
         p.m("uVP", vp);
         p.f("uGust", gTime);
+        if (cut) burnt(p);
         for (int f : {(int)FM_BASE, (int)FM_WALL, (int)FM_RICH, (int)FM_CUT})
           if ((f == FM_CUT) == (cut == 1)) {
             solidSides(f, false);
@@ -4051,6 +4088,7 @@ struct Renderer {
         p.m("uVP", vp);
         p.f("uPlane", mirror ? plane : -99.f);
         p.f("uGust", gTime);
+        if (f == FM_CUT || f == FM_BASE) burnt(p);
         solidSides(f, pr == low);
         play(f);
         play(b, f);
@@ -6051,6 +6089,7 @@ struct Solid {
     if (t == SOL_CYL) return u * u + v * v <= (hx + pad) * (hx + pad);
     return fabsf(u) <= hx + pad && fabsf(v) <= hz + pad;
   }
+  bool tree() const { return t == SOL_CYL && R > 0; }
   float top(float u, float *slope = nullptr) const {
     if (t == SOL_BOX || t == SOL_CYL || t == SOL_POLY) {
       if (slope) *slope = 0;
@@ -6217,6 +6256,7 @@ struct Emitter {
   vec3 p;
 };  // 0 hydrant, 1 fountain, 2 steam, 3 food cart smoke, 4 plain fountain plume, 5 lantern, 6 street lamp bulb
 static const int EM_WINDOW = 7;  // and the free place in Sal's shop window, where Places puts what stands there just now
+static const int EM_AWNING = 8;  // a stretch of an awning, which a fire below it can reach
 static const vec2 SALS{-76, 41.6f};  // the front of her shop, behind her stall
 struct Shop {
   const char *name, *sub;
@@ -6268,7 +6308,7 @@ struct Prop {
   vec3 p;
   float yaw;
   bool broken = false;
-  float brokenAt = 0;
+  float brokenAt = 0, burntAt = 1e9f;  // burntAt: when it caught fire
   int sol0 = 0, nsol = 0, rail0 = 0, nrail = 0;
 };
 struct PropDef {
@@ -6524,6 +6564,11 @@ struct Kit {
         m.tri(k, k + 3, k + 2);
       }
     }
+  }
+  static constexpr float HUNG = 1 / 255.f;  // the glow byte of cloth that hangs out of doors: it blackens where it has burnt
+  void hung(const MB &m, float a, float b, float d) {  // an awning from a to b along its wall, d in front of it: a fire below can reach it, stretch by stretch
+    const int n = std::max(1, (int)lroundf((b - a) / 2.6f));
+    for (int i = 0; i < n && !farView; i++) emit.push_back({EM_AWNING, xform(m.X, {lerp(a, b, (i + .5f) / n), 2.5f, d})});
   }
   static void decal(MB &m, vec3 a, vec3 r, vec3 u, vec4 uv, float emis = 0, vec3 tint = {1, 1, 1}) {
     m.st = S(tint, M_SIGN, .55f, emis);
@@ -9460,7 +9505,8 @@ struct Kit {
     }
     if (s.awning) {
       int n = std::max(6, (int)(w / .4f));
-      auto col = [&](int i) { return S(s.awning == 1 ? (i & 1 ? s.bg : 0xd2ccbc) : s.trim, M_CLOTH, .9f); };
+      auto col = [&](int i) { return S(s.awning == 1 ? (i & 1 ? s.bg : 0xd2ccbc) : s.trim, M_CLOTH, .9f, HUNG); };
+      hung(m, a, b, 1.0f);
       for (int i = 0; i < n; i++) {
         float p = lerp(a, b, (float)i / n), q = lerp(a, b, (float)(i + 1) / n);
         m.st = col(i);
@@ -12152,9 +12198,10 @@ struct Kit {
       bool stripe = r.chance(.4f);
       int n = stripe ? std::max(5, (int)(w / .55f)) : std::max(3, (int)(w / 1.6f));
       float d = r.r(.9f, 1.3f);
+      hung(m, a, b, d * .8f);
       for (int i = 0; i < n; i++) {
         float p = lerp(a, b, (float)i / n), q = lerp(a, b, (i + 1.f) / n), y = 2.42f;
-        m.st = S(stripe && !(i & 1) ? rgb(0xd8d2c4) : rgb(s.trade == 'r' || s.look == 5 ? s.trim : s.bg) * .9f, M_CLOTH, .9f);
+        m.st = S(stripe && !(i & 1) ? rgb(0xd8d2c4) : rgb(s.trade == 'r' || s.look == 5 ? s.trim : s.bg) * .9f, M_CLOTH, .9f, HUNG);
         m.quad({p, y, d}, {q, y, d}, {q, sg - .02f, .1f}, {p, sg - .02f, .1f});
         m.quad({p, y - .16f, d}, {q, y - .16f, d}, {q, y, d}, {p, y, d});
       }
@@ -28901,7 +28948,7 @@ struct World {
         float L = len(d);
         if (L > 210 || (PROPS[q.kind].h < 1.6f && L > 110) || (dot(d, fwd) < -30)) continue;
         mat4 X = mAt(q.p, q.yaw);
-        if (propMesh[q.kind].n) R.inst(&propMesh[q.kind], X);
+        if (propMesh[q.kind].n) R.inst(&propMesh[q.kind], X, {1, 1, 1, gTime > q.burntAt ? -.93f * smooth(q.burntAt, q.burntAt + 9, gTime) : 0});
         if (propGlass[q.kind].n) R.inst(&propGlass[q.kind], X);
         if (q.kind == PR_LAMP && gEnv.lamps()) R.lamp(xform(X, {2.32f, 7.7f, 0}));
       }
@@ -35696,6 +35743,7 @@ struct NpcS {
   float a = 0, b = 0;
   int16_t look = -1;
   int8_t hold = 0, kit = 0;
+  uint8_t fire = 0;  // how much of him is in flames, 0..100
   vec3 pet;
   float petYaw = 0, petPh = 0, petV = 0;
   int16_t item = 0;
@@ -35758,6 +35806,7 @@ struct Snap {
   int flags = 0, mode = PM_BOARD, veh = -1, item = 0;
   vec3 aim;  // item: what is in the player's hand (a Weapon and IT_ bits); from bit 8 on, how far its moving part is back, 0..255. aim: where he points a gun, 0 when he does not
   vec3 grip;  // where that gun is held; the hands may be somewhere else for a moment, at the magazine or the bolt
+  int fire = 0;  // how much of him is in flames, 0..100
   NpcS npc[NPC_ALL];
   BirdS bird[BIRD_N];
   VehS veh_[VEH_MAX];
@@ -35785,6 +35834,7 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
   o.mode = n.mode;
   o.veh = n.veh;
   o.item = n.item;
+  o.fire = n.fire;
   o.aim = lerp(a.aim, b.aim, t);
   o.grip = lerp(a.grip, b.grip, len(a.grip - b.grip) > 1 ? 1 : t);
   for (int i = 0; i < NPC_ALL; i++) {
@@ -36714,7 +36764,7 @@ struct Particle {
   float grav, drag, rot;
 };
 struct Fx {
-  enum { DROP, VAPOUR, SPARK, LEAF, JET, SHEET, FLAME, MARK, SHADE, CRUMBS, STAR, BILLOW };  // matches the particle shader
+  enum { DROP, VAPOUR, SPARK, LEAF, JET, SHEET, FLAME, MARK, SHADE, CRUMBS, STAR, BILLOW, BLAZE, CHAR };  // matches the particle shader
   std::vector<Particle> ps;
   Rng r{321};
   float acc[16] = {};
@@ -36784,16 +36834,72 @@ struct Fx {
   void flash(vec3 p, vec3 d, float k = 1, vec3 along = {0, 0, 0}) { ask(A_FLASH, p, d, k, 0, 0, 0, along); }  // gun muzzle; k: how big a gun, along: the speed it is carried with
   void tracer(vec3 p, vec3 d, float L) { ask(A_TRACER, p, d, L); }  // a bullet on its way
   void gas(vec3 p, vec3 v) { ask(A_GAS, p, v); }                    // one puff of a cloud that stays low
-  // Burning ground. It carries its time like the marks, so a replay shows it too.
+  // What burns where it stands: a square of ground, or a thing so many metres high (see Fires). It carries its time like the marks, so a replay shows it too.
   struct Hearth {
     vec3 p;
-    float t, r, life;
+    float t, r, life, high, tall, low, soot;  // tall, low: how high its flames stand at first and in the end, metres; soot: how black it smokes, 0..1
+    vec3 box;  // a thing with straight sides: half its length and its width, and where its length points
+    long id;
   };
   std::vector<Hearth> hearth;
-  void blaze(vec3 p, float rad, float life) {
-    hearth.push_back({p, gTime, rad, life});
-    if (hearth.size() > 40) hearth.erase(hearth.begin());
-    mark(p, {0, 0, 0}, 0, .8f, SF_ASPHALT, rad * 1.1f);
+  long hearths = 0;
+  long hearthAt(vec3 p, float rad, float life, float high, float tall, float low, float soot, vec3 box = {}) {
+    if (hearth.size() > 420) {  // a replay reaches back half a minute; nobody needs older ones
+      hearth.erase(std::remove_if(hearth.begin(), hearth.end(), [](const Hearth &q) { return q.t + q.life < gTime - 32; }), hearth.end());
+      if (hearth.size() > 420) hearth.erase(hearth.begin(), hearth.begin() + 60);
+    }
+    hearth.push_back({p, gTime, rad, life, high, tall, low, soot, box, ++hearths});
+    return hearths;
+  }
+  // Flames on something that moves: put there anew for every picture by whoever draws the thing.
+  struct Torch {
+    vec3 p;
+    float tall, k, seed;
+  };
+  std::vector<Torch> torches;
+  void torch(vec3 p, float tall, float k, float seed) {
+    if (k > .02f && torches.size() < 120) torches.push_back({p, tall, k, seed});
+  }
+  void aflame(const Skel &k, int fire, int id) {  // somebody whose clothes burn
+    if (fire <= 0) return;
+    static const struct { int j; float tall; } P[] = {{J_CHEST, .62f}, {J_PELVIS, .55f}, {J_HEAD, .30f}, {J_KNL, .36f}, {J_KNR, .36f}, {J_ELL, .28f}, {J_ELR, .28f}};
+    for (int i = 0; i < 7; i++) torch(k.j[P[i].j] - vec3{0, .10f, 0}, P[i].tall, fire * .01f, (id & 31) * 3.1f + i * 7.7f);
+  }
+  void quench(long id) {  // it goes out before its time
+    for (Hearth &q : hearth)
+      if (q.id == id && q.t + q.life > gTime + 1.2f) {
+        q.life = gTime - q.t + 1.2f;
+        if (gEnv.rain > .1f || r.f() < .3f) smoke(q.p + vec3{0, .3f, 0}, {0, 1.2f, 0}, 1.1f, .05f, 1.6f);
+      }
+  }
+  static float burns(const Hearth &q, float t) {  // how strongly, 0..1: it takes hold, burns and sinks
+    const float u = t - q.t;
+    return u <= 0 || u >= q.life ? 0 : smooth(0, q.high > 0 ? 3.f : .6f, u) * smooth(q.life, q.life * .6f, u);
+  }
+  // Where flame i of a hearth stands: always at the same place, so that nothing jumps about. On open ground anywhere in the square, on a thing round it and on it, in
+  // a crown among the boughs.
+  static vec3 foot(const Hearth &q, int i, Rng &h) {
+    const float a = i * 2.4f + h.r(0, .9f), e = sqrtf(h.f());
+    if (q.high <= 0) return q.p + vec3{h.r(-.65f, .65f) * q.r, -.02f, h.r(-.65f, .65f) * q.r};
+    if (q.high > 3) {
+      const float y = h.r(-1, .7f), w = q.high * .31f * sqrtf(1 - y * y * .9f) * (.6f + .5f * e);
+      return q.p + vec3{cosf(a) * w, q.high * (.66f + .27f * y), sinf(a) * w};
+    }
+    static const float UP[] = {0, .55f, 1, .25f, .8f};
+    const float y = q.high * UP[i % 5];
+    if (q.box.x <= 0) return q.p + vec3{cosf(a) * e * q.r * .85f, y - .02f, sinf(a) * e * q.r * .85f};
+    const float s = fmodf(i * .381966f + h.r(0, .1f), 1) * (q.box.x + q.box.y) * 2, in = UP[i % 5] >= 1 ? h.r(.2f, .9f) : 1;  // along its edge, or on its lid
+    const vec3 u = yawDir(q.box.z), w{-u.z, 0, u.x};
+    const float x = s < 2 * q.box.x ? s - q.box.x : s < 2 * q.box.x + q.box.y ? q.box.x : 2 * q.box.x - fmodf(s, 2 * q.box.x), z = s < 2 * q.box.x ? q.box.y : s < 2 * q.box.x + q.box.y ? q.box.x + q.box.y - s : -q.box.y;
+    return q.p + u * (clampf(x, -q.box.x, q.box.x) * in) + w * (clampf(z, -q.box.y, q.box.y) * in) + vec3{0, y - .02f, 0};
+  }
+  void scorch(vec3 p, float rad, float k) { mark(p, {0, 0, 0}, 0, k, SF_ASPHALT, rad); }
+  void ashes(vec3 p, float rad, float k, float sec) {  // ground that burns black within some seconds and still glows here and there when the flames, sec from now, have gone
+    if (past) return;
+    mark(p, p, 0, k, SF_ASPHALT, rad);
+    Mark &m = marks[(marked - 1) % MARKS];
+    const Ground g = W.ground(p.x, p.z, p.y + .3f);
+    m.kind = 5, m.kb = sec, m.a = {p.x, g.y + .02f, p.z}, m.b = g.n, m.sa = {rad, 0, 0};  // it lies on slopes too
   }
   void tyre(vec3 p, vec3 v, float k, int surf) {
     ask(A_TYRE, p, v, k, surf == SF_GRASS || surf == SF_DIRT ? 1 : 0);
@@ -36961,6 +37067,7 @@ struct Fx {
     bool disc;
   };
   static const int MARKS = 5000;
+  static constexpr float CHARRED = 420;  // seconds until burnt ground has gone over again
   std::vector<Mark> marks;
   long marked = 0;
   struct Spout {
@@ -37108,6 +37215,68 @@ struct Fx {
       if (q.t > a && q.t <= b) run(q);
     }
   }
+  // Where it burns most: whatever burns within six metres counts as one, and of these the strongest eight. For its light and its smoke.
+  struct Seat {
+    vec3 p;
+    float w = 0, soot = 0;
+    int x = 0, z = 0;
+  };
+  int seats(float t, vec3 eye, Seat (&o)[8]) const {
+    static std::vector<Seat> v;
+    v.clear();
+    for (const Hearth &q : hearth) {
+      const float k = burns(q, t), w = k * (q.high > 0 ? 1.6f + q.high * .5f : .3f + .5f * q.tall);
+      if (k <= .01f || len(q.p - eye) > 190) continue;
+      const int x = (int)floorf(q.p.x / 6), z = (int)floorf(q.p.z / 6);
+      Seat *s = nullptr;
+      for (Seat &e : v)
+        if (e.x == x && e.z == z) s = &e;
+      if (!s) v.push_back(Seat()), s = &v.back(), s->x = x, s->z = z;
+      s->p += (q.p + vec3{0, .15f + .5f * q.tall + .55f * q.high, 0}) * w, s->w += w, s->soot += w * q.soot;
+    }
+    std::sort(v.begin(), v.end(), [](const Seat &a, const Seat &b) { return a.w > b.w; });
+    const int n = (int)std::min<size_t>(8, v.size());
+    for (int i = 0; i < n; i++) o[i] = v[i], o[i].p = v[i].p / v[i].w, o[i].soot /= v[i].w;
+    return n;
+  }
+  // What a fire throws up: tongues that tear off its flames (see blaze), smoke and sparks. Everything that burns shares one budget: a big fire has bigger ones, not more.
+  void flames(const Snap &s, float dt) {
+    struct Now {
+      const Hearth *q;
+      float k, want;
+    };
+    static std::vector<Now> v;
+    v.clear();
+    float all = 0;
+    for (const Hearth &q : hearth) {
+      const float d = len(q.p - s.pos), k = burns(q, s.t);
+      if (k <= .01f || d > 170) continue;
+      v.push_back({&q, k, (q.high > 0 ? 3 + 3.5f * std::min(q.high, 6.f) * std::min(1.6f, .5f + q.r) : 3.2f * q.tall) * k * smooth(170, 40, d)});
+      all += v.back().want;
+    }
+    if (v.empty()) return;
+    const vec3 wind = gEnv.wind(s.t);
+    static const float MOST[] = {70, 150, 220};
+    const float share = std::min(1.f, MOST[std::min(2, std::max(0, R.tier))] / std::max(all, 1.f)), big = powf(1 / share, .38f);
+    for (const Now &o : v) {
+      const Hearth &q = *o.q;
+      const bool tall = q.high > 0, crown = q.high > 3;
+      for (float n = o.want * share * dt + r.f(); n >= 1; n--) {
+        const float a = r.r(0, TAU), e = sqrtf(r.f()), y = crown ? q.high * r.r(.55f, 1.0f) : q.high * r.r(.3f, .9f) + q.tall * r.r(.25f, .6f), w = crown ? q.high * .31f * sqrtf(std::max(.1f, 1 - powf((y / q.high - .70f) / .32f, 2))) : q.r;
+        const float z = r.r(.16f, .34f) * (.55f + .45f * o.k) * big * sqrtf(q.tall) * (crown ? 1.6f : 1.f);
+        add(q.p + vec3{cosf(a) * e * w, y, sinf(a) * e * w}, wind * .3f + vec3{r.r(-.2f, .2f), r.r(1.0f, 1.9f) * sqrtf(q.tall), r.r(-.2f, .2f)}, r.r(.30f, .60f), z, z * .6f, {1, r.r(.74f, .90f), .7f}, .8f, FLAME, -.8f, .9f);
+      }
+      const float few = std::min(1.f, share * 1.6f);
+      if (r.f() < (crown ? 9 : 5) * o.k * few * dt) add(q.p + vec3{r.r(-.3f, .3f) * q.r, .8f + q.high * .8f, r.r(-.3f, .3f) * q.r}, wind * .5f + vec3{r.r(-.3f, .3f), r.r(1.4f, 2.2f), r.r(-.3f, .3f)}, r.r(2.0f, 3.8f), .4f * big, 1.8f * big * (crown ? 1.8f : 1.f), lerp(vec3{.58f, .57f, .55f}, vec3{.10f, .095f, .09f}, q.soot), .22f + .30f * q.soot, VAPOUR, -.5f, .6f);
+      if (r.f() < 6 * o.k * few * dt) add(q.p + vec3{r.r(-.6f, .6f) * q.r, .3f + q.high * r.f(), r.r(-.6f, .6f) * q.r}, wind * .5f + vec3{r.r(-.6f, .6f), r.r(1.4f, 3), r.r(-.6f, .6f)}, r.r(.6f, 1.6f), .006f, .003f, {9, 4.4f, 1.3f}, 1, SPARK, -1.2f, .6f);
+    }
+    Seat seat[8];
+    for (int i = seats(s.t, s.pos, seat) - 1; i >= 0; i--)  // over a big fire stands a column that can be seen from far
+      if (const Seat &l = seat[i]; l.w > 3 && r.f() < std::min(2.6f, .24f * l.w) * dt) {
+        const float size = std::min(1.8f, .6f + .09f * l.w);
+        add(l.p + vec3{r.r(-1, 1), r.r(.8f, 2), r.r(-1, 1)}, wind * r.r(.4f, .7f) + vec3{r.r(-.3f, .3f), r.r(2.2f, 3.4f), r.r(-.3f, .3f)}, r.r(6, 9), 1.0f * size, r.r(3.2f, 4.6f) * size, {0, lerp(.42f, .07f, l.soot), 0}, .20f + .32f * l.soot, BILLOW, -.12f, .10f);
+      }
+  }
   void sim(const Snap &s, float dt) {
     for (auto &q : R.rip)
       if (q.w > 0) {
@@ -37120,17 +37289,7 @@ struct Fx {
       if (g.t < g.life) glow[ng++] = g;
     }
     glow.resize(ng);
-    for (const Hearth &q : hearth)
-      if (s.t > q.t && s.t < q.t + q.life && len(q.p - s.pos) < 150) {
-        const float k = smooth(0, .35f, s.t - q.t) * smooth(q.life, q.life - 2.5f, s.t - q.t), area = q.r * q.r;
-        for (float n = (13 + 11 * area) * k * dt + r.f(); n >= 1; n--) {  // higher in the middle than at the rim
-          const float a = r.r(0, TAU), o = sqrtf(r.f()), s_ = r.r(.30f, .52f) * (1.25f - .6f * o) * (.55f + .45f * k);
-          add(q.p + vec3{cosf(a) * o * q.r, -.02f, sinf(a) * o * q.r}, {r.r(-.15f, .15f), r.r(.2f, .8f), r.r(-.15f, .15f)}, r.r(.42f, .85f), s_ * .7f, s_ * 1.15f, {1, r.r(.82f, .95f), .8f}, .9f, FLAME, -.8f, .9f);
-        }
-        if (r.f() < 6 * k * dt) add(q.p + vec3{r.r(-.3f, .3f) * q.r, .8f, r.r(-.3f, .3f) * q.r}, {r.r(-.2f, .2f), 1.5f, r.r(-.2f, .2f)}, r.r(1.6f, 3), .4f, 1.7f, {.12f, .115f, .11f}, .5f, VAPOUR, -.5f, .7f);
-        if (r.f() < 7 * k * dt) add(q.p + vec3{r.r(-.6f, .6f) * q.r, .3f, r.r(-.6f, .6f) * q.r}, {r.r(-.6f, .6f), r.r(1.4f, 3), r.r(-.6f, .6f)}, r.r(.5f, 1.2f), .006f, .003f, {9, 4.4f, 1.3f}, 1, SPARK, -1.2f, .6f);
-        if (r.f() < 14 * dt) shine(q.p + vec3{0, .7f, 0}, vec3{3.6f, 1.55f, .45f} * (k * r.r(.8f, 1.1f) * std::min(1.4f, .5f + q.r * .4f)), 7 + 2 * q.r, .2f);
-      }
+    flames(s, dt);
     for (const Spout &q : spout)
       if (s.t > q.t && s.t < q.t + 45 && len(q.p - s.pos) < 110) {  // the main under a broken hydrant blows for a while
         float k = smooth(45, 38, s.t - q.t);
@@ -37354,6 +37513,58 @@ struct Fx {
       }
     }
   }
+  // The flames that stand on what burns: upright sheets that face the eye, each at its place as long as there is something to burn. Near ones are made of more.
+  void blaze(const View &v, vec3 f) {
+    static const int MOST[] = {110, 230, 380};
+    const vec3 wind = gEnv.wind(gTime);
+    struct Now {
+      const Hearth *q;
+      float k, d;
+      int n;
+    };
+    static std::vector<Now> o;
+    o.clear();
+    int all = 0;
+    if (gEnv.night() > .02f) {  // its light wavers, but it never goes out in between
+      Seat seat[8];
+      for (int i = std::min(4 + 2 * std::max(0, R.tier), seats(gTime, v.eye, seat)) - 1; i >= 0; i--) {
+        const Seat &s = seat[i];
+        const float a = s.x * 1.7f + s.z * 2.9f, k = .84f + .09f * sinf(gTime * 9.1f + a) + .07f * sinf(gTime * 15.7f + 2 * a) + .05f * sinf(gTime * 27.3f + 3 * a);
+        R.light(s.p, vec3{3.5f, 1.45f, .40f} * (k * std::min(2.3f, .25f + .42f * s.w)), 4.5f + 3.4f * sqrtf(std::min(s.w, 8.f)));
+      }
+    }
+    for (const Hearth &q : hearth) {
+      const float k = burns(q, gTime), d = len(q.p - v.eye);
+      if (k <= .01f || d > 190 || dot(q.p - v.eye, f) < -3 - q.high) continue;
+      const int n = q.high > 3 ? 8 + (int)std::min(q.high, 14.f) : q.high > 0 ? 3 + (int)(4 * std::min(2.f, q.high * q.r)) : 3;
+      o.push_back({&q, k, d, d < 13 ? n : d < 34 ? (2 * n + 2) / 3 : (n + 2) / 3});
+      all += o.back().n;
+    }
+    // One sheet. soft: up in a crown; before: how far in front of its place, so that the wall it burns on does not cut it. Both given as shares of its width.
+    auto sheet = [&](vec3 p, float tall, float wide, float k, float seed, bool soft, float before) {
+      const float d = dot(p - v.eye, f), H = 1.5f * tall * (.5f + .5f * k), w = .59f * tall * wide;
+      if (d < .3f || d > 170) return;
+      const vec3 look = norm(p - v.eye), away = norm(flat(look) + vec3{1e-4f, 0, 0});
+      const vec3 side = norm(cross(away, {0, 1, 0})) * w, up = (norm(vec3{0, 1, 0} + away * (1.1f * smooth(.45f, .95f, -look.y))) + wind * .10f) * H;
+      const vec3 b = p - look * std::min(before * w, .3f * d), q[4] = {b - side, b + side, b + side * .92f + up, b - side * .92f + up};
+      static const float u[4][2] = {{-1, 0}, {1, 0}, {1, 1}, {-1, 1}};
+      quad(d, q, u, {k, std::min(1.f, .5f / sqrtf(std::max(.1f, H))), soft ? 1 : clampf(-look.y * w * .5f / H, .02f, .20f)}, std::min(1.f, 1.6f * k) * smooth(.3f, 1.2f, d), BLAZE, seed, w);
+    };
+    const float share = std::min(1.f, MOST[std::min(2, std::max(0, R.tier))] / (float)std::max(1, all));
+    for (const Now &e : o) {
+      const Hearth &q = *e.q;
+      const int n = std::max(1, (int)lroundf(e.n * share));
+      const float wide = sqrtf((q.high > 0 ? 1.f : 1.15f) * std::max(1.f, (q.high > 0 ? .7f * e.n : 3.f) / n)), tall = lerp(q.low, q.tall, smooth(.75f, .25f, (gTime - q.t) / q.life)) * (1 + .25f * (wide - 1));
+      Rng h((uint32_t)q.id * 7919u + 3);
+      for (int i = 0; i < n; i++) {
+        const vec3 p = foot(q, i, h);
+        const float size = h.r(.75f, 1.25f);
+        sheet(p, tall * size, wide, e.k, h.r(0, 97), q.high > 3, q.high > 0 && q.high <= 3 ? .5f : 0);
+      }
+    }
+    for (const Torch &t : torches) sheet(t.p, t.tall, 1, t.k, t.seed, false, .7f);
+    torches.clear();
+  }
   void emitQuads(const View &v) {  // everything translucent, sorted back to front
     R.parts.clear();
     qs.clear();
@@ -37374,6 +37585,7 @@ struct Fx {
     shades.clear();
     for (long i = std::max(0L, marked - MARKS); i < marked; i++) {  // marks lie under everything else, so they go first
       const Mark &m = marks[i % MARKS];
+      if (m.kind == 5) continue;
       float age = gTime - m.t, last = m.kind == 2 ? 5.f : 150.f;
       vec3 c = (m.a + m.b) * .5f - v.eye;
       if (age < 0 || age > last || dot(c, c) > 95 * 95 || dot(c, f) < -4) continue;
@@ -37393,8 +37605,23 @@ struct Fx {
       o.v[1].c[3] = o.v[2].c[3] = MB::b8(kb);
       for (int n : {0, 1, 2, 0, 2, 3}) R.parts.push_back(o.v[n]);
     }
+    for (int in = 0; in < 2; in++)  // burnt ground: first all the singed rims, then the char over them
+      for (long i = std::max(0L, marked - MARKS); i < marked; i++) {
+        const Mark &m = marks[i % MARKS];
+        if (m.kind != 5) continue;
+        const float age = gTime - m.t;
+        const vec3 c = m.a, e = c - v.eye;
+        if (age < 0 || age > CHARRED || dot(e, e) > 110 * 110 || dot(e, f) < -4) continue;
+        const float R_ = m.sa.x * (in ? 1.f : 1.6f), k = m.ka * smooth(in ? 0.f : -.5f, in ? 4.f : 1.f, age) * smooth(CHARRED, CHARRED * .7f, age), hot = smooth(0, 3, age) * smooth(m.kb + 26, m.kb * .9f, age), y = len(e) * .0006f + in * .004f;
+        auto at_ = [&](float x, float z) { return vec3{c.x + x, c.y + y - (x * m.b.x + z * m.b.z) / std::max(.3f, m.b.y), c.z + z}; };
+        const vec3 q[4] = {at_(-R_, -R_), at_(R_, -R_), at_(R_, R_), at_(-R_, R_)};
+        static const float u[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        quad(0, q, u, {hot, (float)in, 0}, k, CHAR, 0, 0);
+        for (int n : {0, 1, 2, 0, 2, 3}) R.parts.push_back(qs.back().v[n]);
+      }
     qs.clear();
     streams(v, f);
+    blaze(v, f);
     for (const Particle &p : ps) {
       float d = dot(p.p - v.eye, f);
       if (d < .15f || d > 120) continue;
@@ -47724,7 +47951,7 @@ struct Ears {
       }
     float all = 0, side_ = 0;
     for (const Fx::Hearth &q : fx.hearth) {  // burning ground: all the pools together
-      const float u = s.t - q.t, a = u < 0 || u > q.life ? 0 : fall(len(q.p - eye), 4.5f * q.r) * smooth(0, .4f, u) * smooth(q.life, q.life - 2.5f, u);
+      const float k = Fx::burns(q, s.t), a = k > 0 ? k * fall(len(q.p - eye), 4.5f * std::max(q.r, .22f * q.high)) : 0;
       all += a * a;
       side_ += a * a * pan(q.p);
     }
@@ -48510,16 +48737,17 @@ static const char *voiceAt(int kind, bool fem, vec3 p, float vol, int who, float
 }
 
 // Where a part of a car is, body frame: middle and half size. Used when it comes off.
+static float hullTop(int kind, float x) {  // how high the body reaches at x along its length: bonnet, roof or boot
+  const VehSpec &s = VEH[kind];
+  const float u = clampf((x / s.half.x * .5f + .5f) * (LX - 1), 0, LX - 1.001f);
+  const int i = (int)u;
+  return s.cy + s.half.y * (2 * lerp(gHull[kind].top[i], gHull[kind].top[i + 1], u - i) - 1);
+}
 static void partBox(int kind, int part, vec3 &c, vec3 &h) {
   const VehSpec &s = VEH[kind];
   vec3 b = s.half;
   float lo = s.cy - b.y;
-  const Hull &hl = gHull[kind];
-  auto top = [&](float x) {
-    float u = clampf((x / b.x * .5f + .5f) * (LX - 1), 0, LX - 1.001f);
-    int i = (int)u;
-    return lo + 2 * b.y * lerp(hl.top[i], hl.top[i + 1], u - i);
-  };
+  auto top = [&](float x) { return hullTop(kind, x); };
   switch (part) {
     case VP_BUMP_F:
       c = {b.x - .08f, lo + .30f, 0};
@@ -49466,20 +49694,23 @@ static void upkeep(Vehicle &c, float dt) {
     if (c.fireT < 16) {
       float k = 1 - c.fireT / 16;
       c.lights |= VL_FIRE;
+      c.burn = 1 + sqrtf(k);
       e.x = r.r(-.6f, .6f) * s.half.x;
       e.y = s.cy + s.half.y * .3f;
       p = c.at(e);
-      burnUp(46 * k + 12, lerp(.5f, .9f, k));
+      burnUp(14 * k + 3, lerp(.4f, .7f, k));  // what tears off the flames that Garage::draw puts there
       puff(12, 1.8f, .95f, 2.4f, 3.6f);
-    } else if (c.fireT < 60)
-      puff(4 * (1 - c.fireT / 60), 1.4f, .6f, 1.2f, 3);
+    } else {
+      c.burn = 1;
+      if (c.fireT < 60) puff(4 * (1 - c.fireT / 60), 1.4f, .6f, 1.2f, 3);
+    }
     return;
   }
   if (c.health <= 0) {
     c.fireT += dt;
     c.burn = sat(c.fireT / 7.6f);
     c.lights |= VL_FIRE;
-    burnUp(lerp(45, 65, c.burn), lerp(.42f, .95f, c.burn));
+    burnUp(lerp(9, 18, c.burn), lerp(.35f, .7f, c.burn));
     puff(lerp(8, 20, c.burn), 1.3f, .95f, 2.2f, 2.8f);
     if (c.fireT > 7.2f) cars.explode(c.id, c.blame);
     return;
@@ -52049,8 +52280,18 @@ inline void Garage::draw(const Snap &s, const View &vw) {
         R.light(o.p + qrot(o.q, vec3{f.tail.x - .25f, f.tail.y, 0}), vec3{1, .05f, .03f} * (night * (L & VL_BRAKE ? 1.7f : .5f)), L & VL_BRAKE ? 5.f : 3.2f);
       beams++;
     }
-    if (L & VL_FIRE && D < 160)
+    if (L & VL_FIRE && D < 160) {
+      // It begins under the bonnet (at the back of a bus), has the whole car within seconds, and what is left of it burns down (burn above 1)
+      static const struct { float from, x, z, up, tall; } P[] = {{0, .74f, -.1f, 1, .9f}, {.02f, .58f, .5f, 1, .8f}, {.05f, .60f, -.55f, 1, .85f}, {.22f, .12f, .4f, 1, 1.1f}, {.28f, .57f, 1.02f, 0, .6f}, {.33f, .57f, -1.02f, 0, .6f},
+                                                                     {.40f, -.05f, -.45f, 1, 1.3f}, {.5f, -.42f, .3f, 1, 1.1f}, {.62f, -.62f, -.35f, 1, .9f}, {.72f, -.55f, 1.02f, 0, .55f}, {.8f, -.84f, .1f, 1, .8f}};
+      const float left_ = o.burn > 1 ? o.burn - 1 : 1, b_ = sat(o.burn), turn_ = k == VK_BUS ? -1.f : 1.f;
+      for (int i = 0; i < 11; i += D < 45 ? 1 : 2) {
+        const auto &q = P[i];
+        const float x = turn_ * q.x * sp.half.x, y = q.up ? sp.cls == VC_CAR ? hullTop(k, x) - .06f : sp.cy : sp.wheelR * .5f;
+        fx.torch(o.p + qrot(o.q, vec3{x, y, q.z * sp.half.z * (q.up ? .8f : 1.f)}), q.tall * (sp.cls == VC_CAR ? 1.f : .55f), left_ * smooth(q.from, q.from + .18f, b_ + .04f), (id & 63) + i * 7.3f);
+      }
       R.light(o.p + up * (sp.cy + .5f) + fwd * (sp.half.x * .4f), vec3{1, .42f, .10f} * (2.6f + .7f * sinf(s.t * 23 + id) + .5f * sinf(s.t * 37)), 13);
+    }
     if (k == VK_BUS && L & VL_HEAD && night > .15f && D < 60)
       for (float x : {-3.2f, 1.6f}) R.light(o.p + qrot(o.q, vec3{x, 2.35f, 0}), vec3{.86f, 1, .88f} * (night * 1.3f), 4.2f);
     if (char_ > .85f && Z < 90) {  // a wreck that has burned out
@@ -57288,7 +57529,7 @@ struct Life {
     });
     for (int t = 0; t < lots; t++)
       if (!lot[t].i.empty()) R.moving.push_back(&lot[t]);
-    for (const Who &o : who) fx.feet(o.sk, o.feet);
+    for (const Who &o : who) fx.feet(o.sk, o.feet), fx.aflame(o.sk, o.n.fire, o.n.id);
     for (int i = 0; i < BIRD_N; i++) {
       const BirdS &o = s.bird[i];
       vec3 d = o.p - v.eye;
@@ -59273,6 +59514,532 @@ struct Skater {
 static Skater sk8;
 
 // ============================================================================
+//  27. FIRE
+//     What can burn, how it catches, spreads, burns down and goes out: the ground
+//     by squares of a metre, things that stand on it, petrol, cars and people.
+// ============================================================================
+
+static void credit(bool dead);                          // somebody has died of a fire that the player lit: see Player::mark
+static void bang(vec3 at, float power, float R, int by);  // Arsenal::blast, which comes later
+struct Fires {
+  static const int AWNING = -7;  // a Thing that is no prop
+  static const int CELLS = 1024, HASH = 2048, THINGS = 48, MOST = 170, SPREAD = 130;  // MOST: squares that burn at once; SPREAD: how many one source may set alight before it tires
+  static constexpr float STEP = .1f, DEAD = Fx::CHARRED;                              // DEAD: seconds in which burnt ground cannot burn again
+  struct Stuff {
+    float fuel, rate, at;
+  };  // how much there is to burn (1: a square metre of dry grass), how much of it goes in a second, how hot it has to get first
+  // A square metre of ground that is hot, soaked with petrol, burning or burnt.
+  struct Cell {
+    int x = 0, z = 0, next = -1;
+    float y = 0, fuel = 0, petrol = 0, heat = 0, fire = 0, t = 0, rate = .2f, at = 1;
+    int by = -1;
+    uint8_t src = 0;
+    bool used = false, lit = false, out = false;
+    long mark = -1;  // its flames in fx.hearth
+    vec3 p() const { return {x + .5f, y, z + .5f}; }
+  };
+  // Something that stands about and can burn: a prop, or a tree of the land.
+  struct Thing {
+    int prop = -1, sol = -1, kind = 0, by = -1;
+    vec3 p;
+    float r = .5f, high = 1, heat = 0, fuel = 1, fire = 0, t = 0;
+    Stuff s{1, .05f, 1};
+    uint8_t src = 0;
+    bool lit = false, used = false;
+    long mark = -1;
+  };
+  struct Scar {
+    vec3 c;
+    float r, from, to;
+  };  // a crown that has burnt: its leaves are gone (see BURN_GLSL)
+  struct Hot {
+    uint32_t gen = 0;
+    float heat = 0, leak = 0;
+    int by = -1;
+    bool wreck = false;
+    vec3 last;
+  };  // a car: how hot it has become, how long its tank still leaks
+  std::vector<Cell> cell{(size_t)CELLS};
+  std::vector<int> head = std::vector<int>(HASH, -1);
+  std::vector<Scar> scar;
+  Thing thing[THINGS];
+  Hot hot[VEH_MAX];
+  float alight[NPC_ALL] = {}, ablaze = 0;  // seconds somebody's clothes still burn, and his own
+  int8_t alightBy[NPC_ALL] = {};           // who lit the fire he came into
+  int spent[256] = {};         // squares a source has set alight
+  uint8_t src = 0;
+  Rng r{4711};
+  float clock = 0, alarmT = 0;
+  int burning = 0, lit = 0, aflame = 0, turn = 0;  // squares, things and people on fire
+  long ticks = 0;
+
+  static Stuff ground(vec3 p, int surf) {
+    const float n = landNoise(p.x * .31f, p.z * .31f), m = landNoise(p.x * .07f + 9, p.z * .07f);
+    switch (surf) {
+      case SF_GRASS: return {.25f + 1.1f * n * (.5f + m), .15f, .50f + .4f * (1 - m)};  // dry in patches
+      case SF_WOOD: return {2.6f, .07f, 1.6f};
+      case SF_DIRT: return {n > .5f ? .55f * n : 0.f, .13f, .6f};                        // leaves and needles
+      default: return {0, .2f, 1};
+    }
+  }
+  static const Stuff *stuff(int prop, float &high, float &wide) {  // what a prop is worth to a fire, or null
+    static const struct { int kind; Stuff s; float high, wide; } S_[] = {
+        {PR_GARBAGE, {1, .045f, .5f}, .7f, .55f},   {PR_TRASH, {1, .040f, .9f}, 1.0f, .30f},  {PR_NEWSBOX, {1, .050f, 1.5f}, 1.1f, .30f}, {PR_NEWS2, {1, .050f, 1.5f}, 1.1f, .30f}, {PR_NEWS3, {1, .050f, 1.5f}, 1.1f, .30f},
+        {PR_NEWS4, {1, .050f, 1.5f}, 1.1f, .30f},   {PR_BENCH, {1, .035f, 1.7f}, .8f, .80f},   {PR_TREE_A, {1, .060f, 2.0f}, 7, 1.7f},    {PR_TREE_B, {1, .060f, 2.0f}, 7, 1.7f},   {PR_TREE_C, {1, .060f, 2.0f}, 7, 1.7f},
+        {PR_DUMPSTER, {1, .021f, 1.3f}, 1.5f, 1.0f}, {PR_NEWSSTAND, {1, .023f, 1.8f}, 2.6f, 1.8f}, {PR_HOTDOG, {1, .055f, 1.5f}, 2.1f, .9f}, {PR_CART, {1, .050f, 1.6f}, 2.2f, 1.1f},  {PR_AFRAME, {1, .080f, .8f}, 1, .35f},
+        {PR_SAWHORSE, {1, .060f, 1.0f}, 1, .6f},    {PR_PLANTER, {1, .080f, 1.1f}, 1.0f, .45f}, {PR_CONE, {1, .100f, 1.0f}, .6f, .2f},     {PR_SHED, {1, .022f, 2.8f}, 3.3f, 1.5f}};
+    for (auto &e : S_)
+      if (e.kind == prop) return high = e.high, wide = e.wide, &e.s;
+    return nullptr;
+  }
+
+  // ---- squares ----
+  static int slot(int x, int z) { return (int)(((uint32_t)x * 73856093u ^ (uint32_t)z * 19349663u) & (HASH - 1)); }
+  Cell *find(int x, int z, float y) {
+    for (int i = head[slot(x, z)]; i >= 0; i = cell[i].next)
+      if (cell[i].x == x && cell[i].z == z && fabsf(cell[i].y - y) < 1.6f) return &cell[i];
+    return nullptr;
+  }
+  Cell *find(vec3 p) { return find((int)floorf(p.x), (int)floorf(p.z), p.y); }
+  void forget(Cell &c) {
+    int *q = &head[slot(c.x, c.z)];
+    const int me_ = (int)(&c - cell.data());
+    while (*q >= 0 && *q != me_) q = &cell[*q].next;
+    if (*q == me_) *q = c.next;
+    c = Cell();
+  }
+  // The square under p; made if there is something on it that burns, or if must is set. Null over water, in the air and when all is taken.
+  Cell *at(vec3 p, bool must = false) {
+    const int x = (int)floorf(p.x), z = (int)floorf(p.z);
+    if (Cell *c = find(x, z, p.y)) return c;
+    const Ground g = W.ground(x + .5f, z + .5f, p.y + .7f);
+    if (fabsf(g.y - p.y) > 1.3f || waterY(p.x, p.z) > g.y - .02f) return nullptr;
+    const Stuff s = ground({x + .5f, g.y, z + .5f}, g.surf);
+    if (s.fuel <= .08f && !must) return nullptr;
+    Cell *o = nullptr;
+    for (int k = 0; k < CELLS && !o; k++) {
+      Cell &c = cell[(turn + k) % CELLS];
+      if (!c.used) o = &c;
+    }
+    if (!o)  // the longest burnt makes room
+      for (Cell &c : cell)
+        if (c.out && (!o || c.t > o->t)) o = &c;
+    if (!o) return nullptr;
+    if (o->used) forget(*o);
+    turn = (int)(o - cell.data()) + 1;
+    *o = Cell();
+    o->used = true, o->x = x, o->z = z, o->y = g.y, o->fuel = s.fuel <= .08f ? 0 : s.fuel, o->rate = s.rate, o->at = s.at;
+    int &h = head[slot(x, z)];
+    o->next = h, h = (int)(o - cell.data());
+    return o;
+  }
+  // ---- what others do to it ----
+  uint8_t fresh() {  // a new source
+    spent[++src] = 0;
+    return src;
+  }
+  void light(vec3 p, float heat, int by, int s = -1) {  // a spark, a flame, a burning piece: it takes only where there is something to burn
+    Cell *c = at(p);
+    if (!c || c->lit || c->out) return;
+    c->heat += heat * dry(*c), c->by = by;
+    if (s >= 0) c->src = (uint8_t)s;
+  }
+  void pour(vec3 p, float much, int by) {  // petrol on the ground
+    if (Cell *c = at(p, true)) {
+      if (c->out) c->out = false, c->t = 0, c->fuel = 0;
+      c->petrol = std::min(1.6f, c->petrol + much), c->by = by;
+    }
+  }
+  void pool(vec3 p, float rad, float much, int by, int s) {  // a puddle that burns
+    for (int z = -2; z <= 2; z++)
+      for (int x = -2; x <= 2; x++) {
+        const vec3 q = p + vec3{(float)x, 0, (float)z};
+        const float l = len(vec2{floorf(q.x) + .5f - p.x, floorf(q.z) + .5f - p.z});
+        if (l > rad || (l > .8f && W.ray(p + vec3{0, .3f, 0}, norm(flat(q - p)), l, true) < l)) continue;
+        pour(q, much * (1.15f - .5f * l / rad), by);
+        if (Cell *c = find(q)) c->heat += 2, c->src = (uint8_t)s;
+      }
+  }
+  void soak(vec3 p, float much, int by) {  // a bottle of petrol breaks on a car, or right beside it: what runs down its side burns there
+    for (Vehicle &c : cars.v) {
+      if (!c.on || c.wrecked || len(c.p - p) > 7) continue;
+      const vec3 l = c.local(p), h = c.s().half;
+      if (fabsf(l.x) > h.x + .5f || fabsf(l.z) > h.z + .5f || l.y > c.s().cy + h.y + .6f) continue;
+      if (hot[c.id].gen != c.gen) hot[c.id] = Hot(), hot[c.id].gen = c.gen;
+      hot[c.id].heat = std::max(hot[c.id].heat, much), hot[c.id].by = by;
+    }
+  }
+  void burst(vec3 p, float power, float R, int by) {  // an explosion: its heat, and burning pieces that take where they fall on something
+    const int s = fresh();
+    for (int i = 0; i < 26; i++) {
+      const float a = r.r(0, TAU), o = sqrtf(r.f()) * R * .55f;
+      light(p + vec3{cosf(a) * o, 0, sinf(a) * o}, 1.1f * power * (1 - .8f * o / R), by, s);
+    }
+    for (int i = 0; i < (int)(7 * power); i++) {
+      const vec3 d = yawDir(r.r(0, TAU)) * r.r(2.5f, R * 1.1f) + gEnv.wind(gTime) * .6f;
+      light(p + d, 1.4f, by, s);
+    }
+    for (Thing &t : thing)
+      if (t.used && !t.lit && len(t.p - p) < R * .6f) t.heat += 1.5f * power * (1 - len(t.p - p) / R), t.by = by;
+  }
+  void douse(vec3 p, float R, float much) {  // water
+    for (int z = -(int)ceilf(R); z <= (int)ceilf(R); z++)
+      for (int x = -(int)ceilf(R); x <= (int)ceilf(R); x++)
+        if (x * x + z * z <= R * R)
+          if (Cell *c = find(p + vec3{(float)x, 0, (float)z})) {
+            c->heat = 0, c->petrol = std::max(0.f, c->petrol - much * .5f);
+            if (c->lit && (c->fire -= much) < .1f) quench(*c);
+          }
+    for (Thing &t : thing)
+      if (t.used && t.lit && len(flat(t.p - p)) < R + t.r) t.fuel -= much * .15f, t.fire = std::max(.1f, t.fire - much);
+  }
+  void leaks(int car, float sec, int by) { hot[car].gen = cars.v[car].gen, hot[car].leak = std::max(hot[car].leak, sec), hot[car].by = by, hot[car].last = {0, -99, 0}; }
+  void clear() {
+    for (Cell &c : cell) c = Cell();
+    for (int &h : head) h = -1;
+    for (Thing &t : thing) t = Thing();
+    for (Hot &h : hot) h = Hot();
+    for (float &a : alight) a = 0;
+    burning = lit = aflame = 0, ablaze = 0;
+  }
+  void rolled() { ablaze = 0; }  // he has thrown himself down and rolled
+  // How strongly it burns where p is, 0..1.
+  float heatAt(vec3 p) {
+    float k = 0;
+    if (burning)
+      for (int z = -1; z <= 1; z++)
+        for (int x = -1; x <= 1; x++)
+          if (const Cell *c = find((int)floorf(p.x) + x, (int)floorf(p.z) + z, p.y); c && c->lit)
+            k = std::max(k, c->fire * smooth(1.05f, .55f, std::max(fabsf(c->x + .5f - p.x), fabsf(c->z + .5f - p.z))));
+    return k;
+  }
+  // The nearest flame within R of p, or nothing at all: what somebody there should run from.
+  vec3 danger(vec3 p, float R = 1.6f) {
+    vec3 o;
+    if (!burning && !lit) return o;
+    float best = R;
+    const int n = (int)ceilf(R);
+    if (burning)
+      for (int z = -n; z <= n; z++)
+        for (int x = -n; x <= n; x++)
+          if (const Cell *c = find((int)floorf(p.x) + x, (int)floorf(p.z) + z, p.y); c && c->lit && c->fire > .2f)
+            if (const float d = len(flat(c->p() - p)); d < best) best = d, o = c->p();
+    for (const Thing &t : thing)
+      if (t.used && t.lit)
+        if (const float d = len(flat(t.p - p)) - t.r; d < best) best = d, o = t.p;
+    return o;
+  }
+
+  // ---- one step ----
+  float dry(const Cell &c) const {  // rain and wet ground swallow the heat; petrol does not mind
+    return c.petrol > .05f ? 1 - .3f * gEnv.rain : std::max(0.f, 1 - 1.6f * gEnv.rain) * std::max(.06f, 1 - 1.25f * gEnv.wet);
+  }
+  void quench(Cell &c) {
+    c.lit = false, c.out = true, c.fire = c.heat = 0, c.t = 0;
+    fx.quench(c.mark);
+    c.mark = -1;
+  }
+  void take(Cell &c) {  // it catches
+    c.lit = true, c.t = 0, c.fire = .15f;
+    spent[c.src]++;
+    const float sec = c.petrol / .13f + c.fuel / c.rate + 1;
+    const float own = c.fuel <= 0 ? .35f : std::min(1.f, .32f + .42f * c.fuel);  // how high the flames of the ground itself are; those of petrol are higher
+    c.mark = fx.hearthAt(c.p(), .62f, std::min(sec, 60.f), 0, c.petrol > .1f ? .8f + .5f * std::min(1.f, c.petrol) : own, own, c.petrol > .1f ? .8f : .15f);
+    const vec3 p = c.p() + vec3{r.r(-.3f, .3f), 0, r.r(-.3f, .3f)};
+    if (c.fuel > .1f) fx.ashes(p, r.r(.95f, 1.35f), 1, sec);
+    else if (c.petrol > .3f) fx.scorch(p, .95f, .6f);
+    around(c.p(), c.by, c.src);
+  }
+  // What stands so near that it may catch as well is watched from now on.
+  void around(vec3 p, int by, uint8_t s) {
+    auto watch = [&](int prop, int sol, int kind, vec3 q, float rad, float high, const Stuff &st) {
+      Thing *o = nullptr;
+      for (Thing &t : thing) {
+        if (t.used && t.prop == prop && t.sol == sol && len(t.p - q) < .1f) return;
+        if (!t.used && !o) o = &t;
+      }
+      if (!o) return;
+      *o = Thing();
+      o->used = true, o->prop = prop, o->sol = sol, o->kind = kind, o->p = q, o->r = rad, o->high = high, o->s = st, o->by = by, o->src = s;
+    };
+    for (auto &t : W.tile) {
+      if (t->state != Tile::LIVE || t->dist(p) > 2.5f) continue;
+      for (int i = t->prop0; i < t->prop0 + t->nprop; i++) {
+        const Prop &q = W.props[i];
+        if (q.broken || q.burntAt < 1e8f || fabsf(q.p.y - p.y) > 1.5f || fabsf(q.p.x - p.x) > 3.2f || fabsf(q.p.z - p.z) > 3.2f) continue;
+        float high, wide;
+        if (const Stuff *st = stuff(q.kind, high, wide)) watch(i, -1, q.kind, q.p, wide, high, *st);
+      }
+    }
+    W.near(p.x, p.z, 1.9f, [&](int i, const Solid &q) {
+      if (q.tree() && q.prop < 0 && fabsf(q.pt[2].x - p.y) < 1.5f && !scarred({q.cx, q.pt[2].x + q.R * 1.5f, q.cz})) watch(-1, i, PR_TREE_A, {q.cx, q.pt[2].x, q.cz}, 1.5f, q.R * 2.2f, {1, .055f, 2.2f});
+      return false;
+    });
+    for (const Emitter &e : W.emit)
+      if (const vec3 q{e.p.x, p.y, e.p.z}; e.kind == EM_AWNING && fabsf(q.x - p.x) < 2.6f && fabsf(q.z - p.z) < 2.6f && e.p.y - p.y < 3.2f && e.p.y > p.y && !scarred(e.p)) watch(-1, -1, AWNING, q, 1.0f, e.p.y - p.y, {1, .075f, 1.0f});
+  }
+  bool scarred(vec3 p) const {
+    for (const Scar &s : scar)
+      if (len(s.c - p) < s.r * .7f) return true;
+    return false;
+  }
+  void squares(float h, vec3 w) {
+    const int was = burning;
+    int caught = 0;
+    burning = 0;
+    static const int N[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    for (Cell &c : cell) {
+      if (!c.used) continue;
+      c.t += h;
+      if (c.out) {
+        if (c.t > DEAD) forget(c);
+        continue;
+      }
+      if (!c.lit) {
+        c.heat -= .10f * h;
+        const float tired = 1 + 2.5f * powf(spent[c.src] / (float)SPREAD, 2);
+        if (c.heat > (c.petrol > .05f ? .12f : c.at * tired) && was + caught < MOST && spent[c.src] < SPREAD * 1.6f) take(c), caught++;
+        else if (c.heat <= 0 && c.petrol <= .02f) forget(c);
+        else if (c.petrol > 0 && c.heat <= 0 && c.t > 70) c.petrol -= .02f * h;  // it dries up
+        if (!c.lit) continue;
+      }
+      burning++;
+      const bool spirit = c.petrol > .02f;
+      if (spirit) c.petrol -= .13f * h * (1 + .7f * gEnv.rain);
+      else c.fuel -= c.rate * h;
+      const float goal = spirit ? 1.f : c.fuel > 0 ? std::min(1.f, .35f + c.fuel * 1.4f) : 0;
+      c.fire = damp(c.fire, goal, goal > c.fire ? spirit ? 5.f : 2.2f : 1.4f, h) - (spirit ? .20f : .45f) * gEnv.rain * h;
+      if (c.fire < .06f && c.t > .5f) {
+        quench(c);
+        continue;
+      }
+      const float give = c.fire * h;
+      for (auto &n : N) {
+        const vec3 d = norm(vec3{(float)n[0], 0, (float)n[1]});
+        const float L = n[0] && n[1] ? 1.41f : 1, blow = 1 + .55f * dot(w, d);
+        Cell *o = find(c.x + n[0], c.z + n[1], c.y);
+        if (!o && c.fuel > 0 && r.f() < .5f) o = at({c.x + n[0] + .5f, c.y, c.z + n[1] + .5f});
+        if (!o || o->lit || o->out) continue;
+        o->heat += give / L * dry(*o) * (o->petrol > .05f ? 2.6f * std::max(.7f, blow) : .27f * std::max(.12f, blow));  // flames race along petrol, wind or no wind
+        if (o->by < 0 || !o->heat) o->by = c.by;
+        o->src = c.src;
+      }
+    }
+  }
+  static bool there(const Thing &t) {  // it may have been knocked away, or left so far behind that its place in the lists belongs to something else
+    if (t.prop >= 0) return t.prop < (int)W.props.size() && len(W.props[t.prop].p - t.p) < .1f && (t.lit || !W.props[t.prop].broken);
+    return t.sol < 0 || (t.sol < (int)W.sol.size() && W.sol[t.sol].tree() && fabsf(W.sol[t.sol].cx - t.p.x) < .1f);
+  }
+  void things(float h, vec3 w) {
+    lit = 0;
+    for (Thing &t : thing) {
+      if (!t.used) continue;
+      t.t += h;
+      if (!there(t)) {
+        fx.quench(t.mark);
+        t = Thing();
+        continue;
+      }
+      const bool tree = t.kind >= PR_TREE_A && t.kind <= PR_TREE_C;
+      if (!t.lit) {
+        float in = 0;
+        const int n = (int)ceilf(t.r + .8f);
+        for (int z = -n; z <= n; z++)
+          for (int x = -n; x <= n; x++)
+            if (const Cell *c = find((int)floorf(t.p.x) + x, (int)floorf(t.p.z) + z, t.p.y); c && c->lit && len(flat(c->p() - t.p)) < t.r + .8f) in += c->fire, t.by = c->by, t.src = c->src;
+        for (const Thing &o : thing)
+          if (o.used && o.lit) {
+            const vec3 d = t.p - o.p;
+            const float L = len(flat(d)), reach = o.r + t.r + (o.high > 3 && t.high > 3 ? 3.2f : 1.0f);
+            if (L < reach && fabsf(d.y) < 3) in += o.fire * 1.3f * std::max(.1f, 1 + .5f * dot(w, norm(flat(d)))), t.by = o.by, t.src = o.src;
+          }
+        t.heat = std::max(0.f, t.heat + (std::min(in, 4.f) * .16f * std::max(0.f, 1 - 1.4f * gEnv.rain) * (1 - .7f * gEnv.wet) - .05f) * h);
+        int now = 0;
+        for (const Thing &o : thing) now += o.used && o.lit;
+        if (t.heat > t.s.at && now < 12) {
+          t.lit = true, t.t = 0, t.fire = .1f;
+          const float big = std::min(2.2f, .55f + .5f * t.r + .28f * std::min(3.f, t.high));
+          vec3 box, foot = t.p;  // flames stand along the sides of what has some
+          float high = tree && t.sol >= 0 ? W.sol[t.sol].R * 2 : t.high;
+          if (t.kind == AWNING) foot.y += high - .15f, high = .5f, scar.push_back({foot + vec3{0, .3f, 0}, 2.1f, gTime, gTime + .7f / t.s.rate});
+          if (t.prop >= 0 && !tree)
+            for (int k = 0; k < W.props[t.prop].nsol; k++)
+              if (const Solid &q = W.sol[W.props[t.prop].sol0 + k]; q.t == SOL_BOX && q.hx * q.hz > box.x * box.y) box = {q.hx, q.hz, atan2f(q.sn, q.cs)}, foot = {q.cx, t.p.y, q.cz}, high = clampf(q.ya - t.p.y, .2f, 3);
+          t.mark = fx.hearthAt(foot, t.r, 1 / t.s.rate + 3, high, tree ? .20f * high : big, (tree ? .20f * high : big) * .5f, tree ? .35f : .8f, box);
+          if (t.prop >= 0) W.props[t.prop].burntAt = gTime;
+          if (tree) {
+            const Solid *s = t.sol >= 0 ? &W.sol[t.sol] : nullptr;
+            const float H = s ? s->R * 2 : 7.5f;
+            scar.push_back({t.p + vec3{0, H * .66f, 0}, H * .47f, gTime + 1, gTime + 1 / t.s.rate});
+          }
+          if (scar.size() > 64) scar.erase(scar.begin());
+          noiseAt(SX_WHUMP, t.p, tree ? .9f : .5f, tree ? .8f : 1.2f);
+        } else if (t.heat <= 0 && t.t > 12)
+          t = Thing();
+        continue;
+      }
+      lit++;
+      t.fuel -= t.s.rate * h * (1 + .3f * gEnv.rain);
+      t.fire = damp(t.fire, t.fuel > .12f ? 1 - .5f * gEnv.rain : t.fuel * 5, 1.2f, h);
+      const int n = (int)ceilf(t.r + .5f);
+      for (int z = -n; z <= n; z++)
+        for (int x = -n; x <= n; x++)
+          if (r.f() < .4f)
+            if (Cell *c = at(t.p + vec3{(float)x, 0, (float)z}); c && !c->lit && !c->out) c->heat += .45f * t.fire * h * dry(*c), c->by = t.by, c->src = t.src;
+      if (tree && r.chance(1.1f * h)) light(t.p + yawDir(r.r(0, TAU)) * r.r(1, 4) + w * r.r(.4f, 2.2f), 1.1f, t.by, t.src);  // burning leaves fall
+      if (tree && fabsf(t.t - .5f / t.s.rate) < h * .5f) W.version++;  // the crown has thinned out: its shadow is drawn anew
+      if (t.fuel <= 0) {
+        if (tree) W.version++;
+        else if (t.kind == PR_HOTDOG || t.kind == PR_CART) bang(t.p + vec3{0, .8f, 0}, .7f, 5, t.by);  // the gas bottle
+        if (t.prop >= 0 && (t.kind == PR_GARBAGE || t.kind == PR_BENCH || t.kind == PR_AFRAME || t.kind == PR_SAWHORSE || t.kind == PR_CONE)) W.breakProp(t.prop);  // nothing is left of it
+        t = Thing();
+      }
+    }
+  }
+  // Cars: one that stands in the fire gets hotter for some seconds before it burns itself; a wreck warms what is close to it, but a row of cars does not go up one after the other.
+  void motors(float h) {
+    for (Vehicle &c : cars.v) {
+      Hot &q = hot[c.id];
+      if (!c.on) continue;
+      if (q.gen != c.gen) q = Hot(), q.gen = c.gen;
+      const VehSpec &s = c.s();
+      if (q.leak > 0 && !c.wrecked) {
+        q.leak -= h;
+        const vec3 t = c.at({s.axR - s.wheelR * .9f, .1f, 0});
+        pour(t, .55f * h, q.by);
+        if (len(t - q.last) > .5f) {
+          if (q.last.y > -50 && len(t - q.last) < 6) fx.skid(q.last, t, .34f, .55f);
+          q.last = t;
+        }
+      }
+      const bool burns = c.health <= 0 && c.fireT > 0 && (!c.wrecked || c.fireT < 14);
+      if (c.wrecked && !q.wreck) {  // the tank has gone up: what was in it burns round about
+        q.wreck = true;
+        const int k = fresh();
+        for (int i = 0; i < 9; i++) {
+          const vec3 p = c.p + yawDir(r.r(0, TAU)) * r.r(.8f, 3.4f);
+          pour(p, r.r(.25f, .8f), c.blame), light(p, 2, c.blame, k);
+        }
+        burst(c.p, 1, 7, c.blame);
+      }
+      if (burns) {
+        if (r.f() < 5 * h) light(c.at({r.r(-1, 1) * s.half.x, 0, r.r(-1, 1) * (s.half.z + .5f)}), .30f, c.blame);
+        continue;
+      }
+      if (c.wrecked) continue;
+      float in = 0;
+      if (burning && len(flat(c.v)) < 6)
+        for (float x : {-.95f, -.45f, 0.f, .45f, .95f})
+          for (float z : {-1.05f, 1.05f}) {
+            const Cell *o = find(c.at({s.half.x * x, .1f, s.half.z * z}));
+            if (o && o->lit) in += o->fire * .5f, q.by = o->by;
+          }
+      if (q.leak > 0)  // the flame has run along the trail and is at the tank
+        if (const Cell *o = find(c.at({s.axR - s.wheelR * .9f, .1f, 0})); o && o->lit) q.heat += 1.1f * h, q.by = o->by;
+      for (const Thing &t : thing)
+        if (t.used && t.lit) {
+          const vec3 l = c.local(t.p);
+          const float d = len(vec2{std::max(0.f, fabsf(l.x) - s.half.x), std::max(0.f, fabsf(l.z) - s.half.z)});
+          if (d < t.r + .6f) in += t.fire * .8f, q.by = t.by;
+        }
+      q.heat = std::max(0.f, q.heat + (std::min(in, 4.f) * .15f - .05f) * h);
+      if (q.heat > .55f) c.health = std::min(c.health, 1.55f - 1.5f * q.heat);  // the bonnet begins to smoke
+      if (q.heat >= 1.03f && c.fireT <= 0) c.health = 0, c.fireT = .05f, c.blame = q.by;
+    }
+  }
+  // People: whoever stands in it burns; clothes on fire send him running, until he throws himself down and rolls it out.
+  void people(float h) {
+    aflame = 0;
+    if (const float k = hero.veh < 0 && !hero.dead && hero.mode != PM_SWIM ? heatAt(hero.p) : 0; k > .2f) hero.hurt(.18f * k * h, &hero.p), ablaze = std::min(2.4f, ablaze + 2 * h);
+    else if (hero.veh >= 0 || hero.dead || hero.mode == PM_SWIM) ablaze = 0;
+    else if (ablaze > 0) ablaze -= h, hero.hurt(.045f * h);  // his clothes burn on for a moment, unless he rolls it out
+    for (int i = 0; i < NPC_ALL; i++) {
+      auto &n = life.npc[i];
+      if (!n.on) {
+        alight[i] = 0;
+        continue;
+      }
+      const float k = burning ? heatAt(n.p) : 0;
+      if (k > .25f && alight[i] < 3.4f) {
+        if (alight[i] <= 0 && r.chance(.5f)) noiseAt(SX_SCREAM, n.p, .7f, r.r(.9f, 1.15f));
+        alight[i] = r.r(2.6f, 4.6f), alightBy[i] = (int8_t)lastBy(n.p);
+      }
+      if (alight[i] <= 0) continue;
+      alight[i] -= h, aflame++;
+      const vec3 b = n.p + vec3{0, n.mode == Life::M_DIVE || n.rag >= 0 ? .35f : .95f, 0};
+      if (r.chance(4 * h)) fx.fire(b + vec3{r.r(-.15f, .15f), r.r(-.5f, .35f), r.r(-.15f, .15f)}, n.v * .5f + vec3{0, 1.1f, 0}, r.r(.22f, .40f), r.r(.3f, .5f));
+      if (r.chance(3 * h)) fx.smoke(b + vec3{0, .6f, 0}, {0, 1.4f, 0}, .7f, .7f, 1.4f);
+      const float hp = i >= NPC_N ? police.a[i - NPC_N].hp : n.hp, dmg = (k > .25f ? .34f * k : .15f) * h * 3;
+      if ((ticks + i) % 3) continue;  // three times a second
+      life.burn(i, n.p - yawDir(n.yaw), dmg);
+      if (alightBy[i] == 0 && hp > 0 && hp <= dmg) credit(true);
+      if (i < NPC_N && n.mode == Life::M_COWER) n.mode = Life::M_FLEE, n.t = 0;  // nobody ducks while he burns
+      if (i < NPC_N && n.rag < 0 && n.hp > 0 && alight[i] < 1.7f && k < .2f && n.mode == Life::M_FLEE) {  // down and roll
+        n.mode = Life::M_DIVE, n.a = 0, n.t = 0, n.dir = yawDir(n.yaw), n.hold = HD_NONE, alight[i] = .35f;
+        fx.smoke(n.p + vec3{0, .5f, 0}, {0, 1, 0}, 1, .3f, 1.6f);
+      }
+    }
+  }
+  int lastBy(vec3 p) {
+    for (int z = -2; z <= 2; z++)
+      for (int x = -2; x <= 2; x++)
+        if (const Cell *c = find((int)floorf(p.x) + x, (int)floorf(p.z) + z, p.y); c && (c->lit || c->out)) return c->by;
+    return -1;
+  }
+  void step(float dt) {
+    clock += dt;
+    if (clock < STEP) return;
+    const float h = clock;
+    clock = 0;
+    ticks++;
+    bool any = burning > 0 || lit > 0 || ablaze > 0 || aflame > 0;
+    for (const Hot &q : hot) any |= q.leak > 0;
+    for (const Vehicle &c : cars.v) any |= c.on && c.fireT > 0 && c.health <= 0 && (!c.wrecked || c.fireT < 14);
+    if (!any && ticks % 5) {  // all is quiet: a glance twice a second is enough for squares that are only warm
+      bool warm = false;
+      for (const Cell &c : cell) warm |= c.used && !c.out;
+      if (!warm) return;
+    }
+    const vec3 w = gEnv.wind(gTime);
+    squares(h, w);
+    things(h, w);
+    motors(h);
+    people(h);
+    for (const Fx::Spout &q : fx.spout)
+      if (gTime - q.t < 45) douse(q.p, 3.4f, 1.5f * h);
+    for (const Emitter &e : W.emit)
+      if (e.kind == 0 && len(e.p - hero.p) < 90) douse(e.p + vec3{0, 0, 2.2f}, 2.4f, 1.5f * h);
+    if (ticks % 50 == 0)  // what he has long left behind has grown again when he comes back
+      scar.erase(std::remove_if(scar.begin(), scar.end(), [](const Scar &q) { return gTime - q.to > Fx::CHARRED && len(q.c - hero.p) > 150; }), scar.end());
+    if (burning + lit > 3 && (alarmT -= h) <= 0) {  // whoever comes near keeps away
+      alarmT = 2.5f;
+      const Cell *q = nullptr;
+      int n = 0;
+      for (const Cell &c : cell)
+        if (c.lit && r.i(++n) == 0) q = &c;
+      if (q) life.alarm(q->p(), 7 + std::min(9.f, burning * .1f), L_BOOM, 5);
+    }
+  }
+  void write(Snap &s) const {
+    for (int i = 0; i < NPC_ALL; i++) s.npc[i].fire = s.npc[i].id >= 0 ? (uint8_t)(100 * sat(alight[i] * 1.2f)) : 0;
+    s.fire = (int)(100 * sat(ablaze * .8f));
+  }
+  // What the picture needs: the burnt crowns nearest to the eye.
+  void show(vec3 eye) const {
+    R.burntAt.clear(), R.burntK.clear();
+    std::vector<std::pair<float, const Scar *>> v;
+    for (const Scar &s : scar)
+      if (gTime > s.from)
+        if (const float d = len(s.c - eye); d < 260) v.push_back({d, &s});
+    std::sort(v.begin(), v.end(), [](auto &a, auto &b_) { return a.first < b_.first; });
+    for (size_t i = 0; i < v.size() && i < 8; i++) {
+      const Scar &s = *v[i].second;
+      R.burntAt.push_back({s.c.x, s.c.y, s.c.z, s.r}), R.burntK.push_back(1.02f * sat((gTime - s.from) / std::max(.1f, s.to - s.from)));
+    }
+  }
+};
+static Fires fires;
+// ============================================================================
 //  14. THE PLAYER
 //     On foot, in the water, climbing, fighting, getting into and out of
 //     things, being knocked over. Owns every mode except skating itself, and
@@ -59378,17 +60145,11 @@ struct Arsenal {
     vec3 p, v, w;
     quat q;
   };  // a grenade, a bottle or a rocket on its way. gas: smokes instead of going off. by: whose, a DriverKind. knock: when it last made a noise
-  struct Blaze {
-    vec3 p;
-    float r, t, life, next;
-    int by, young;
-  };  // burning ground. young: how many more it may still set alight
   struct Cloud {
     vec3 p;
     float t, life;
   };  // tear gas
   Lob lob[LOB_N];
-  std::vector<Blaze> fires;
   std::vector<Cloud> clouds;
   Rng r{9090};
   static constexpr float FUSE = 2.8f;
@@ -59410,9 +60171,7 @@ struct Arsenal {
   vec3 danger(vec3 p) const {
     for (const Lob &o : lob)
       if (o.on && o.kind == WP_GRENADE && !o.gas && o.t > .35f && len(o.p - p) < 7.5f) return o.p;
-    for (const Blaze &f : fires)
-      if (len(f.p - p) < f.r + .8f) return f.p;
-    return {0, 0, 0};
+    return fires.danger(p, 1.5f);
   }
   void toss(int kind, vec3 p, vec3 v, int by, bool gas = false) {
     Lob &o = room() = Lob();
@@ -59490,7 +60249,6 @@ struct Arsenal {
   }
   void blast(vec3 at, float power, float R, int by);
   void smash(vec3 at, int by);
-  void ignite(vec3 p, float rad, float life, int by, int young);
   void step(float dt);
   void write(Snap &s) const {
     for (int i = 0; i < LOB_N; i++)
@@ -60174,6 +60932,7 @@ struct Player {
     if ((in.sx != 0 || in.sy != 0) && !sprint) top *= clampf((wl - .1f) / .5f, .3f, 1);  // a stick that is only pushed a little: a stroll
     actT += dt;
     if (act == A_ROLL) {
+      fires.rolled();
       hv = yawDir(hero.yaw) * lerp(4.6f, 3.4f, sat(actT / actD));
       if (actT > actD) go(A_MOVE, 0, .15f);
     } else if (act == A_LAND) {
@@ -61145,7 +61904,8 @@ struct Player {
     if (l.x > s.axR - s.wheelR * .8f || l.y > s.cy + .12f) return;
     c.health = std::max(0.f, c.health - .8f * dmg);
     fx.sparks(at, d * -5.f, 14);
-    fx.fire(at, d * -1.f + vec3{0, 1.2f, 0}, .5f, .5f);
+    fires.leaks(i, 16, 0);
+    if (r.chance(.3f)) fires.light(c.at({s.axR - s.wheelR * .9f, .1f, 0}), 1, 0);  // a spark in the petrol under it
     if (c.health <= 0) c.fireT = std::max(c.fireT, 4.6f);
   }
   // A shot through the glass: whoever sits in its way. A car nobody steers any more rolls on, often with his head on the horn.
@@ -61220,6 +61980,7 @@ struct Player {
         fx.sparks(at, d * -4, 9);
       else
         fx.burst(at - d * .05f, d * -.8f + vec3{0, soil ? 1.2f : 0, 0}, soil ? 8 : 6, .8f, soil ? vec3{.17f, .13f, .09f} : s == SF_WOOD ? vec3{.46f, .34f, .21f} : s == SF_BRICK ? vec3{.50f, .30f, .23f} : vec3{.62f, .58f, .52f}, .35f, .06f, Fx::VAPOUR, .2f, .6f);
+      if (h.sol < 0 && r.chance(.6f)) fires.light(at, .5f, by);  // bullets strike sparks: petrol does not need more
       if (loud) noiseAt(s == SF_METAL ? SX_CLINK : soil ? SX_THUP : s == SF_WOOD ? SX_PLANK : SX_RICO, at, s == SF_METAL || soil ? .42f : .34f, r.r(.9f, 1.2f));
     }
   }
@@ -62462,6 +63223,7 @@ struct Player {
     if (has) showItem(k, X, s.item, 0, len(s.aim) > .1f);
     if (has && (s.item & IT_KIND) == WP_DECK) R.inst(&life.boardMesh, X);
     if (s.mode != PM_CAR && s.mode != PM_BIKE && s.mode != PM_SWIM) fx.feet(s.sk, len(s.pos - v.eye));
+    fx.aflame(s.sk, s.fire, 5);
   }
   // The way a thrown thing will take, a point every twentieth of a second, as far as where it first comes down. Returns whether it comes down at all.
   bool flight(std::vector<vec3> &o) const {
@@ -62569,29 +63331,18 @@ void Arsenal::blast(vec3 at, float power, float R, int by) {
     const vec3 p = W.props[i].p, d = norm(flat(p - at) + vec3{1e-3f, 0, 0});
     topple(i, p + vec3{0, .5f, 0}, d * -1.f, 9, d * (9 * power * (1 - len(p - at) / R)), by);
   }
+  fires.burst(at, power, R, by);
 }
-void Arsenal::ignite(vec3 p, float rad, float life, int by, int young) {
-  const Ground g = W.ground(p.x, p.z, p.y + .6f);
-  if (p.y - g.y > 2.5f || waterY(p.x, p.z) > g.y) return;
-  p.y = g.y;
-  if (fires.size() > 36) fires.erase(fires.begin());
-  life *= gEnv.rain > .2f ? .55f : 1;
-  fires.push_back({p, rad, 0, life, r.r(0, .25f), by, young});
-  fx.blaze(p, rad, life);
-}
+static void bang(vec3 at, float power, float R, int by) { arsenal.blast(at, power, R, by); }
+static void credit(bool dead) { player.mark(dead, false); }
 // The bottle breaks: a pool of fire that spreads out for a moment.
 void Arsenal::smash(vec3 at, int by) {
   noiseAt(SX_GLASS, at, .8f, 1.3f);
   noiseAt(SX_WHUMP, at, 1);
   fx.shards(at, {0, 1.5f, 0}, 16);
   for (int i = 0; i < 9; i++) fx.fire(at + r.dir() * .5f + vec3{0, .3f, 0}, r.dir() * 2.4f + vec3{0, 2.4f, 0}, r.r(.8f, 1.5f), r.r(.35f, .7f));
-  ignite(at, 1.25f, r.r(9, 11), by, 1);
-  const float a = r.r(0, TAU);
-  for (int i = 0; i < 5; i++) {
-    const float b = a + i * TAU / 5 + r.r(-.3f, .3f), o = r.r(1.3f, 2);
-    const vec3 d{cosf(b), 0, sinf(b)};
-    if (W.ray(at + vec3{0, .3f, 0}, d, o, true) >= o) ignite(at + d * o, r.r(.8f, 1.15f), r.r(7, 10), by, 1);
-  }
+  fires.soak(at, .4f, by);
+  fires.pool({at.x, W.ground(at.x, at.z, at.y + .3f).y, at.z}, 1.95f, 1.15f, by, fires.fresh());  // it runs down whatever the bottle broke on
   life.alarm(at, 26, L_BOOM, 10);
   if (by == 0) police.crime(.5f, 2, at);
 }
@@ -62675,41 +63426,6 @@ void Arsenal::step(float dt) {
     } else
       i++;
   }
-  std::vector<Blaze> more;
-  for (size_t i = 0; i < fires.size();) {
-    Blaze &f = fires[i];
-    f.t += dt;
-    if ((f.next -= dt) <= 0) {
-      f.next += .25f;
-      const float k = smooth(0, .3f, f.t) * smooth(f.life, f.life - 2, f.t), R = f.r + .2f;
-      auto in = [&](vec3 p, float pad) { return fabsf(p.y - f.p.y) < 1.7f && len(flat(p - f.p)) < R + pad; };
-      for (int q = 0; q < NPC_ALL; q++) {
-        const auto &o = life.npc[q];
-        if (!o.on || !in(o.p, 0)) continue;
-        const float hp = q >= NPC_N ? police.a[q - NPC_N].hp : o.hp;
-        life.burn(q, f.p, .10f * k);
-        if (f.by == 0 && hp > 0 && hp <= .10f * k) player.mark(true, false);
-      }
-      if (hero.veh < 0 && !hero.dead && in(hero.p, 0)) hero.hurt(.045f * k, &f.p);
-      for (auto &c : cars.v)
-        if (c.on && !c.wrecked && fabsf(c.p.y - f.p.y) < 2 && len(flat(c.p - f.p)) < R + c.s().half.z + .3f) {
-          c.health = std::max(0.f, c.health - .022f * k);
-          c.blame = f.by;
-          if (c.health <= 0 && c.fireT <= 0) c.fireT = r.r(3, 5);
-        }
-      const int s = W.ground(f.p.x, f.p.z, f.p.y + .3f).surf;
-      if (f.young > 0 && (s == SF_GRASS || s == SF_WOOD) && gEnv.rain < .2f && r.chance(.05f)) {
-        const float b = r.r(0, TAU);
-        more.push_back({f.p + vec3{cosf(b), 0, sinf(b)} * 1.2f, f.r * .9f, 0, f.life * .7f, 0, f.by, f.young - 1});
-      }
-    }
-    if (f.t >= f.life) {
-      fires[i] = fires.back();
-      fires.pop_back();
-    } else
-      i++;
-  }
-  for (const Blaze &b : more) ignite(b.p, b.r, b.life, b.by, b.young);
 }
 
 // ---- police and gangsters: how they act (what they are is in 53_police.inc) ----
@@ -64648,7 +65364,7 @@ void Police::draw(MB &b, const Snap &s, const View &v) {
     Grasp hold;
     const bool has = L < 60 && holding(q, n.item, n.pose == PK_AIM ? yawDir(n.yaw) * cosf(n.a) + vec3{0, sinf(n.a), 0} : vec3{0, 0, 0}, {0, 0, 0}, X, hold);
     drawPerson(b, q, k, lodFor(L * coarse), &hold);
-    fx.feet(q, L);
+    fx.feet(q, L), fx.aflame(q, n.fire, n.id);
     if (has) showItem(q, X, n.item, L, n.pose == PK_AIM);
   }
   for (auto &t : s.law.strip)
@@ -65514,7 +66230,7 @@ struct Fauna {
     if (best < -1e8f) q.goal = q.p + off * 8;
     return true;
   }
-  static bool isTrunk(const Solid &s) { return s.t == SOL_CYL && s.R > 0; }
+  static bool isTrunk(const Solid &s) { return s.tree(); }
   static float toBark(const Beast &q) { return q.tree < (int)W.sol.size() ? W.sol[q.tree].hx + NATURE[q.kind].wide + .10f : .3f; }  // it is there when it touches the trunk
   int trunk(vec3 p, float R, const vec3 *foe = nullptr) const {  // the best tree to run up: near, and not past the one it fears
     int o = -1;
@@ -65610,7 +66326,7 @@ struct Fauna {
     if ((tick + q.id) % 2 == 0) W.collide(q.p, n.wide, std::max(.24f, size * .25f), size * .5f, nn);
     if ((tick + q.id) % 3 == 0) {
       const float y = floorAt(q.p, std::max(.30f, size * .3f));
-      if (y < q.p.y - .45f && q.kind != AN_HORSE) {  // an edge: down it goes
+      if (y < q.p.y - clampf(size * 1.2f, .18f, .45f) && q.kind != AN_HORSE) {  // an edge: down it goes
         const vec3 to = q.p + yawDir(q.yaw) * (.35f + .2f * q.sp);
         leap(q, {to.x, floorAt({to.x, q.p.y, to.z}, .1f), to.z}, q.doing);
         return false;
@@ -65661,6 +66377,7 @@ struct Fauna {
     }
     for (const Beast &d : b)
       if (d.on && d.kind == AN_DOG && (q.kind == AN_CAT || q.kind == AN_SQUIRREL || q.kind == AN_RABBIT)) dogNear(q, d.p);
+    if (const vec3 f = fires.danger(q.p, 3.2f); dot(f, f) > 0) return frighten(q, f, 9);
     for (const auto &c : cars.v) {  // where will it be when it is nearest?
       if (!c.on || dot(c.v, c.v) < 1.5f) continue;
       const vec3 e = flat(q.p - c.p), v = flat(c.v);
@@ -65802,6 +66519,7 @@ struct Fauna {
         const bool there = walk(q, dt, q.tree >= 0 ? toBark(q) : q.high ? .16f : .12f + n.wide);
         q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
         if (q.doing == DO_LEAP) break;  // it came to an edge
+        if (q.doing == DO_GO && (tick + q.id) % 60 == 0 && lane(q.p)) q.want = std::max(q.want, n.trot);  // nobody dawdles on the roadway
         if (q.doing == DO_GO && q.kind == AN_CAT && !q.high && greets(q)) break;
         if (q.doing == DO_STALK) {
           strike(q, BP_STALK);
@@ -81052,6 +81770,7 @@ struct Game {
     police.step(DT);
     cars.step(DT);
     arsenal.step(DT);
+    fires.step(DT);
     int h = life.step(DT, hero.p, hero.v, hero.mode == PM_BOARD && sk8.st == SK_BAIL);
     if (h >= 0 && hero.mode == PM_BOARD) {
       sk8.bump(flat(life.npc[h].p - sk8.pos));
@@ -81075,6 +81794,7 @@ struct Game {
     life.write(cur);
     fauna.write(cur);
     police.write(cur);
+    fires.write(cur);
     recd.push(cur);
     fx.step(cur, DT);
   }
@@ -81303,6 +82023,7 @@ struct Game {
     m.clear();
     MB b(&m);
     R.moving.assign(1, &m);
+    fires.show(v.eye);
     const Snap &s = shown;
     Kit::westLive(b, v.eye);
     player.draw(b, s, v);
@@ -81318,8 +82039,9 @@ struct Game {
     missions.draw(b, s, v);
     fx.emitQuads(v);
     R.render(v, s.pos + vec3{0, .8f, 0}, fb, pw, ph);
-    front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);
+    if (!plain) front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);
   }
+  bool plain = false;  // the picture without anything written on it, for the tests
 };
 static Game game;
 

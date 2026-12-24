@@ -140,12 +140,9 @@ static void zooWatch(vec3 at, float hour, float minutes, int most) {
       if (had[what]++ >= 1) continue;
       const float size = Menagerie::size(q.kind);
       vec3 best;
-      float room = -1;
-      for (int e = 0; e < 16; e++) {  // from where nothing stands in between
-        const float a = q.yaw + .6f + e * TAU / 16;
-        const vec3 h = q.p + vec3{0, size * .5f, 0}, d = norm(yawDir(a) + vec3{0, .34f, 0});
-        const float L = std::min(W.ray(h, d, size * 5.2f, true), carsRay(h, d, size * 5.2f)) - .15f, s = L - .06f * e * size;
-        if (s > room) room = s, best = h + d * L;
+      if (!vantage(q.p + vec3{0, size * .5f, 0}, size * 5, best, .34f, q.yaw + .6f)) {
+        had[what] = 0;  // another time, from another side
+        continue;
       }
       game.advance(1 / 60.f, true);
       seen = from(best, q.p + vec3{0, size * .38f, 0}, 46 * RAD);
