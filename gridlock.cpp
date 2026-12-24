@@ -2216,6 +2216,7 @@ struct InstV {
 };  // one instance as the vertex shader reads it
 struct GpuMesh {
   GLuint vao = 0, vb = 0, ib = 0;
+  const GpuMesh *caster = nullptr;  // a simpler mesh of the same outline that casts the shadow in its place
   mutable GLuint vaoI = 0;
   GLsizei n = 0;
   std::vector<Chunk> ch;
@@ -3590,7 +3591,7 @@ struct Renderer {
     veil.finish();
   }
   // Instances inside a view, grouped by mesh and detail. small and fine as in see(); whole things below these sizes go as well.
-  std::vector<Batch> pick(const Cull &cu, vec3 eye, float small, float fine = 0, float maxD = 1e9f, const Veil *veil = nullptr, int only = -1) {
+  std::vector<Batch> pick(const Cull &cu, vec3 eye, float small, float fine = 0, float maxD = 1e9f, const Veil *veil = nullptr, int only = -1, bool shade = false) {
     std::vector<Batch> o;
     static std::vector<InstV> by[LODS];
     for (size_t i = 0; i < insts.size();) {
@@ -3614,7 +3615,7 @@ struct Renderer {
       }
       for (int l = 0; l < LODS; l++)
         if (!by[l].empty()) {
-          if (m->n) o.push_back({m, (int)iv.size(), (int)by[l].size(), l});
+          if (m->n) o.push_back({shade && m->caster ? m->caster : m, (int)iv.size(), (int)by[l].size(), l});
           iv.insert(iv.end(), by[l].begin(), by[l].end());
           by[l].clear();
         }
@@ -3793,7 +3794,7 @@ struct Renderer {
       for (int k = 0; k < 3; k++) inThin[k] = pick(view, v.eye, px, 0, 1e9f, nullptr, k + 1);
     if (mirror) inMirror = pick(Cull(RVP, true), rcam, px * 6, 0, 90);
     if (lit)
-      for (int c = 0; c < 3; c++) inSh[c] = pick(Cull(fr.sh[c], false), v.eye, c ? .004f : 0.f, TX(c));
+      for (int c = 0; c < 3; c++) inSh[c] = pick(Cull(fr.sh[c], false), v.eye, c ? .004f : 0.f, TX(c), 1e9f, nullptr, -1, true);
     glBindBuffer(GL_ARRAY_BUFFER, ivb);
     if (!iv.empty()) glBufferData(GL_ARRAY_BUFFER, iv.size() * sizeof(InstV), iv.data(), GL_STREAM_DRAW);
     tex(TU_DEF, GL_TEXTURE_2D, defTex);
@@ -35528,8 +35529,8 @@ struct CarArt {
     GpuMesh body, guts, wheel, part[VP_N];
   } husk[VK_N];  // burnt out: bare, rusting metal and ash
   Lod lod[VK_N][2];
-  GpuMesh far[VK_N], mids[VK_N], guts[VK_N], lit[VK_N][LT_N], wheel[VK_N][3][3], helm, plate[CarSigns::PLATES], livery[VK_N][4], crack[VK_N][8], shard[VK_N][8],
-      sitter[2][CREW], crew;
+  GpuMesh far[VK_N], mids[VK_N], shade[VK_N], guts[VK_N], lit[VK_N][LT_N], wheel[VK_N][3][3], helm, plate[CarSigns::PLATES], livery[VK_N][4], crack[VK_N][8], shard[VK_N][8],
+      sitter[2][CREW];
   Mesh shape[VK_N];  // mids: the middle version with glass and wheels baked in, one draw per car. sitter[0] holds a steering wheel, [1] rides along; crack,
                      // shard: windscreen, rear, left, right, then the four door windows
   vec3 pivot[VK_N][VP_N], mid[VK_N][VP_N],
@@ -35601,6 +35602,15 @@ struct CarArt {
             addMesh(p, m.dpane[i]);
           }
         g.whole.upload(w);
+        if (l) {  // the simpler body has no floor: the sun would shine through the windows onto the road
+          Mesh s = w;
+          MB b(&s);
+          const VehSpec &e = VEH[k];
+          const float y = e.cy - e.half.y * .55f, x = e.half.x * .92f, z = e.half.z * .82f;
+          b.quad({-x, y, z}, {x, y, z}, {x, y, -z}, {-x, y, -z});
+          shade[k].upload(s);
+          lod[k][0].whole.caster = &shade[k];
+        }
         if (!p.i.empty()) g.glass.upload(p);
         if (l) {
           addMesh(w, p);
@@ -35636,7 +35646,7 @@ struct CarArt {
       wheelsFor(k, ws);
       wheels[k] = (int)ws.size();
       for (size_t i = 0; i < ws.size(); i++)
-        for (int l = 0; l < 3; l++) wheel[k][i][l].upload(q.w[i][l]);
+        for (int l = 0; l < 3; l++) wheel[k][i][l].upload(q.w[i][l]), wheel[k][i][l].caster = &wheel[k][i][1];  // nobody can tell the bolts of a rim in its shadow
       for (int i = 0; i < VP_N; i++) {
         const Mesh &a = m.part[i].v.empty() ? m.pane[i] : m.part[i];
         vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
