@@ -11,6 +11,7 @@
 #include "ear.inc"
 #include "see.inc"
 #include "story.inc"
+#include "lots.inc"
 #include "zoo.inc"
 #include "suite.inc"
 
@@ -29,7 +30,7 @@ static const struct Test {
   std::function<int(const Args &)> run;
 } TESTS[] = {
     // held against limits
-    {"suite", "[story road crash kerb feet arms law town cost smooth map save sound models zoo eyes]", false, [](const Args &q) { return suite(q.n - 2, q.a + 2); }},
+    {"suite", "[story road crash kerb feet arms law town lots cost smooth map save sound models zoo eyes]", false, [](const Args &q) { return suite(q.n - 2, q.a + 2); }},
     // driving
     {"drive", "[kind]", false, [](const Args &q) { const int k = q.whole(2, -1); return drive(k < 0 ? 0 : k, k < 0 ? VK_SPORTBIKE : k + 1), 0; }},
     {"crash", "", false, [](const Args &) { return crash(), 0; }},
@@ -37,6 +38,7 @@ static const struct Test {
     {"stance", "", true, [](const Args &) { return stance(), 0; }},
     {"wreck", "[kind] [km/h]", true, [](const Args &q) { return wreck(q.whole(2, VK_SEDAN), q.num(3, 0)), 0; }},
     {"why", "[km/h]", false, [](const Args &q) { return why(q.num(2, 60)), 0; }},
+    {"lots", "", false, [](const Args &) { return lotsShow(), 0; }},
     {"ride", "", true, [](const Args &) { return ride(), 0; }},
     {"cars", "[hour] [rain]", true, [](const Args &q) { return closeCars(q.num(2, 15), q.num(3, 0)), 0; }},
     // weapons and trouble
