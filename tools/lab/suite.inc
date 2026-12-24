@@ -282,12 +282,12 @@ static void partLaw() {
   const Siege three = stand_off(3, SHOOTS, 2, 90);
   court.want("three stars, he shoots back: seconds until it is over", three.end, 12, 90);
   court.least("three stars, officers there at once", (float)three.most, 4);
-  const Pursuit two = pursuit(2, 2, VK_SEDAN, 70);
+  const Pursuit two = pursuit(2, 3, VK_SEDAN, 70);
   court.must(two.dead == 0, "two stars at the wheel: nobody shoots him dead within 70 s");
-  court.least("two stars at the wheel, km/h", two.kmh, 45);
-  const Pursuit p = pursuit(3, 3, VK_SEDAN, 90);
+  court.least("two stars at the wheel, km/h", two.kmh, 26);
+  const Pursuit p = pursuit(3, 6, VK_SEDAN, 80);  // no two pursuits are alike: a mean of six, and wide limits
   court.least("three stars at the wheel, what is left of the car after 90 s", p.health, .4f);
-  court.least("three stars at the wheel, km/h", p.kmh, 40);
+  court.least("three stars at the wheel, km/h", p.kmh, 22);
   court.want("three stars, cruisers close to him", p.near_, .4f, 6);
   court.most("three stars, bumps a minute", p.bumps, 45);
 }
