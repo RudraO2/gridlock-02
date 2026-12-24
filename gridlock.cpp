@@ -32159,6 +32159,79 @@ static const VehSpec VEH[VK_N] = {
     {"BMX", VC_BICYCLE,       {.80f, .40f, .30f}, .52f, .25f, .05f, .48f, -.46f, 0, 92, 1.1f, 13.5f, 1.05f, .85f, .75f, .85f, 0,
      1,     {-.18f, .78f, 0}, {-.1f, 0, -.65f},   300}};
 
+// How a car drives, on top of its VehSpec. What stands here is an honest family car; feelOf() says of every kind only what is different about it.
+struct Feel {
+  float front = 1.02f, rear = 1.08f;       // grip of the tyres at each end
+  float bite = 13.5f, left = .76f;         // how soon they grip when they are turned across the road, and what is left of it once they slide
+  float lean = .92f, nose = 1.15f;         // share of the cornering force that rolls the body, and how much further than it must it goes down at the nose or the tail
+  float bump = .30f, rebound = .46f;       // dampers, 1: the car never swings back
+  float barF = .16f, barR = .16f;          // anti-roll bars, against the springs. A stiffer one in front lets the nose run wide, a stiffer one behind the tail
+  float turn = 1, hand = 1, tame = 1;      // how quickly the wheel is turned, how willingly the handbrake throws the tail round, how much the car catches its own slides
+  float spin = .94f;                       // wheelspin the engine may cause
+  int gears = 4;
+  float red = 5600, pull = 1;              // red line, extra pull for the heavy ones
+  float peak = .6f, low = .28f, high = .12f;  // where between a stand and the red line it pulls hardest, and what it has lost at either end
+  float shift = .20f, coast = .045f;       // seconds between two gears, engine brake
+  float down = .0007f;                     // the air pressing it on the road
+};
+static Feel feelOf(int kind) {
+  Feel f;
+  switch (kind) {
+    case VK_CAB:  // two hundred thousand miles on it: soft, lazy, leans like a boat and runs out of breath
+      f.rear = 1.10f, f.nose = 1.5f, f.bump = .16f, f.rebound = .24f, f.barF = .07f, f.barR = .04f, f.turn = .85f;
+      f.red = 5400, f.peak = .48f, f.low = .16f, f.high = .30f, f.shift = .28f;
+      break;
+    case VK_SEDAN:  // the same car, looked after
+      f.bump = .26f, f.rebound = .40f, f.barF = .12f, f.barR = .09f;
+      f.peak = .54f, f.low = .20f, f.high = .20f, f.shift = .22f;
+      break;
+    case VK_COMPACT:  // light, pulled by its front wheels, wants to be wrung out. Lift in a bend and it tucks its nose in
+      f.front = 1.02f, f.rear = 1.04f, f.lean = .88f, f.bump = .28f, f.barF = .10f, f.barR = .26f, f.turn = 1.25f, f.hand = 1.15f, f.spin = 1.0f;
+      f.gears = 5, f.red = 6400, f.pull = 1.15f, f.peak = .76f, f.low = .62f, f.high = .06f, f.shift = .18f, f.coast = .07f;
+      break;
+    case VK_SPORT:  // stiff, direct, sticks until it does not, and howls all the way to the red line
+      f.front = 1.06f, f.rear = 1.10f, f.bite = 17, f.left = .70f, f.lean = .45f, f.bump = .42f, f.rebound = .62f, f.barF = .22f, f.barR = .20f, f.nose = 1, f.turn = 1.45f, f.hand = 1.05f, f.spin = .985f;
+      f.gears = 6, f.red = 8000, f.peak = .76f, f.low = .46f, f.high = .05f, f.shift = .09f, f.coast = .075f, f.down = .0016f;
+      break;
+    case VK_MUSCLE:  // more engine than tyre: the tail comes round when he asks for it, and it can be held there
+      f.front = 1.05f, f.rear = 1.00f, f.bite = 11.5f, f.left = .84f, f.lean = .88f, f.nose = 1.7f, f.bump = .24f, f.rebound = .38f, f.barF = .16f, f.barR = .06f, f.turn = 1.15f, f.hand = 1.20f, f.tame = .72f, f.spin = 1.35f;
+      f.red = 6200, f.peak = .44f, f.low = .04f, f.high = .32f, f.shift = .20f, f.coast = .06f;
+      break;
+    case VK_SUV:  // high, heavy, driven on all four, at home on grass
+      f.front = .98f, f.lean = 1, f.nose = 1.3f, f.bump = .22f, f.rebound = .32f, f.barF = .09f, f.barR = .07f, f.turn = .85f, f.hand = .85f, f.spin = .93f;
+      f.gears = 5, f.red = 5400, f.peak = .46f, f.low = .12f, f.high = .30f, f.shift = .26f;
+      break;
+    case VK_LIMO:  // glides: soft, long, slow to answer
+      f.front = .96f, f.lean = .95f, f.nose = 2, f.bump = .15f, f.rebound = .22f, f.barF = .10f, f.barR = .08f, f.turn = .75f, f.hand = .70f, f.spin = .93f;
+      f.gears = 5, f.peak = .50f, f.low = .10f, f.high = .24f, f.shift = .32f, f.coast = .03f;
+      break;
+    case VK_POLICE:  // the cab's body on the chassis it should have had
+      f.front = 1.05f, f.rear = 1.09f, f.lean = .74f, f.nose = 1.1f, f.bump = .36f, f.rebound = .54f, f.barF = .20f, f.barR = .15f, f.turn = 1.2f, f.hand = 1.10f, f.spin = .97f;
+      f.gears = 5, f.red = 6000, f.peak = .58f, f.low = .14f, f.high = .14f, f.shift = .14f, f.coast = .055f;
+      break;
+    case VK_VAN:  // tall and empty behind
+      f.front = .97f, f.rear = 1.06f, f.lean = 1, f.bump = .24f, f.rebound = .36f, f.barF = .10f, f.barR = .03f, f.turn = .85f, f.hand = .80f, f.spin = .95f;
+      f.gears = 5, f.red = 4800, f.pull = 1.3f, f.peak = .44f, f.low = .12f, f.high = .34f, f.shift = .28f;
+      break;
+    case VK_TRUCK:  // a diesel: everything at the bottom, and a pause between the gears that one can count
+      f.front = .95f, f.rear = 1.12f, f.lean = .95f, f.bump = .26f, f.rebound = .40f, f.barF = .14f, f.barR = .10f, f.turn = .7f, f.hand = .50f, f.spin = .92f;
+      f.gears = 5, f.red = 3400, f.pull = 1.8f, f.peak = .40f, f.low = .10f, f.high = .42f, f.shift = .46f, f.coast = .07f;
+      break;
+    case VK_BUS:
+      f.front = .95f, f.rear = 1.14f, f.lean = .95f, f.bump = .22f, f.rebound = .34f, f.barF = .12f, f.barR = .10f, f.turn = .62f, f.hand = .40f, f.spin = .92f;
+      f.gears = 5, f.red = 2700, f.pull = 2.25f, f.peak = .42f, f.low = .08f, f.high = .40f, f.shift = .40f, f.coast = .07f;
+      break;
+  }
+  return f;
+}
+static const struct Feels {
+  Feel f[VK_SPORTBIKE];
+  Feels() {
+    for (int k = 0; k < VK_SPORTBIKE; k++) f[k] = feelOf(k);
+  }
+  const Feel &operator[](int k) const { return f[k]; }
+} FEEL;
+
 // ---- the soft body: LX x LY x LZ nodes spread over the body box; d is how far each has moved, in the body frame ----
 struct Dent {
   vec3 d[LN];
@@ -42497,7 +42570,7 @@ struct Ride {
     // changing up: the throttle closes for a moment, the revs fall into the next gear, then it pulls again
     if (t.gear != gear) {
       if (t.gear > gear && gear > 0 && load > .35f) {
-        cut = heavy ? .30f : two ? .09f : .15f;
+        cut = two ? .09f : FEEL[kind].shift * .85f;
         if (nz() < .5f) wasLoad = 0;  // only now and then it also bangs in the pipe
       }
       gear = t.gear;
@@ -46754,79 +46827,6 @@ static Ears ears;
 // ============================================================================
 
 static const float CAR_G = 11.5f;  // a little more than real, so that cars feel planted and fall quickly
-
-// How a car drives, on top of its VehSpec. What stands here is an honest family car; feelOf() says of every kind only what is different about it.
-struct Feel {
-  float front = 1.02f, rear = 1.08f;       // grip of the tyres at each end
-  float bite = 13.5f, left = .76f;         // how soon they grip when they are turned across the road, and what is left of it once they slide
-  float lean = .92f, nose = 1.15f;         // share of the cornering force that rolls the body, and how much further than it must it goes down at the nose or the tail
-  float bump = .30f, rebound = .46f;       // dampers, 1: the car never swings back
-  float barF = .16f, barR = .16f;          // anti-roll bars, against the springs. A stiffer one in front lets the nose run wide, a stiffer one behind the tail
-  float turn = 1, hand = 1, tame = 1;      // how quickly the wheel is turned, how willingly the handbrake throws the tail round, how much the car catches its own slides
-  float spin = .94f;                       // wheelspin the engine may cause
-  int gears = 4;
-  float red = 5600, pull = 1;              // red line, extra pull for the heavy ones
-  float peak = .6f, low = .28f, high = .12f;  // where between a stand and the red line it pulls hardest, and what it has lost at either end
-  float shift = .20f, coast = .045f;       // seconds between two gears, engine brake
-  float down = .0007f;                     // the air pressing it on the road
-};
-static Feel feelOf(int kind) {
-  Feel f;
-  switch (kind) {
-    case VK_CAB:  // two hundred thousand miles on it: soft, lazy, leans like a boat and runs out of breath
-      f.rear = 1.10f, f.nose = 1.5f, f.bump = .16f, f.rebound = .24f, f.barF = .07f, f.barR = .04f, f.turn = .85f;
-      f.red = 5400, f.peak = .48f, f.low = .16f, f.high = .30f, f.shift = .28f;
-      break;
-    case VK_SEDAN:  // the same car, looked after
-      f.bump = .26f, f.rebound = .40f, f.barF = .12f, f.barR = .09f;
-      f.peak = .54f, f.low = .20f, f.high = .20f, f.shift = .22f;
-      break;
-    case VK_COMPACT:  // light, pulled by its front wheels, wants to be wrung out. Lift in a bend and it tucks its nose in
-      f.front = 1.02f, f.rear = 1.04f, f.lean = .88f, f.bump = .28f, f.barF = .10f, f.barR = .26f, f.turn = 1.25f, f.hand = 1.15f, f.spin = 1.0f;
-      f.gears = 5, f.red = 6400, f.pull = 1.15f, f.peak = .76f, f.low = .62f, f.high = .06f, f.shift = .18f, f.coast = .07f;
-      break;
-    case VK_SPORT:  // stiff, direct, sticks until it does not, and howls all the way to the red line
-      f.front = 1.06f, f.rear = 1.10f, f.bite = 17, f.left = .70f, f.lean = .45f, f.bump = .42f, f.rebound = .62f, f.barF = .22f, f.barR = .20f, f.nose = 1, f.turn = 1.45f, f.hand = 1.05f, f.spin = .985f;
-      f.gears = 6, f.red = 8000, f.peak = .76f, f.low = .46f, f.high = .05f, f.shift = .09f, f.coast = .075f, f.down = .0016f;
-      break;
-    case VK_MUSCLE:  // more engine than tyre: the tail comes round when he asks for it, and it can be held there
-      f.front = 1.05f, f.rear = 1.00f, f.bite = 11.5f, f.left = .84f, f.lean = .88f, f.nose = 1.7f, f.bump = .24f, f.rebound = .38f, f.barF = .16f, f.barR = .06f, f.turn = 1.15f, f.hand = 1.20f, f.tame = .72f, f.spin = 1.35f;
-      f.red = 6200, f.peak = .44f, f.low = .04f, f.high = .32f, f.shift = .20f, f.coast = .06f;
-      break;
-    case VK_SUV:  // high, heavy, driven on all four, at home on grass
-      f.front = .98f, f.lean = 1, f.nose = 1.3f, f.bump = .22f, f.rebound = .32f, f.barF = .09f, f.barR = .07f, f.turn = .85f, f.hand = .85f, f.spin = .93f;
-      f.gears = 5, f.red = 5400, f.peak = .46f, f.low = .12f, f.high = .30f, f.shift = .26f;
-      break;
-    case VK_LIMO:  // glides: soft, long, slow to answer
-      f.front = .96f, f.lean = .95f, f.nose = 2, f.bump = .15f, f.rebound = .22f, f.barF = .10f, f.barR = .08f, f.turn = .75f, f.hand = .70f, f.spin = .93f;
-      f.gears = 5, f.peak = .50f, f.low = .10f, f.high = .24f, f.shift = .32f, f.coast = .03f;
-      break;
-    case VK_POLICE:  // the cab's body on the chassis it should have had
-      f.front = 1.05f, f.rear = 1.09f, f.lean = .74f, f.nose = 1.1f, f.bump = .36f, f.rebound = .54f, f.barF = .20f, f.barR = .15f, f.turn = 1.2f, f.hand = 1.10f, f.spin = .97f;
-      f.gears = 5, f.red = 6000, f.peak = .58f, f.low = .14f, f.high = .14f, f.shift = .14f, f.coast = .055f;
-      break;
-    case VK_VAN:  // tall and empty behind
-      f.front = .97f, f.rear = 1.06f, f.lean = 1, f.bump = .24f, f.rebound = .36f, f.barF = .10f, f.barR = .03f, f.turn = .85f, f.hand = .80f, f.spin = .95f;
-      f.gears = 5, f.red = 4800, f.pull = 1.3f, f.peak = .44f, f.low = .12f, f.high = .34f, f.shift = .28f;
-      break;
-    case VK_TRUCK:  // a diesel: everything at the bottom, and a pause between the gears that one can count
-      f.front = .95f, f.rear = 1.12f, f.lean = .95f, f.bump = .26f, f.rebound = .40f, f.barF = .14f, f.barR = .10f, f.turn = .7f, f.hand = .50f, f.spin = .92f;
-      f.gears = 5, f.red = 3400, f.pull = 1.8f, f.peak = .40f, f.low = .10f, f.high = .42f, f.shift = .46f, f.coast = .07f;
-      break;
-    case VK_BUS:
-      f.front = .95f, f.rear = 1.14f, f.lean = .95f, f.bump = .22f, f.rebound = .34f, f.barF = .12f, f.barR = .10f, f.turn = .62f, f.hand = .40f, f.spin = .92f;
-      f.gears = 5, f.red = 2700, f.pull = 2.25f, f.peak = .42f, f.low = .08f, f.high = .40f, f.shift = .40f, f.coast = .07f;
-      break;
-  }
-  return f;
-}
-static const struct Feels {
-  Feel f[VK_SPORTBIKE];
-  Feels() {
-    for (int k = 0; k < VK_SPORTBIKE; k++) f[k] = feelOf(k);
-  }
-  const Feel &operator[](int k) const { return f[k]; }
-} FEEL;
 
 // What a kind of vehicle is like from outside: where its skin is, how far each node may move and what it takes to bend it.
 struct Hull {

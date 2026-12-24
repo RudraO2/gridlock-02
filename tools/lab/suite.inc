@@ -75,6 +75,17 @@ static void partRoad() {
     court.want(n + ", tail out of a corner under full power", o.loose, a.loose[0], a.loose[1], " degrees");
     court.most(n + ", tail when he lifts in a bend at 90", o.lift, 10, " degrees");
   }
+  static const struct { int kind; float quick, slow, stop, grip; } SADDLE[] = {{VK_SPORTBIKE, 2.6f, 4, 21, 1.8f}, {VK_CHOPPER, 4.4f, 6.5f, 26, 1.0f}, {VK_SCOOTER, 16, 26, 26, 1.1f}, {VK_BMX, 0, 0, 10, .8f}};
+  for (auto &a : SADDLE) {
+    const Saddle o = saddle(a.kind);
+    const std::string n = VEH[a.kind].name;
+    court.must(o.up, n + ": full power, full brakes, full lock, and he is still in the saddle");
+    court.want(n + ", 0-100", o.t100, a.quick, a.slow, " s");
+    court.most(n + ", stops from 80 within", o.stop, a.stop, " m");
+    court.least(n + ", grip in a bend at 60", o.g, a.grip, " g");
+    court.want(n + ", leans by", o.lean, 25, 60, " degrees");
+    court.most(n + ", falls into the bend within", o.quick, .8f, " s");
+  }
 }
 // ---- crashes: seen, but the car drives on; out through the windscreen only in the worst -------
 static void partCrash() {
