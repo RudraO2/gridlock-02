@@ -16,17 +16,18 @@ yes 2>/dev/null | timeout 420 sdkmanager --install emulator platform-tools "$I" 
 echo no | timeout 60 avdmanager create avd -f -n phone -k "$I" -d pixel_5 > "$O/avd.txt" 2>&1 || { say "no device: $(tail -2 "$O/avd.txt" | tr '\n' ' ')"; exit; }
 say "$(emulator -version 2>/dev/null | head -1)"
 for gpu in ${GPUS:-swangle_indirect}; do  # the other one, swiftshader_indirect, only has OpenGL ES 3.0
-  emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu $gpu -memory 4096 -cores 4 -skin 1280x576 > "$O/emulator_$gpu.txt" 2>&1 & e=$!
+  emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu $gpu -memory 4096 -cores 4 -skin 960x432 > "$O/emulator_$gpu.txt" 2>&1 & e=$!
   timeout 90 adb wait-for-device; for i in $(seq 1 120); do [ "$(sh_ getprop sys.boot_completed)" = 1 ] && break; kill -0 $e 2>/dev/null || break; sleep 2; done
   if [ "$(sh_ getprop sys.boot_completed)" != 1 ]; then say "$gpu: Android did not come up. $(grep -iE 'error|fatal|fail' "$O/emulator_$gpu.txt" | tail -3 | tr '\n' ' ')"; kill -9 $e 2>/dev/null; continue; fi
   say "$gpu: Android $(sh_ getprop ro.build.version.release) is up, OpenGL ES $(sh_ getprop ro.opengles.version), $(sh_ dumpsys SurfaceFlinger | grep -m1 GLES)"
+  sh_ settings put secure immersive_mode_confirmations confirmed; sh_ settings put global hide_error_dialogs 1  # no hints and complaints of the system in the pictures
   say "$gpu: $(timeout 180 adb install -r "$A" 2>&1 | tail -1)"; timeout 10 adb logcat -c
   timeout 900 adb logcat -v time > "$O/log_$gpu.txt" 2>/dev/null & l=$!
   timeout 60 adb shell am start -W -n $P/android.app.NativeActivity > "$O/start.txt" 2>&1; say "$gpu: $(grep -E 'Status|Error|TotalTime' "$O/start.txt" | tr '\n' ' ')"
   for i in $(seq 1 150); do grep -qE "loaded in|has no OpenGL|taken away|Fatal signal" "$O/log_$gpu.txt" && break; [ "$i" -gt 5 ] && [ -z "$(sh_ pidof $P)" ] && break; sleep 3; done
-  say "$gpu: $(grep -E 'loaded in' "$O/log_$gpu.txt" | tail -1 | sed 's/^.*: //')"; sleep 20; timeout 30 adb exec-out screencap -p > "$O/title_$gpu.png"
+  say "$gpu: $(grep -E 'loaded in' "$O/log_$gpu.txt" | tail -1 | sed 's/^.*: //')"; sleep 20; timeout 90 adb exec-out screencap -p > "$O/title_$gpu.png"
   s=($(sh_ wm size | grep -oE "[0-9]+x[0-9]+" | tail -1 | tr x ' ')); w=$((s[0] > s[1] ? s[0] : s[1])); h=$((s[0] > s[1] ? s[1] : s[0]))
-  sh_ input tap $((w * 9 / 100)) $((h * 50 / 100)); sleep 45; timeout 30 adb exec-out screencap -p > "$O/street_$gpu.png"
+  sh_ input tap $((w * 9 / 100)) $((h * 50 / 100)); sleep 60; timeout 90 adb exec-out screencap -p > "$O/street_$gpu.png"
   sh_ dumpsys window windows | awk '/Window #/{on=/NativeActivity/} on' | grep -E "Window #|Frames|mAttrs|fl=|utout" | cut -c1-200 | head -8 > "$O/window_$gpu.txt"; sh_ dumpsys window displays | grep -E "init=|cutout" | cut -c1-240 | head -3 >> "$O/window_$gpu.txt"
   live="$(sh_ pidof $P)"; [ -n "$live" ] && say "$gpu: alive, $(sh_ dumpsys meminfo $P | grep -m1 -E 'TOTAL PSS|TOTAL')" || say "$gpu: it is gone"
   kill $l 2>/dev/null; { echo "--- the window"; cat "$O/window_$gpu.txt"; echo "--- what the app said ($gpu)"; grep -E "gridlock *\(" "$O/log_$gpu.txt" | cut -c7-19,20- | sed 's/I\/gridlock *( *[0-9]*)//' | head -45; echo "--- what the system said"; n=$(grep -oE "gridlock *\( *[0-9]+" "$O/log_$gpu.txt" | tail -1 | grep -oE "[0-9]+$"); grep -E "F/DEBUG|F/libc|AndroidRuntime|/libEGL|/ANGLE|ANR in|Process $P .*died|lowmemorykiller|Zygote.* ${n:-none} |crash_dump|oom" "$O/log_$gpu.txt" | grep -vE " (x|r)[0-9a-z]+ +0[0-9a-f]{7}" | cut -c20- | head -50
