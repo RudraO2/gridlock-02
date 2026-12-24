@@ -111,6 +111,8 @@ static const struct Test {
     {"smooth", "", false, [](const Args &) { return smooth_(), 0; }},
     {"hitch", "[km/h]", false, [](const Args &q) { return hitch(q.num(2, 110)), 0; }},
     {"land", "", false, [](const Args &) { return land(), 0; }},
+    {"portraits", "", true, [](const Args &) { return portraits(), 0; }},
+    {"plants", "[hour]", true, [](const Args &q) { return plants(q.num(2, 15)), 0; }},
     {"cost", "[place]", false, [](const Args &q) { return cost(q.word(2)), 0; }},
     {"sizes", "", false, [](const Args &) { return sizes(), 0; }},
     {"passes", "[place]", true, [](const Args &q) { return cost(q.word(2)), 0; }},
