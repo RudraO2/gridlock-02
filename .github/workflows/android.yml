@@ -32,6 +32,10 @@ jobs:
         with:
           name: gridlock02
           path: build/gridlock02.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols
+          path: build/android/x86_64/libgridlock.so
   start:
     needs: build
     runs-on: ubuntu-latest
@@ -42,8 +46,12 @@ jobs:
         with:
           name: gridlock02
           path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: symbols
+          path: build/symbols
       - name: start it in an emulator
-        run: bash tools/phone/emulator.sh build/gridlock02.apk
+        run: SYMBOLS=build/symbols/libgridlock.so bash tools/phone/emulator.sh build/gridlock02.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

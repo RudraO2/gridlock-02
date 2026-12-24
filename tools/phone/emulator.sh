@@ -1,6 +1,6 @@
 #!/bin/bash
 # Starts the finished app in an emulator (a complete Android 14 whose graphics are done by the processor) and says whether it lives: tools/phone/emulator.sh app.apk
-# For GitHub's Linux machines or any with KVM and the Android SDK. Pictures and the log go to build/emulator. Every step has a time limit, and whatever happens the
+# SYMBOLS=libgridlock.so with its symbols (build/android/x86_64) turns a crash into lines of the game. For GitHub's Linux machines or any with KVM and the Android SDK. Pictures and the log go to build/emulator. Every step has a time limit, and whatever happens the
 # summary is printed as one note of the run.
 A="$1"; O=build/emulator; mkdir -p "$O"; SDK="${ANDROID_HOME:?}"; I="system-images;android-34;${IMAGE:-default};x86_64"; P=game.gridlock02; T0=$(date +%s); G=0
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"; : > "$O/summary.txt"
@@ -13,7 +13,7 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"  # bo
 yes 2>/dev/null | timeout 420 sdkmanager --install emulator platform-tools "$I" > "$O/sdk.txt" 2>&1 || { say "no emulator: $(tail -2 "$O/sdk.txt" | tr '\n' ' ')"; exit; }
 echo no | timeout 60 avdmanager create avd -f -n phone -k "$I" -d pixel_5 > "$O/avd.txt" 2>&1 || { say "no device: $(tail -2 "$O/avd.txt" | tr '\n' ' ')"; exit; }
 say "$(emulator -version 2>/dev/null | head -1)"
-for gpu in ${GPUS:-swiftshader_indirect swangle_indirect}; do
+for gpu in ${GPUS:-swangle_indirect}; do  # the other one, swiftshader_indirect, only has OpenGL ES 3.0
   emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu $gpu -memory 4096 -cores 4 -skin 1280x576 > "$O/emulator_$gpu.txt" 2>&1 & e=$!
   timeout 90 adb wait-for-device; for i in $(seq 1 120); do [ "$(sh_ getprop sys.boot_completed)" = 1 ] && break; kill -0 $e 2>/dev/null || break; sleep 2; done
   if [ "$(sh_ getprop sys.boot_completed)" != 1 ]; then say "$gpu: Android did not come up. $(grep -iE 'error|fatal|fail' "$O/emulator_$gpu.txt" | tail -3 | tr '\n' ' ')"; kill -9 $e 2>/dev/null; continue; fi
@@ -26,7 +26,9 @@ for gpu in ${GPUS:-swiftshader_indirect swangle_indirect}; do
   s=($(sh_ wm size | grep -oE "[0-9]+x[0-9]+" | tail -1 | tr x ' ')); w=$((s[0] > s[1] ? s[0] : s[1])); h=$((s[0] > s[1] ? s[1] : s[0]))
   sh_ input tap $((w * 9 / 100)) $((h * 50 / 100)); sleep 45; timeout 30 adb exec-out screencap -p > "$O/street_$gpu.png"
   live="$(sh_ pidof $P)"; [ -n "$live" ] && say "$gpu: alive, $(sh_ dumpsys meminfo $P | grep -m1 -E 'TOTAL PSS|TOTAL')" || say "$gpu: it is gone"
-  kill $l 2>/dev/null; { echo "--- what the app said ($gpu)"; grep -E "gridlock *\(" "$O/log_$gpu.txt" | cut -c7-19,20- | sed 's/I\/gridlock *( *[0-9]*)//' | head -45; echo "--- what the system said"; grep -E "F/DEBUG|F/libc|AndroidRuntime|E/libEGL|ANR in|NativeActivity|$P.*(died|crash)" "$O/log_$gpu.txt" | head -30; } | cut -c1-260 >> "$O/summary.txt"
+  kill $l 2>/dev/null; { echo "--- what the app said ($gpu)"; grep -E "gridlock *\(" "$O/log_$gpu.txt" | cut -c7-19,20- | sed 's/I\/gridlock *( *[0-9]*)//' | head -45; echo "--- what the system said"; grep -E "F/DEBUG|F/libc|AndroidRuntime|/libEGL|/ANGLE|ANR in|Process $P .*died|lowmemorykiller.*$P" "$O/log_$gpu.txt" | grep -vE " (x|r)[0-9a-z]+ +0[0-9a-f]{7}" | cut -c20- | head -50; } | cut -c1-260 >> "$O/summary.txt"
+  # where in the game: the crash speaks of places in the library, the symbols that were left out of the package turn them into lines
+  if [ -f "$SYMBOLS" ]; then grep -oE "#[0-9]+ pc [0-9a-f]+ .*libgridlock.so" "$O/log_$gpu.txt" | awk '{print $3}' | head -24 | while read -r a; do echo "0x$a $("$(ls -d "$SDK"/ndk/*/toolchains/llvm/prebuilt/*/bin/llvm-symbolizer | sort -V | tail -1)" -e "$SYMBOLS" "0x$a" | paste -sd' ' | cut -c1-240)"; done >> "$O/summary.txt"; fi
   timeout 20 adb emu kill > /dev/null 2>&1; sleep 3; kill -9 $e 2>/dev/null; wait $e 2>/dev/null
   if [ -n "$live" ] && grep -q "loaded in" "$O/log_$gpu.txt"; then G=1; say "$gpu: the app started and lives"; exit; fi
 done
