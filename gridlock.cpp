@@ -1429,7 +1429,7 @@ void main(){
     else if(fk==7){ rough=.40; spec=.05; wrap=0.; alb*=.86+.30*nsl(q*5.+.3,lp+2.3); }                                     // leather
     else if(fk==8){ vec2 u=abs(fract(q/.0062)-.5)*2.; float nr=1.-smoothstep(.0012,.0034,px); h+=nr*.30*max(u.x,u.y); alb*=1.+nr*.30*(max(u.x,u.y)-.667); }      // waffle knit
     v=min(v,1.); alb*=1.-fb.w*v; ao=1.-.45*v; if(hi){ bh=h*d; bk=1.; }
-  } else if(id==16){ emi=alb*(em*mix(1.,2.6,uNight)+1.5*uGain)*mix(1.,.42,uPal[16].w);             // neon, lamps; by day pale beside the sun
+  } else if(id==16){ emi=alb*(em*mix(1.,2.6,uNight)+1.5*uGain)*mix(1.,.30,uPal[16].w);             // neon, lamps; by day pale beside the sun
   } else if(id==17){                               // car paint under clear coat. Some colours carry flakes, all carry dust near the sills and streaks where the rain ran down
     vec3 b=vB; float sat_=max(alb.r,max(alb.g,alb.b)),fl=(vId>>24&1)!=0?step(sat_,.62):0.; clear=1.; rough=max(rough,.42); alb=desat(alb,.92)*(.58+.06*ns(vP.xz*.5));
     float dust=smoothstep(.85,.22,b.y)*(.45+.55*ns(b.xy*vec2(.7,1.3)+b.z)),run=smoothstep(.50,.95,ns(vec2(b.x*2.1+b.z*1.7,b.y*.16+.3)))*smoothstep(.55,.25,abs(N.y)); dust=max(dust,run*.30)*mix(.45,1.,smoothstep(.02,.22,lum(alb))); alb=mix(alb,vec3(.13,.115,.10),dust*.42); clear=1.-dust*.62;
@@ -1532,11 +1532,12 @@ float dens(vec2 p){ vec2 w=vec2(texture(uNoise,p*.7+.31).g,texture(uNoise,p*.7+.
 void main(){ vec4 f=uIVP*vec4(q*2.-1.,1.,1.); vec3 d=normalize(f.xyz/f.w-uCam); vec3 c=skyCol(d); float s=dot(d,uSky.xyz),mu=max(s,0.),ms=max(dot(d,uMoon.xyz),0.);
   if(uSky.w>.01&&d.y>0.){ vec3 a=abs(d); vec3 k=a.x>a.y&&a.x>a.z?vec3(d.yz/a.x,sign(d.x)):a.y>a.z?vec3(d.xz/a.y,sign(d.y)*2.):vec3(d.xy/a.z,sign(d.z)*3.); vec2 g=k.xy*95.,gi=floor(g); vec2 h=h22(gi+k.z*37.); float m=h21(gi+k.z*11.); float r=length(fract(g)-.2-.6*h),w=max((fwidth(g.x)+fwidth(g.y))*.55,.03); if(w<.8) c+=vec3(.85,.92,1.)*uSky.w*step(.95,m)*pow((m-.95)*20.,3.)*smoothstep(w,0.,r)*.30*smoothstep(.06,.55,d.y)*(.75+.25*sin(uTime*(2.+m*5.)+m*90.)); }      // stars, few of them over a lit city
   if(uMoon.w>.001){ float md=smoothstep(.99990,.99994,ms); vec3 mx=normalize(cross(uMoon.xyz,vec3(0,1,0))),my=cross(mx,uMoon.xyz); vec2 mp=vec2(dot(d,mx),dot(d,my))*70.; float mr=.72+.5*(nsl(mp*.11+.2,1.)-.5)-.35*smoothstep(.5,.62,nsl(mp*.05+.6,1.)); c+=uMoon.w*(vec3(1.,.96,.88)*md*mr*1.6+vec3(.20,.24,.34)*(pow(ms,900.)*.30+pow(ms,60.)*.05)); }
-  if(d.y>.004){ vec2 p=d.xz/(d.y+.11); vec2 e=normalize(uSky.xz+1e-5);
+  float cl=0.; if(d.y>.004){ vec2 p=d.xz/(d.y+.11); vec2 e=normalize(uSky.xz+1e-5);
     float ci=texture(uNoise,vec2(dot(p,vec2(.8,.6))*.012,dot(p,vec2(-.6,.8))*.060)+uTime*.0002).r; c=mix(c,uPal[12].rgb*.74+uPal[14].rgb*.53*mu*mu,smoothstep(.52,.80,ci)*.34*smoothstep(.05,.3,d.y));                          // high streaks
-    vec2 u=p*.046+vec2(uTime*.0006,.17); float n=dens(u)+uCloud*.32,n2=dens(u+e*.011)+uCloud*.32; float cl=smoothstep(.515,.625,n)*smoothstep(.015,.13,d.y); float lit=clamp(.5+(n-n2)*5.5,0.,1.)*mix(1.,.62,smoothstep(.60,.80,n))*(1.-.55*uCloud);       // fair-weather heaps, lit from the sun side
+    vec2 u=p*.046+vec2(uTime*.0006,.17); float n=dens(u)+uCloud*.32,n2=dens(u+e*.011)+uCloud*.32; cl=smoothstep(.515,.625,n)*smoothstep(.015,.13,d.y); float lit=clamp(.5+(n-n2)*5.5,0.,1.)*mix(1.,.62,smoothstep(.60,.80,n))*(1.-.55*uCloud);       // fair-weather heaps, lit from the sun side
     vec3 cc=mix(uPal[13].rgb,uPal[12].rgb,lit)+uPal[14].rgb*pow(mu,6.)*(1.-.6*cl)*(1.-uCloud)+uMoon.w*vec3(.10,.12,.17)*pow(ms,24.)*(1.-cl*.7); c=mix(c,mix(cc,hazeCol(d),smoothstep(.22,.03,d.y)*.7),cl*.90); }
-  c+=uPal[15].rgb*smoothstep(.99955,.99985,s)*(1.-uCloud); if(d.y<0.) c=mix(c,hazeCol(d),smoothstep(0.,-.03,d.y)); o=vec4(mix(c,hazeCol(d),uFog.w*exp(-max(d.y,0.)*5.)),0.); }
+  if(s>.99){ float a=degrees(sqrt(max(2.-2.*s,0.))); c+=uPal[15].rgb*((1.-uCloud)*(1.-.94*cl)*mix(vec3(9.,6.5,3.),vec3(26.),smoothstep(0.,.35,uSky.y))*(smoothstep(.56,.46,a)*sqrt(max(1.-a*a*2.6,.25))+.13*exp(-a*1.9)+.030*exp(-a*.55))); }      // the sun: small and far brighter than anything round it, so that the glare is the lens's doing, duller at its rim, and an orange coal when it is low
+  if(d.y<0.) c=mix(c,hazeCol(d),smoothstep(0.,-.03,d.y)); o=vec4(mix(c,hazeCol(d),uFog.w*exp(-max(d.y,0.)*5.)),0.); }
 )GLSL";
 
 static const char *VS_PART = R"GLSL(
@@ -2492,13 +2493,13 @@ static const SkyKey SKY[] = {{-18,
                                {0, 0, 0}}},
                              {0,
                               1.12f,
-                              {{1.32f, .53f, .20f},
-                               {.40f, .31f, .42f},
-                               {.74f, .39f, .37f},
-                               {.19f, .24f, .46f},
-                               {.050f, .105f, .29f},
-                               {1.3f, .44f, .13f},
-                               {.86f, .41f, .23f},
+                              {{1.18f, .39f, .10f},
+                               {.38f, .29f, .40f},
+                               {.62f, .32f, .31f},
+                               {.18f, .22f, .44f},
+                               {.050f, .100f, .28f},
+                               {1.5f, .44f, .09f},
+                               {.76f, .32f, .15f},
                                {.29f, .27f, .36f},
                                {.40f, .40f, .52f},
                                {.19f, .16f, .16f},
@@ -2510,13 +2511,13 @@ static const SkyKey SKY[] = {{-18,
                                {1.15f, .44f, .14f}}},
                              {6,
                               .99f,
-                              {{1.42f, .82f, .42f},
-                               {.50f, .44f, .52f},
-                               {.78f, .56f, .44f},
-                               {.22f, .33f, .60f},
-                               {.062f, .145f, .38f},
-                               {1.1f, .58f, .24f},
-                               {.92f, .60f, .37f},
+                              {{1.14f, .52f, .18f},
+                               {.45f, .39f, .48f},
+                               {.62f, .43f, .36f},
+                               {.20f, .30f, .57f},
+                               {.060f, .140f, .37f},
+                               {1.35f, .54f, .15f},
+                               {.78f, .45f, .23f},
                                {.38f, .40f, .50f},
                                {.56f, .58f, .70f},
                                {.27f, .22f, .195f},
@@ -2528,13 +2529,13 @@ static const SkyKey SKY[] = {{-18,
                                {2.35f, 1.22f, .55f}}},
                              {15,
                               .94f,
-                              {{1.36f, .88f, .49f},
-                               {.52f, .50f, .60f},
-                               {.78f, .60f, .45f},
-                               {.23f, .37f, .65f},
-                               {.068f, .168f, .43f},
-                               {1.0f, .58f, .25f},
-                               {.92f, .65f, .42f},
+                              {{1.14f, .69f, .35f},
+                               {.50f, .49f, .60f},
+                               {.66f, .53f, .44f},
+                               {.22f, .36f, .65f},
+                               {.066f, .165f, .43f},
+                               {1.15f, .60f, .22f},
+                               {.82f, .57f, .36f},
                                {.40f, .45f, .58f},
                                {.62f, .67f, .79f},
                                {.30f, .25f, .215f},
