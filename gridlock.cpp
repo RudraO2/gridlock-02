@@ -1705,6 +1705,13 @@ struct Prog {
 };
 // Every sampler keeps one texture unit for good, so a pass only binds what changes.
 enum Unit { TU_NOISE, TU_ATLAS, TU_REFL, TU_SHADOW, TU_WEAR, TU_LDAT, TU_LIDX, TU_WAVE, TU_WORDS, TU_DEF, TU_A, TU_B, TU_C, TU_D, TU_E, TU_LEAF, TU_METER, TU_CLOTH };
+[[noreturn]] static void giveUp(const std::string &s) {  // nothing can be drawn: say why, where the player or whoever helps him can see it
+  fprintf(stderr, "%s\n", s.c_str());
+#ifdef GW_PLATFORM
+  gwFail(s.substr(0, 900).c_str());
+#endif
+  exit(1);
+}
 static GLuint compileStage(GLenum t, const char *name, const char *src, bool common, const std::string &defs) {
   GLuint s = glCreateShader(t);
   const char *p[4] = {"#version 410 core\n", defs.c_str(), common ? GLSL_COMMON : "", src};
@@ -1715,8 +1722,7 @@ static GLuint compileStage(GLenum t, const char *name, const char *src, bool com
   if (!ok) {
     char log[4096];
     glGetShaderInfoLog(s, sizeof log, nullptr, log);
-    fprintf(stderr, "shader %s failed:\n%s\n", name, log);
-    exit(1);
+    giveUp(fmt("The shader \"%s\" does not compile:\n%s", name, log));
   }
   return s;
 }
@@ -1732,8 +1738,7 @@ static Prog makeProg(const char *name, const char *vs, const char *fs, const std
   if (!ok) {
     char log[4096];
     glGetProgramInfoLog(p.id, sizeof log, nullptr, log);
-    fprintf(stderr, "link %s failed:\n%s\n", name, log);
-    exit(1);
+    giveUp(fmt("The shader \"%s\" does not link:\n%s", name, log));
   }
   glDeleteShader(a);
   glDeleteShader(b);

@@ -192,6 +192,7 @@ extern "C" __attribute__((visibility("default"))) void ANativeActivity_onCreate(
     pthread_t t;
     pthread_create(&t, nullptr, listen, (void *)(intptr_t)fd[0]);
     pthread_detach(t);
+    atexit([] { fflush(stdout), fflush(stderr), usleep(300000); });  // the last words have to get through the pipe
   }
   pthread_attr_t t;
   pthread_attr_init(&t);
