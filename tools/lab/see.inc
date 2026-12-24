@@ -105,3 +105,24 @@ static void folk(float hour) {
   }
 }
 }  // namespace lab
+namespace lab {
+// lab armory [weapon]: every weapon by itself, from the side it is loaded on, from the other, and from in front.
+static void armoury(int from_, int to) {
+  stage({796, 0, 640}, -PI / 2);
+  gEnv.hour = 15;
+  play(.4f);
+  const vec3 at = hero.p + vec3{0, 1.25f, -4};
+  for (int w = from_; w < to; w++) {
+    if (w == WP_FISTS || w == WP_DECK) continue;
+    const float L = w == WP_ROCKET ? 1.25f : longGun(w) ? w == WP_SMG ? .72f : 1.12f : w == WP_BAT ? .9f : w == WP_TIRE ? .55f : .30f, mid = w == WP_ROCKET ? .06f : w == WP_SNIPER ? .24f : longGun(w) ? .15f : w == WP_BAT || w == WP_TIRE ? 0 : .05f;
+    struct { const char *name; float turn, up; } V[] = {{"right", 0, .12f}, {"left", PI, .12f}, {"front", .9f, .35f}};
+    for (auto &v : V) {
+      game.shown.deb[0] = {at, qmul(qaxis({0, 1, 0}, v.turn), qaxis({1, 0, 0}, -PI / 2)), (int16_t)(1000 + w), -1, {1, 1, 1}};
+      const vec3 d{cosf(v.turn), 0, -sinf(v.turn)}, c = at + (ARMS[w].kind == WK_MELEE ? vec3{0, .2f, 0} : d * mid + vec3{0, .02f, 0});
+      seen = from(c + norm(vec3{0, v.up, 1}) * std::max(L * 1.02f, .30f), c, 42 * RAD);
+      shot(fmt("arm_%02d_%s", w, v.name), 3);
+    }
+  }
+  game.shown.deb[0].mesh = -1;
+}
+}  // namespace lab

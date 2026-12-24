@@ -15,7 +15,7 @@
 int main(int n, char **a) {
   const std::string what = n > 1 ? a[1] : "";
   auto num = [&](int i, float o) { return n > i ? (float)atof(a[i]) : o; };
-  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad", "park", "tiers", "see", "cars", "folk"};
+  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad", "park", "tiers", "see", "cars", "folk", "armory"};
   setenv("LAB_SELF", a[0], 1);
   if (what == "suite" && n == 2) return lab::suite(0, nullptr);  // it starts the parts one after the other, each in a game of its own
   bool look = getenv("LAB_SEE") || what == "passes";
@@ -65,10 +65,11 @@ int main(int n, char **a) {
   else if (what == "see") lab::see(n - 2, a + 2);
   else if (what == "cars") lab::closeCars(num(2, 15), num(3, 0));
   else if (what == "folk") lab::folk(num(2, 15));
+  else if (what == "armory") lab::armoury(one < 0 ? 1 : one, one < 0 ? WP_N : one + 1);
   else if (what == "smooth") lab::smooth_();
   else if (what == "hitch") lab::hitch(num(2, 110));
   else if (what == "cost" || what == "passes") lab::cost(n > 2 ? a[2] : nullptr);
-  else printf("lab suite [road crash kerb feet arms law town cost smooth map save sound models eyes] | see [places] | cars [hour] [rain] | folk [hour] | drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hear-guns | hear-car [kind] | hear-street | hear-trouble | hear-hits | hitch [km/h] | cost [place] | passes [place]\n");
+  else printf("lab suite [road crash kerb feet arms law town cost smooth map save sound models eyes] | see [places] | cars [hour] [rain] | folk [hour] | armory [weapon] | drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hear-guns | hear-car [kind] | hear-street | hear-trouble | hear-hits | hitch [km/h] | cost [place] | passes [place]\n");
   fflush(stdout);
   W.shut();
   _exit(result);

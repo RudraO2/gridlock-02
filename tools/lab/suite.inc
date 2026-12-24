@@ -205,6 +205,34 @@ static void partArms() {
     court.want(fmt("%s, time to load", s.name), full - empty, s.reload * (w == WP_SHOTGUN ? s.mag : 1) * .8f, s.reload * (w == WP_SHOTGUN ? s.mag : 1) * 1.3f + 1.1f, " s");
     court.want(fmt("%s, seconds between two shots", s.name), empty / std::max(1, fired - 1), s.every * .7f, s.every * 1.35f + .05f);
   }
+  // the hands stay on the gun, whatever he does with it
+  for (int w = WP_PISTOL; w < WP_N; w++) {
+    if (!isGun(w)) continue;
+    stage({900, 0, -300}, 0);
+    arm(w);
+    float worst[2] = {};
+    std::string where[2];
+    auto watch = [&](const char *what, float sec) {
+      for (int k = 0; k < (int)(sec * 60); k++) {
+        game.advance(1 / 60.f, true), clean();
+        const Snap &q = game.shown;
+        Skel b = q.sk;
+        mat4 X;
+        Grasp g;
+        if (!holding(b, q.item, q.aim, q.grip, X, g)) continue;
+        for (int h = 0; h < 2; h++)
+          if (g.on[h] && g.off[h] > worst[h]) worst[h] = g.off[h], where[h] = what;
+      }
+    };
+    watch("carried", .8f);
+    key(K_UP, true), watch("running", 1), key(K_MANUAL, true), watch("sprinting", 1), key(K_MANUAL, false), key(K_UP, false);
+    key(K_AIM, true), watch("aimed", 1), mcam.pitch = .6f, watch("aimed down", .6f), mcam.pitch = -.5f, watch("aimed up", .6f);
+    key(K_X, true), watch("crouched", .8f), key(K_X, false);
+    key(K_FIRE, true), watch("fired", .4f), key(K_FIRE, false), key(K_AIM, false), watch("let down", .6f);
+    for (int h = 0; h < 2; h++)
+      if (longGun(w) || !h) court.most(fmt("%s, %s hand off the gun (%s)", ARMS[w].name, h ? "right" : "left", where[h].c_str()), worst[h] * 100, 4, " cm");
+  }
+  plane();
   // what flies: a grenade kills at 3 m and hardly touches at 14, a bottle sets the ground on fire, a rocket does both at 80 m
   auto victims = [&](float near_, float far_) {
     quiet();
@@ -403,11 +431,12 @@ static void partSound() {
 }
 // ---- models --------------------------------------------------------------------------------------
 static void partModels() {
-  if (!gArms[WP_BAT].n) player.makeGuns();
+  armory.make();
   for (int w = 1; w < WP_N; w++) {
     if (w == WP_DECK) continue;  // his own board
-    const long n = (gArms[w].n + gMoving[w].n) / 3;
-    court.want(fmt("%s, triangles", ARMS[w].name), (float)n, w == WP_GRENADE || w == WP_MOLOTOV || w == WP_KNIFE || w == WP_TIRE || w == WP_BAT ? 60 : 200, 9000);
+    const bool small = !isGun(w);
+    court.want(fmt("%s, triangles", ARMS[w].name), (float)armory.triangles(w), small ? 200 : 1500, small ? 4000 : 9000);
+    court.most(fmt("%s, triangles from across the street", ARMS[w].name), (float)armory.triangles(w, 1), small ? 900 : 2400);
   }
   for (int k = 0; k < VK_N; k++) {
     if (VEH[k].cls != VC_CAR) continue;

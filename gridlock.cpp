@@ -1386,6 +1386,7 @@ void main(){
     metal=par; float s=ns(uv*vec2(.7,3.)); rough=clamp(rough*(.75+.5*s),.05,1.); alb*=.82+.3*s; float rust=smoothstep(.60,.86,ns(uv*vec2(.37,.21)+vP.zx*.043)*.65+ns(uv*vec2(1.9,.55))*.45)*(1.-par); alb=mix(desat(alb,.82)*mix(.92,1.,par),vec3(.16,.075,.035),rust*.40); clear=(1.-par)*.35*(1.-rust);
   } else if(id==8||id==9){                         // planks / skate-lite plywood
     if(id==8&&par>.5){ float br=ns(uv*vec2(1.7,.30)); alb*=.45+1.0*br; rough=.95; if(hi) { bh=br*close; bk=.010; }; }      // bark: furrows running up the trunk
+    else if(id==8&&abs(par-.35)<.04){ float gr=ns(uv*vec2(2.2,26.))*.6+ns(uv*vec2(7.,90.)+.3)*.4; alb=desat(alb,.92)*(.55+.90*gr); }      // turned or carved from one piece
     else { if(id==8&&abs(par-.2)<.04){ uv=uv.yx; f2=f2.yx; }      // staves of a barrel stand upright
     float w=id==8?.14:1.22; float k=floor(uv.y/w); float f=fract(uv.y/w); vec2 q=vec2(uv.x*.35+h11(k)*7.,uv.y*(id==8?3.5:1.2)); float gr=ns(q)*.7+ns(q*vec2(3.,4.))*.3;
     alb=desat(alb,.86)*(.62+.55*gr)*(id==8?.82+.3*h11(k+2.):1.); float j=pline(uv.y/w,.004/w,f2.y/w); alb*=1.-.65*j; rough=id==8?.75:.55; if(hi) { bh=gr*close-j; bk=.0016; };
@@ -30248,7 +30249,13 @@ static vec3 torso(float v, bool fem) {
   return {t[10][1], t[10][2], t[10][3]};
 }
 static int lodFor(float dist) { return dist < 12 ? 0 : dist < 34 ? 1 : 2; }  // which level of detail suits a person this far from the camera
-static void drawPerson(MB &m, const Skel &s, const Look &L, int lod) {       // lod 0 near, 1 middle, 2 far
+// Hands that hold something: which way their fingers run. Without it they go on where the forearm points.
+struct Grasp {
+  vec3 way[2];
+  bool on[2] = {false, false};
+  float off[2] = {0, 0};  // metres a hand stays short of its place because the arm ends (for tests)
+};
+static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Grasp *hold = nullptr) {       // lod 0 near, 1 middle, 2 far
   const vec3 *j = s.j;
   static thread_local Skin sk;  // several may be drawn at a time
   sk.mb = &m;
@@ -30691,7 +30698,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod) {       // 
       pm = pm / pl;
     if (L.bag > 1 && L.bag < 4 && q) grip = 1;
     if (L.hold && !q) grip = 1;
-    vec3 hx = projPlane(fd, pm);
+    vec3 hx = projPlane(hold && hold->on[q] ? hold->way[q] : fd, pm);
     if (len(hx) < .15f) hx = projPlane(-nu, pm);
     hx = norm(hx);
     stamp(m, handMesh(grip > .5f, Q), frame(hx, -pm, q ? cross(-pm, hx) : cross(hx, -pm), ha, L.fem ? .84f : .93f), pal);
@@ -36244,25 +36251,769 @@ struct WeaponSpec {
 static const WeaponSpec ARMS[WP_N] = {
     {"Fists", WK_MELEE, 1, 0, 0, .15f, 0, 0, 0, 0, 0, 1.05f, 0, 0, 1, 1.6f, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0},
     {"Bat", WK_MELEE, 2, 0, 0, .50f, 0, 0, 0, 0, 0, 1.55f, 0, 0, 1, 5.5f, 1, 1, 0, 0, 0, 1, 40, 0, 0, 0},
-    {"Pistol", WK_GUN, 3, 0, 0, .35f, .16f, .007f, .006f, .024f, .0085f, 100, 35, 90, .6f, 2.0f, 3, 1, 15, 1.25f, 300, 34, 220, 30, .24f, 0},
+    {"Pistol", WK_GUN, 3, 0, 0, .35f, .16f, .007f, .006f, .024f, .0085f, 100, 35, 90, .6f, 2.0f, 3, 1, 15, 1.25f, 300, 34, 220, 30, .23f, 0},
     {"Submachine gun", WK_GUN, 4, 1, 1, .22f, .085f, .017f, .0030f, .028f, .0046f, 100, 25, 60, .5f, 1.5f, 2.2f, 1, 30, 1.75f, 400, 90, 900, 120, .46f, .13f},
     {"Knife", WK_MELEE, 2, 0, 0, .40f, 0, 0, 0, 0, 0, 1.15f, 0, 0, 1, 1.4f, 1, 1, 0, 0, 0, 1, 30, 0, 0, 0},
     {"Tire iron", WK_MELEE, 2, 0, 0, .38f, 0, 0, 0, 0, 0, 1.35f, 0, 0, 1, 4.2f, 1, 1, 0, 0, 0, 1, 25, 0, 0, 0},
     {"Skateboard", WK_MELEE, 2, 0, 0, .45f, 0, 0, 0, 0, 0, 1.45f, 0, 0, 1, 5.2f, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0},
-    {"Revolver", WK_GUN, 3, 0, 0, 1.05f, .40f, .004f, .018f, .034f, .034f, 130, 45, 110, .7f, 4.6f, 3, 1, 6, 2.1f, 96, 18, 650, 45, .27f, 0},
-    {"Pump shotgun", WK_GUN, 4, 1, 0, .14f, .80f, .052f, .006f, .012f, .044f, 45, 8, 30, .25f, 1.6f, 1.5f, 9, 6, .46f, 64, 16, 900, 40, .68f, .35f},
-    {"Rifle", WK_GUN, 4, 1, 1, .30f, .100f, .0050f, .0022f, .016f, .0060f, 160, 70, 140, .75f, 2.2f, 2.5f, 1, 30, 2.0f, 300, 60, 3500, 150, .66f, .30f},
-    {"Scoped rifle", WK_GUN, 4, 1, 0, 1.6f, 1.25f, .0006f, 0, 0, .050f, 420, 420, 421, 1, 7, 4, 1, 5, 2.6f, 40, 10, 6000, 120, .86f, .29f},
+    {"Revolver", WK_GUN, 3, 0, 0, 1.05f, .40f, .004f, .018f, .034f, .034f, 130, 45, 110, .7f, 4.6f, 3, 1, 6, 2.1f, 96, 18, 650, 45, .33f, 0},
+    {"Pump shotgun", WK_GUN, 4, 1, 0, .14f, .80f, .052f, .006f, .012f, .044f, 45, 8, 30, .25f, 1.6f, 1.5f, 9, 6, .46f, 64, 16, 900, 40, .76f, .35f},
+    {"Rifle", WK_GUN, 4, 1, 1, .30f, .100f, .0050f, .0022f, .016f, .0060f, 160, 70, 140, .75f, 2.2f, 2.5f, 1, 30, 2.0f, 300, 60, 3500, 150, .635f, .30f},
+    {"Scoped rifle", WK_GUN, 4, 1, 0, 1.6f, 1.25f, .0006f, 0, 0, .050f, 420, 420, 421, 1, 7, 4, 1, 5, 2.6f, 40, 10, 6000, 120, .92f, .29f},
     {"Grenade", WK_THROW, 5, 0, 0, 1.6f, .8f, 0, 0, 0, 0, 60, 0, 0, 1, 0, 1, 1, 0, 0, 10, 2, 120, 200, 0, 0},
     {"Molotov", WK_THROW, 5, 0, 0, .28f, .8f, 0, 0, 0, 0, 50, 0, 0, 1, 0, 1, 1, 0, 0, 10, 2, 60, 100, 0, 0},
-    {"Rocket launcher", WK_TUBE, 5, 1, 0, 3, .9f, .004f, 0, 0, .040f, 300, 0, 0, 1, 0, 1, 1, 1, 2.6f, 10, 2, 12000, 900, .66f, .20f}};
-static GpuMesh gArms[WP_N], gMoving[WP_N];  // built by Player::makeGuns. gMoving: the part that slides or turns
+    {"Rocket launcher", WK_TUBE, 5, 1, 0, 3, .9f, .004f, 0, 0, .040f, 300, 0, 0, 1, 0, 1, 1, 1, 2.6f, 10, 2, 12000, 900, .70f, .20f}};
 static bool isGun(int w) { return ARMS[w].kind == WK_GUN || ARMS[w].kind == WK_TUBE; }
 static bool longGun(int w) { return ARMS[w].two; }
 static bool deadly(int w) { return ARMS[w].kind != WK_MELEE; }  // people put their hands up
 static float falloff(const WeaponSpec &s, float d) { return s.far > s.full ? lerp(1.f, s.low, sat((d - s.full) / (s.far - s.full))) : 1; }
 // What a snapshot keeps in the hand: the weapon in the low five bits and these
-enum { IT_KIND = 31, IT_LEFT = 32, IT_FLASH = 64, IT_BUSY = 128 };  // left: in the left hand. busy: the left hand is off the gun, loading it
+// left: in the left hand. busy: the other hand is not on the gun. In bits 8 to 15 how far the moving part is back. out: the magazine is out of the gun, held: and in the other hand
+enum { IT_KIND = 31, IT_LEFT = 32, IT_FLASH = 64, IT_BUSY = 128, IT_OUT = 1 << 16, IT_HELD = 1 << 17 };
+// ---- the workshop: weapons as they are made ----
+// A gun is plates cut to an outline, turned parts and bent strips, and every edge that a hand or a holster rubs is broken and worn bright. These worn edges are what the
+// eye reads from a few metres away; without them a gun is a black stick. x runs along the barrel, z up, y to the left.
+struct Smith : MB {
+  using MB::MB;
+  float worn = 1.35f;  // how much lighter a broken edge is than the flat beside it
+  bool far_ = false;   // made simpler, for somebody across the street
+  static float turn_(vec2 a, vec2 b, vec2 c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
+  // A curve through the points, n pieces to each stretch. Corners that are meant are given twice.
+  std::vector<vec2> soft(const std::vector<vec2> &p, int n = 4, bool closed = false) const {
+    std::vector<vec2> o;
+    if (far_) n = 1;
+    const int N = (int)p.size(), last = closed ? N : N - 1;
+    for (int i = 0; i < last; i++) {
+      auto q = [&](int k) { return p[closed ? (k + N) % N : std::max(0, std::min(k, N - 1))]; };
+      const vec2 a = q(i - 1), b = q(i), c = q(i + 1), d = q(i + 2);
+      if (len(c - b) < 1e-6f) continue;
+      for (int k = 0; k < n; k++) {
+        const float t = (float)k / n, t2 = t * t, t3 = t2 * t;
+        o.push_back((b * 2.f + (c - a) * t + (a * 2.f - b * 5.f + c * 4.f - d) * t2 + (b * 3.f - a - c * 3.f + d) * t3) * .5f);
+      }
+    }
+    if (!closed) o.push_back(p.back());
+    return o;
+  }
+  // The outline in x and z, cut from a plate 2 * half thick whose edges are taken off by cut: with one step a chamfer, with more a round.
+  void plate(std::vector<vec2> o, float half, float cut, int steps = 1, float y = 0) {
+    float area = 0;
+    if (far_) steps = 1;
+    int n = (int)o.size();
+    for (int i = 0; i < n; i++) area += o[i].x * o[(i + 1) % n].y - o[(i + 1) % n].x * o[i].y;
+    if (area < 0) std::reverse(o.begin(), o.end());
+    std::vector<vec2> e(n), m(n);  // the way out from each side, and from each corner
+    std::vector<bool> hard(n);
+    for (int i = 0; i < n; i++) {
+      const vec2 d = norm(o[(i + 1) % n] - o[i]);
+      e[i] = {d.y, -d.x};
+    }
+    for (int i = 0; i < n; i++) {
+      const vec2 a = e[(i + n - 1) % n], b = e[i];
+      const float c = a.x * b.x + a.y * b.y;
+      hard[i] = c < .80f;
+      m[i] = (a + b) * (1 / std::max(.45f, 1 + c));
+    }
+    const Finish flat_ = st;
+    auto ring = [&](int k, float &in, float &out_) {  // the k-th line of the rounded edge: how far in, and how far out sideways
+      const float a = steps == 1 ? (float)k : k * PI / 2 / steps;
+      in = steps == 1 ? cut * k : cut * (1 - cosf(a)), out_ = half - (steps == 1 ? cut * (1 - k) : cut * (1 - sinf(a)));
+    };
+    for (int s = -1; s <= 1; s += 2) {
+      for (int k = 0; k < steps; k++) {  // the broken edge
+        float i0, y0, i1, y1;
+        ring(k, i0, y0), ring(k + 1, i1, y1);
+        if (steps == 1 || k == steps / 2) st.col = flat_.col * worn;
+        for (int i = 0; i < n; i++) {
+          const int j = (i + 1) % n;
+          auto corner = [&](int c, float in, float yy, float a) {
+            const vec2 w = hard[c] ? e[i] : norm(m[c]), p = o[c] - m[c] * in;
+            return vert({p.x, y + s * yy, p.y}, vec3{w.x * cosf(a), s * sinf(a), w.y * cosf(a)}, {p.x, p.y});
+          };
+          const float a0 = steps == 1 ? PI / 4 : k * PI / 2 / steps, a1 = steps == 1 ? PI / 4 : (k + 1) * PI / 2 / steps;
+          const uint32_t a = corner(i, i0, y0, a0), b = corner(j, i0, y0, a0), c = corner(j, i1, y1, a1), d = corner(i, i1, y1, a1);
+          if (s > 0)
+            tri(a, c, b), tri(a, d, c);
+          else
+            tri(a, b, c), tri(a, c, d);
+        }
+        st = flat_;
+      }
+      // the flat, in triangles whose corners are cut off one after the other
+      float in, yy;
+      ring(steps, in, yy);
+      std::vector<vec2> p(n);
+      const uint32_t v0 = (uint32_t)out->v.size();
+      for (int i = 0; i < n; i++) p[i] = o[i] - m[i] * in, vert({p[i].x, y + s * yy, p[i].y}, {0, (float)s, 0}, {p[i].x, p[i].y});
+      std::vector<int> left(n);
+      for (int i = 0; i < n; i++) left[i] = i;
+      for (int guard = 0; left.size() > 2 && guard < 4000; guard++) {
+        const int L = (int)left.size(), i = guard % L, a = left[(i + L - 1) % L], b = left[i], c = left[(i + 1) % L];
+        if (turn_(p[a], p[b], p[c]) <= 0 && guard < 3000) continue;
+        bool free_ = true;
+        for (int q : left)
+          if (q != a && q != b && q != c && turn_(p[a], p[b], p[q]) > 0 && turn_(p[b], p[c], p[q]) > 0 && turn_(p[c], p[a], p[q]) > 0) free_ = false;
+        if (!free_ && guard < 3000) continue;
+        if (s > 0)
+          tri(v0 + a, v0 + c, v0 + b);
+        else
+          tri(v0 + a, v0 + b, v0 + c);
+        left.erase(left.begin() + i);
+      }
+    }
+    const float w = half - (steps == 1 ? cut : cut);  // the rim between the two edges
+    if (w > 1e-5f)
+      for (int i = 0; i < n; i++) {
+        const int j = (i + 1) % n;
+        auto corner = [&](int c, float yy) {
+          const vec2 q = hard[c] ? e[i] : norm(m[c]);
+          return vert({o[c].x, y + yy, o[c].y}, {q.x, 0, q.y}, {yy, o[c].x + o[c].y});
+        };
+        const uint32_t a = corner(i, -w), b = corner(j, -w), c = corner(j, w), d = corner(i, w);
+        tri(a, c, b), tri(a, d, c);
+      }
+  }
+  // Turned on the lathe round an axis along x at the height z: pairs of x and radius from back to front; going back again makes a tube. A kink of more than 30 degrees is an edge.
+  void turned(const std::vector<vec2> &p, float z, int seg = 14, float y = 0) {
+    const int n = (int)p.size();
+    if (far_) seg = std::max(6, seg / 2);
+    std::vector<vec2> d(n > 1 ? n - 1 : 0);
+    for (int i = 0; i + 1 < n; i++) {
+      const vec2 e = norm(p[i + 1] - p[i]);
+      d[i] = {-e.y, e.x};
+    }
+    for (int i = 0; i + 1 < n; i++) {
+      if (len(p[i + 1] - p[i]) < 1e-6f) continue;
+      const vec2 a = i && d[i].x * d[i - 1].x + d[i].y * d[i - 1].y > .86f ? norm(d[i] + d[i - 1]) : d[i], b = i + 2 < n && d[i].x * d[i + 1].x + d[i].y * d[i + 1].y > .86f ? norm(d[i] + d[i + 1]) : d[i];
+      const uint32_t v = (uint32_t)out->v.size();
+      for (int k = 0; k <= seg; k++) {
+        const float t = TAU * k / seg, c = cosf(t), s = sinf(t);
+        vert({p[i].x, y + p[i].y * c, z + p[i].y * s}, {a.x, a.y * c, a.y * s}, {p[i].x, t * .01f});
+        vert({p[i + 1].x, y + p[i + 1].y * c, z + p[i + 1].y * s}, {b.x, b.y * c, b.y * s}, {p[i + 1].x, t * .01f});
+      }
+      for (int k = 0; k < seg; k++) {
+        const uint32_t q = v + k * 2;
+        if (p[i].y > 1e-6f) tri(q, q + 2, q + 3);
+        if (p[i + 1].y > 1e-6f || p[i].y > 1e-6f) tri(q, q + 3, q + 1);
+      }
+    }
+  }
+  // A strip bent along a line in x and z: 2 * half wide, thick through.
+  void strip(const std::vector<vec2> &p, float half, float thick, float y = 0) {
+    const int n = (int)p.size();
+    std::vector<vec2> m(n);
+    for (int i = 0; i < n; i++) {
+      const vec2 d = norm(p[std::min(i + 1, n - 1)] - p[std::max(i - 1, 0)]);
+      m[i] = {-d.y, d.x};
+    }
+    const float h = thick / 2;
+    for (int i = 0; i + 1 < n; i++) {
+      const vec2 a = p[i], b = p[i + 1];
+      for (int s = -1; s <= 1; s += 2) {
+        const vec2 A = a + m[i] * (h * s), B = b + m[i + 1] * (h * s);
+        const uint32_t v = vert({A.x, y - half, A.y}, vec3{m[i].x, 0, m[i].y} * (float)s, {0, 0});
+        vert({B.x, y - half, B.y}, vec3{m[i + 1].x, 0, m[i + 1].y} * (float)s, {0, 0});
+        vert({B.x, y + half, B.y}, vec3{m[i + 1].x, 0, m[i + 1].y} * (float)s, {0, 0});
+        vert({A.x, y + half, A.y}, vec3{m[i].x, 0, m[i].y} * (float)s, {0, 0});
+        if (s < 0)
+          tri(v, v + 2, v + 1), tri(v, v + 3, v + 2);
+        else
+          tri(v, v + 1, v + 2), tri(v, v + 2, v + 3);
+        const vec2 C = a - m[i] * h, D = b - m[i + 1] * h, E = b + m[i + 1] * h, F = a + m[i] * h;
+        const uint32_t w = vert({C.x, y + s * half, C.y}, {0, (float)s, 0}, {0, 0});
+        vert({D.x, y + s * half, D.y}, {0, (float)s, 0}, {0, 0}), vert({E.x, y + s * half, E.y}, {0, (float)s, 0}, {0, 0}), vert({F.x, y + s * half, F.y}, {0, (float)s, 0}, {0, 0});
+        if (s < 0)
+          tri(w, w + 1, w + 2), tri(w, w + 2, w + 3);
+        else
+          tri(w, w + 2, w + 1), tri(w, w + 3, w + 2);
+      }
+    }
+  }
+  void bore(float x, float z, float r, int seg = 10) {  // the dark hole at the muzzle
+    const Finish keep = st;
+    st = S(0x050506, M_PLAIN, .95f);
+    turned({{x, r}, {x + 1e-4f, 0}}, z, seg);
+    st = keep;
+  }
+  void ridges(float x0, float step, int n, float half, float z0, float z1, float lean = 0) {  // serrations for the fingers, on both sides
+    for (int s = -1; s <= 1; s += 2)
+      for (int i = 0; i < n && !far_; i++) {
+        const float x = x0 + step * i, w = step * .28f, y = s * half, top = s * (half + step * .22f);
+        const vec3 a{x - w, y, z0}, b{x + w, y, z0}, c{x + w + lean, y, z1}, d{x - w + lean, y, z1}, e{x, top, z0}, f{x + lean, top, z1};
+        if (s > 0)
+          quad(b, e, f, c), quad(e, a, d, f);
+        else
+          quad(a, e, f, d), quad(e, b, c, f);
+      }
+  }
+  void rail(float x0, float x1, float z, float half) {  // where sights are clamped on
+    plate({{x0, z}, {x1, z}, {x1, z + .0032f}, {x0, z + .0032f}}, half * .72f, .0008f);
+    for (float x = x0 + .003f; x < x1 - .004f && !far_; x += .010f) plate({{x, z + .003f}, {x + .0055f, z + .003f}, {x + .0055f, z + .0075f}, {x, z + .0075f}}, half, .0012f);
+  }
+  void lay(float x, float z, float hx, float hz, float half) { box({x, -half, z}, {hx, .0005f, hz}, 8); }  // something flat on the right side: ports, plates
+  void pin(float x, float z, float half, float r = .0022f) {
+    for (int s = -1; s <= 1 && !far_; s += 2) cyl({x, 0, z}, {x, s * (half + .0005f), z}, r, r, 8);
+  }
+};
+// ---- the armoury: every weapon as it looks, and how it is held ----
+// One place builds them and one draws them, wherever a weapon is: in a hand, in the shop, on the pavement.
+struct Armory {
+  enum { BODY, SLIDE, LOAD, PARTS };  // LOAD: what can be taken out: magazine, shell, the rocket in its tube
+  GpuMesh part[WP_N][PARTS][2];  // the last: 0 close by, 1 from some way off
+  GpuMesh rocket;                // in flight, its middle at the origin
+  struct Hold {
+    vec3 at, palm, fingers;  // where the palm of the other hand lies, which way it faces and which way its fingers run; none: a weapon for one hand
+    vec3 way;           // how far SLIDE travels
+    float spin;         // or how far it turns about the axis at height z, turns per shot
+    float axis, bore;   // height of that axis; height of the barrel above the grip
+    vec3 load;          // where a hand takes hold of LOAD
+  };
+  static const Hold &hold(int w) {
+    static const Hold H[WP_N] = {
+        {},
+        {},
+        {{.006f, .026f, -.016f}, {.25f, -1, .15f}, {1, .25f, -.25f}, {-.034f, 0, 0}, 0, 0, .0735f, {-.030f, 0, -.030f}},  // pistol
+        {{.232f, .010f, .058f}, {0, -.42f, 1}, {.42f, -1, -.42f}, {-.055f, 0, 0}, 0, 0, .0850f, {.112f, 0, -.060f}},      // submachine gun
+        {},
+        {},
+        {},
+        {{.002f, .027f, -.018f}, {.25f, -1, .15f}, {1, .25f, -.25f}, {0, 0, 0}, 1 / 6.f, .0645f, .0780f, {0, 0, 0}},  // revolver
+        {{.258f, .010f, .036f}, {0, -.42f, 1}, {.42f, -1, -.42f}, {-.100f, 0, 0}, 0, 0, .0890f, {.010f, 0, 0}},      // pump shotgun
+        {{.240f, .010f, .053f}, {0, -.42f, 1}, {.42f, -1, -.42f}, {-.060f, 0, 0}, 0, 0, .0780f, {.105f, 0, -.060f}},      // rifle
+        {{.255f, .010f, .031f}, {0, -.42f, 1}, {.42f, -1, -.42f}, {-.078f, 0, 0}, 0, 0, .0740f, {.083f, 0, 0}},      // scoped rifle
+        {},
+        {},
+        {{.205f, .016f, .010f}, {.1f, -1, 0}, {1, .1f, -.1f}, {0, 0, 0}, 0, 0, .1250f, {.300f, 0, .1250f}}};           // rocket launcher
+    return H[w];
+  }
+  bool made() const { return part[WP_BAT][BODY][0].n > 0; }
+  long triangles(int w, int far_ = 0) const { return (part[w][BODY][far_].n + part[w][SLIDE][far_].n + part[w][LOAD][far_].n) / 3; }
+  static bool loose(int w) { return w == WP_SHOTGUN; }  // its LOAD is a shell, not part of the look of the gun
+  // back: 0..1 how far the moving part is out of its place. out: magazine or rocket is not in the gun. away: metres from the eye.
+  void draw(int w, const mat4 &X, float back = 0, bool out = false, float away = 0) const {
+    if (w <= 0 || w >= WP_N) return;
+    const Hold &h = hold(w);
+    const int l = away > 7;
+    if (part[w][BODY][l].n) R.inst(&part[w][BODY][l], X);
+    if (part[w][SLIDE][l].n) R.inst(&part[w][SLIDE][l], h.spin > 0 ? X * mTrans({0, 0, h.axis}) * mQuat(qaxis({1, 0, 0}, back * h.spin * TAU)) * mTrans({0, 0, -h.axis}) : X * mTrans(h.way * back));
+    if (part[w][LOAD][l].n && !out && !loose(w)) R.inst(&part[w][LOAD][l], X);
+  }
+  void make() {
+    if (!made())
+      for (int l = 1; l >= 0; l--) build(l);
+  }
+
+ private:
+  void build(int far_);
+};
+static Armory armory;
+void Armory::build(int far_) {
+  typedef std::vector<vec2> P;
+  Mesh m;
+  Smith b(&m);
+  b.far_ = far_;
+  // Colours as they are in daylight: walnut and army paint are far darker than one remembers them. Bare flats would only mirror the dark side of the street, so
+  // the steel keeps a part of a painted thing. The wood is one piece (.35).
+  const Finish steel = S(0x5e636a, M_METAL, .38f, 0, .60f), blue = S(0x434850, M_METAL, .32f, 0, .66f), park = S(0x4e5154, M_METAL, .52f, 0, .50f), bright = S(0xb4b9c0, M_METAL, .26f, 0, .70f),
+               poly = S(0x26272a, M_PLAIN, .50f), grippy = S(0x202124, M_GRIP, .85f), rubber = S(0x151517, M_RUBBER, .9f), dark = S(0x0b0b0d, M_PLAIN, .9f), brass = S(0xa8823c, M_METAL, .30f, 0, .75f),
+               walnut = S(0x463024, M_WOOD, .36f, 0, .35f), olive = S(0x313329, M_PLAIN, .62f), glass = S(0x24405c, M_METAL, .06f, 0, .5f), alu = S(0x6c7075, M_METAL, .44f, 0, .55f), white = S(0xe8e6de, M_PLAIN, .6f);
+  auto done = [&](int w, int p) {
+    part[w][p][far_].upload(m);
+    m.clear();
+    b.X = mat4();
+  };
+  auto guard = [&](const P &p, float half = .0052f) { b.strip(b.soft(p, 4), half, .0030f); };
+  auto trigger = [&](float x, float z) { b.strip(b.soft({{x, z}, {x - .0025f, z - .011f}, {x + .0030f, z - .021f}}, 3), .0034f, .0040f); };
+  auto upright = [&] { b.X = mQuat(qaxis({0, 1, 0}, -PI / 2)); };  // the lathe's axis stands up
+
+  // ---- melee ----
+  upright();
+  b.st = S(0xa07a4a, M_WOOD, .36f, 0, .35f);
+  b.turned(b.soft({{-.125f, 0}, {-.128f, .012f}, {-.124f, .0165f}, {-.114f, .0150f}, {-.104f, .0128f}, {.05f, .0126f}, {.20f, .0150f}, {.36f, .0228f}, {.52f, .0305f}, {.64f, .0325f}, {.695f, .0318f}, {.716f, .0240f}, {.722f, 0}}, 3), 0, 16);
+  b.st = S(0x2a2320, M_GRIP, .9f);  // the handle is taped
+  for (int i = 0; i < 9; i++) b.turned({{-.100f + i * .024f, .0134f}, {-.098f + i * .024f, .0143f}, {-.079f + i * .024f, .0139f}, {-.076f + i * .024f, .0134f}}, 0, 12);
+  b.st = S(0x2a1a12, M_WOOD, .4f, 0, .35f);
+  b.turned({{.470f, .0291f}, {.471f, .0299f}, {.478f, .0301f}, {.479f, .0296f}}, 0, 16);
+  done(WP_BAT, BODY);
+
+  b.st = S(0xa8adb4, M_METAL, .22f, 0, .72f);
+  b.worn = 1.12f;
+  b.plate(b.soft({{-.0125f, .052f}, {-.0125f, .052f}, {.0125f, .052f}, {.0125f, .052f}, {.0135f, .100f}, {.0120f, .155f}, {.0040f, .196f}, {-.0050f, .212f}, {-.0050f, .212f}, {-.0080f, .180f}, {-.0125f, .150f}, {-.0125f, .150f}}, 3, true), .0019f, .0018f);
+  b.worn = 1.35f;
+  b.st = steel;
+  b.plate({{-.021f, .044f}, {.020f, .044f}, {.022f, .048f}, {.020f, .053f}, {-.021f, .053f}, {-.023f, .048f}}, .0068f, .0015f);
+  b.st = poly;
+  b.plate(b.soft({{-.0130f, .044f}, {-.0145f, .020f}, {-.0125f, -.006f}, {-.0140f, -.040f}, {-.0150f, -.068f}, {-.004f, -.077f}, {.0120f, -.072f}, {.0130f, -.045f}, {.0100f, -.020f}, {.0125f, .005f}, {.0130f, .044f}}, 2, true), .0098f, .0055f, 3);
+  b.st = bright;
+  for (float z : {.026f, -.012f, -.052f}) b.pin(0, z, .0098f, .0028f);
+  done(WP_KNIFE, BODY);
+
+  b.st = S(0x4a4541, M_METAL, .48f, 0, .45f);  // bent from one bar, a socket at the short end, a claw at the other
+  {
+    const P bar = b.soft({{0, -.115f}, {0, .10f}, {0, .262f}, {.007f, .286f}, {.024f, .306f}, {.052f, .325f}, {.072f, .338f}}, 4);
+    std::vector<vec3> t;
+    for (vec2 q : bar) t.push_back({q.x, 0, q.y});
+    b.tube(t, .0092f, 10);
+  }
+  b.cyl({.066f, 0, .334f}, {.098f, 0, .355f}, .0150f, .0160f, 12);
+  b.st = dark;
+  b.cyl({.0978f, 0, .3548f}, {.0986f, 0, .3553f}, .0112f, .0112f, 6);
+  b.st = S(0x4a4541, M_METAL, .48f, 0, .45f);
+  b.plate({{-.0030f, -.155f}, {.0025f, -.155f}, {.0085f, -.110f}, {-.0085f, -.110f}}, .0125f, .0015f);
+  done(WP_TIRE, BODY);
+
+  // ---- pistol ----
+  b.st = steel;
+  b.plate({{-.051f, .0600f}, {-.0545f, .0520f}, {-.0600f, .0485f}, {-.0585f, .0455f}, {-.0460f, .0430f}, {-.0360f, .0370f}, {.0290f, .0350f}, {.0800f, .0385f}, {.0850f, .0440f}, {.1330f, .0450f}, {.1370f, .0490f}, {.1370f, .0600f}}, .0112f, .0018f);
+  guard({{.0290f, .0360f}, {.0300f, .0160f}, {.0400f, .0055f}, {.0660f, .0055f}, {.0785f, .0140f}, {.0815f, .0390f}});
+  trigger(.0540f, .0340f);
+  b.st = poly;
+  b.plate(b.soft({{-.0385f, .0400f}, {.0180f, .0385f}, {.0150f, .0180f}, {.0085f, -.0080f}, {.0030f, -.0350f}, {-.0020f, -.0600f}, {-.0560f, -.0600f}, {-.0530f, -.0350f}, {-.0445f, .0000f}, {-.0390f, .0200f}}, 3, true), .0150f, .0070f, 3);
+  b.st = grippy;
+  b.plate(b.soft({{-.0300f, .0220f}, {.0060f, .0200f}, {-.0060f, -.0480f}, {-.0470f, -.0480f}, {-.0380f, -.0100f}}, 3, true), .0158f, .0012f);
+  b.st = bright;
+  b.pin(-.0130f, .0050f, .0158f, .0030f), b.pin(-.0270f, -.0360f, .0158f, .0030f);
+  b.st = steel;
+  b.box({-.0100f, .0122f, .0520f}, {.0130f, .0010f, .0026f});   // slide stop and safety on the left
+  b.box({-.0380f, .0124f, .0540f}, {.0070f, .0012f, .0032f});
+  b.st = blue;
+  b.turned({{.140f, .0068f}, {.1585f, .0068f}, {.1595f, .0055f}}, .0735f, 12);
+  b.bore(.1596f, .0735f, .0045f);
+  b.st = steel;
+  b.plate({{-.0600f, .0760f}, {-.0560f, .0600f}, {-.0520f, .0600f}, {-.0530f, .0780f}, {-.0610f, .0850f}, {-.0655f, .0830f}}, .0036f, .0010f);  // hammer
+  done(WP_PISTOL, BODY);
+  b.st = blue;
+  b.plate({{-.0530f, .0605f}, {.1500f, .0605f}, {.1535f, .0640f}, {.1535f, .0780f}, {.1490f, .0880f}, {.1420f, .0905f}, {-.0500f, .0905f}, {-.0555f, .0860f}, {-.0565f, .0700f}}, .0132f, .0034f, 2);
+  b.st = steel;
+  b.ridges(-.0480f, .0048f, 7, .0132f, .0640f, .0855f, .0020f);
+  b.lay(.0280f, .0815f, .0200f, .0058f, .0133f);
+  b.st = bright;
+  b.lay(.0270f, .0805f, .0160f, .0040f, .0137f);  // the chamber shows in the port
+  b.st = dark;
+  b.plate({{.1360f, .0900f}, {.1450f, .0900f}, {.1430f, .0955f}, {.1370f, .0955f}}, .0016f, .0003f);
+  for (int s = -1; s <= 1; s += 2) b.plate({{-.0480f, .0900f}, {-.0380f, .0900f}, {-.0400f, .0955f}, {-.0480f, .0955f}}, .0026f, .0004f, 1, s * .0048f);
+  b.st = white;
+  b.box({.1362f, 0, .0932f}, {.0004f, .0010f, .0011f});
+  for (int s = -1; s <= 1; s += 2) b.box({-.0484f, s * .0048f, .0932f}, {.0004f, .0010f, .0011f});
+  done(WP_PISTOL, SLIDE);
+  b.st = blue;
+  b.plate({{-.0505f, -.0560f}, {-.0060f, -.0560f}, {-.0070f, -.0600f}, {-.0510f, -.0600f}}, .0110f, .0010f);
+  b.st = poly;
+  b.plate({{-.0580f, -.0610f}, {.0010f, -.0610f}, {-.0010f, -.0690f}, {-.0560f, -.0690f}}, .0142f, .0022f);
+  done(WP_PISTOL, LOAD);
+
+  // ---- revolver ----
+  const Finish stainless = S(0x8f949b, M_METAL, .27f, 0, .80f);
+  b.st = stainless;
+  b.plate(b.soft({{-.0300f, .0980f}, {-.0300f, .0980f}, {-.0420f, .0840f}, {-.0475f, .0660f}, {-.0420f, .0500f}, {-.0300f, .0420f}, {-.0120f, .0360f}, {.0180f, .0350f}, {.0550f, .0330f}, {.0780f, .0360f}, {.0880f, .0480f}, {.0880f, .0480f}, {.0880f, .1010f}, {.0880f, .1010f}}, 3, true), .0102f, .0018f);
+  b.turned({{.0840f, .0125f}, {.0940f, .0125f}, {.0980f, .0116f}, {.2560f, .0108f}, {.2600f, .0096f}, {.2600f, .0062f}}, .0780f, 16);
+  b.bore(.2590f, .0780f, .0062f);
+  b.plate({{.0850f, .0700f}, {.0850f, .0540f}, {.0920f, .0510f}, {.2060f, .0550f}, {.2300f, .0640f}, {.2380f, .0720f}}, .0070f, .0024f, 2);
+  b.plate({{.0850f, .0860f}, {.2560f, .0860f}, {.2560f, .0960f}, {.0850f, .0985f}}, .0044f, .0008f);
+  b.st = dark;
+  for (float x : {.112f, .146f, .180f, .214f}) b.plate({{x, .0890f}, {x + .020f, .0887f}, {x + .020f, .0922f}, {x, .0925f}}, .0046f, .0004f);  // slots under the rib
+  b.plate({{.2300f, .0950f}, {.2540f, .0950f}, {.2520f, .1080f}, {.2460f, .1080f}}, .0016f, .0004f);
+  b.plate({{-.0220f, .1000f}, {-.0020f, .1000f}, {-.0060f, .1055f}, {-.0220f, .1070f}}, .0062f, .0008f);
+  b.st = stainless;
+  b.turned({{.0660f, .0036f}, {.1580f, .0036f}, {.1600f, .0050f}, {.1680f, .0050f}, {.1690f, .0030f}, {.1690f, 0}}, .0645f, 8);
+  b.plate(b.soft({{-.0300f, .0800f}, {-.0360f, .0980f}, {-.0520f, .1080f}, {-.0640f, .1070f}, {-.0640f, .1070f}, {-.0560f, .0990f}, {-.0460f, .0860f}, {-.0420f, .0760f}}, 3, true), .0038f, .0010f);
+  guard({{.0140f, .0355f}, {.0150f, .0180f}, {.0260f, .0020f}, {.0470f, -.0020f}, {.0660f, .0080f}, {.0730f, .0350f}}, .0050f);
+  trigger(.0440f, .0330f);
+  b.box({-.0180f, .0112f, .0660f}, {.0075f, .0012f, .0050f});
+  b.st = walnut;
+  b.plate(b.soft({{-.0400f, .0500f}, {-.0200f, .0390f}, {.0080f, .0350f}, {.0100f, .0100f}, {.0040f, -.0060f}, {-.0060f, -.0280f}, {-.0160f, -.0560f}, {-.0360f, -.0690f}, {-.0700f, -.0640f}, {-.0660f, -.0420f}, {-.0520f, -.0140f}, {-.0440f, .0120f}, {-.0470f, .0340f}}, 3, true), .0168f, .0095f, 4);
+  b.st = brass;
+  b.pin(-.0240f, -.0050f, .0168f, .0034f);
+  done(WP_REVOLVER, BODY);
+  {  // the drum: six chambers, and flutes between them
+    const Finish drum = S(0x9ea3aa, M_METAL, .26f, 0, .66f);
+    b.st = drum;
+    const int K = 42;
+    auto rim = [&](float x, float k, int i) {
+      const float t = TAU * i / K, r = .0226f - .0042f * k * powf(std::max(0.f, cosf(t * 6)), 1.6f);
+      return vec3{x, r * cosf(t), .0645f + r * sinf(t)};
+    };
+    const float X[] = {.0110f, .0128f, .0270f, .0330f, .0640f, .0655f}, F[] = {0, 0, 0, 1, 1, 1};
+    for (int j = 0; j < 5; j++)
+      for (int i = 0; i < K; i++) {
+        const float s0 = j == 0 ? .92f : 1, s1 = j == 4 ? .95f : 1;
+        auto at = [&](int jj, int ii, float s) {
+          vec3 p = rim(X[jj], F[jj], ii % K);
+          return vec3{p.x, p.y * s, .0645f + (p.z - .0645f) * s};
+        };
+        b.quad(at(j, i, s0), at(j, i + 1, s0), at(j + 1, i + 1, s1), at(j + 1, i, s1));
+      }
+    for (int e = 0; e < 2; e++) {
+      const uint32_t c = b.vert({X[e ? 5 : 0], 0, .0645f}, {e ? 1.f : -1.f, 0, 0}, {0, 0});
+      for (int i = 0; i <= K; i++) {
+        vec3 p = rim(X[e ? 5 : 0], e ? 1.f : 0.f, i % K);
+        const float s = e ? .95f : .92f;
+        b.vert({p.x, p.y * s, .0645f + (p.z - .0645f) * s}, {e ? 1.f : -1.f, 0, 0}, {0, 0});
+      }
+      for (int i = 0; i < K; i++) b.tri(c, c + 1 + i + (e ? 0 : 1), c + 1 + i + (e ? 1 : 0));
+      b.st = e ? dark : brass;
+      for (int i = 0; i < 6; i++) {
+        const float t = TAU * (i + .5f) / 6, r = e ? .0052f : .0062f;
+        b.turned(e ? P{{.0656f, r}, {.0657f, 0}} : P{{.0106f, 0}, {.0106f, r}, {.0112f, r}}, .0645f + .0150f * sinf(t), 10, .0150f * cosf(t));
+      }
+      b.st = drum;
+    }
+  }
+  done(WP_REVOLVER, SLIDE);
+
+  // ---- submachine gun: a pressed receiver, a curved magazine, a stock of two rods ----
+  b.st = park;
+  b.turned({{-.1080f, 0}, {-.1080f, .0165f}, {-.1050f, .0190f}, {.1700f, .0190f}, {.1720f, .0175f}}, .0850f, 18);
+  b.plate({{-.1040f, .0850f}, {-.1040f, .0640f}, {-.0980f, .0600f}, {.1700f, .0580f}, {.1700f, .0850f}}, .0172f, .0030f, 2);
+  b.plate({{.0740f, .0600f}, {.0780f, .0290f}, {.1200f, .0290f}, {.1240f, .0600f}}, .0128f, .0020f);
+  b.st = poly;
+  b.plate({{-.0640f, .0610f}, {-.0600f, .0430f}, {-.0420f, .0360f}, {.0640f, .0340f}, {.0760f, .0420f}, {.0760f, .0600f}}, .0138f, .0030f, 2);
+  b.plate(b.soft({{-.0360f, .0400f}, {.0180f, .0380f}, {.0140f, .0200f}, {.0090f, .0060f}, {.0100f, -.0080f}, {.0030f, -.0220f}, {.0030f, -.0400f}, {-.0060f, -.0640f}, {-.0520f, -.0620f}, {-.0470f, -.0300f}, {-.0400f, .0000f}, {-.0370f, .0200f}}, 3, true), .0148f, .0070f, 3);
+  b.st = grippy;
+  b.plate(b.soft({{-.0290f, .0180f}, {.0040f, .0170f}, {-.0080f, -.0500f}, {-.0430f, -.0490f}, {-.0350f, -.0100f}}, 3, true), .0155f, .0010f);
+  b.st = park;
+  guard({{.0130f, .0360f}, {.0150f, .0150f}, {.0270f, .0060f}, {.0530f, .0060f}, {.0640f, .0160f}, {.0670f, .0360f}});
+  trigger(.0420f, .0340f);
+  b.st = poly;
+  b.plate(b.soft({{.1680f, .0640f}, {.1680f, .0640f}, {.1760f, .0570f}, {.2300f, .0560f}, {.2900f, .0590f}, {.3020f, .0660f}, {.3020f, .0660f}, {.3020f, .1020f}, {.3020f, .1020f}, {.2900f, .1060f}, {.1760f, .1060f}, {.1680f, .1000f}, {.1680f, .1000f}}, 2, true), .0225f, .0100f, 3);
+  b.st = dark;
+  for (int i = 0; i < 4; i++)
+    for (int s = -1; s <= 1; s += 2) b.box({.1950f + i * .0270f, s * .0225f, .0850f}, {.0095f, .0006f, .0030f});
+  b.st = blue;
+  b.turned({{.3000f, .0120f}, {.3060f, .0120f}, {.3060f, .0082f}, {.3620f, .0082f}, {.3620f, .0112f}, {.3860f, .0112f}, {.3880f, .0095f}, {.3880f, .0052f}}, .0850f, 14);
+  b.bore(.3870f, .0850f, .0052f);
+  b.turned({{.2900f, .0085f}, {.2900f, .0112f}, {.3000f, .0112f}, {.3000f, .0085f}, {.2900f, .0085f}}, .1160f, 16);  // the hood over the front sight
+  b.box({.2950f, 0, .1080f}, {.0045f, .0032f, .0060f});
+  b.box({.2950f, 0, .1140f}, {.0012f, .0010f, .0050f});
+  b.st = park;
+  b.plate({{-.0880f, .1000f}, {-.0480f, .1000f}, {-.0520f, .1080f}, {-.0840f, .1080f}}, .0100f, .0020f);
+  b.turned({{-.0620f, 0}, {-.0620f, .0090f}, {-.0560f, .0100f}, {-.0500f, .0090f}, {-.0500f, 0}}, .1130f, 12);
+  b.lay(.0420f, .0900f, .0280f, .0072f, .0192f);
+  b.st = dark;
+  b.lay(.0420f, .0900f, .0250f, .0055f, .0196f);
+  b.st = bright;
+  b.lay(.0360f, .0900f, .0150f, .0038f, .0200f);
+  b.st = park;
+  for (int s = -1; s <= 1; s += 2) b.turned({{-.3000f, .0044f}, {-.0980f, .0044f}}, .0800f, 8, s * .0150f);
+  b.plate({{-.1160f, .0980f}, {-.1000f, .0980f}, {-.1000f, .0640f}, {-.1160f, .0660f}}, .0178f, .0030f);
+  b.st = rubber;
+  b.plate(b.soft({{-.2960f, .1010f}, {-.2960f, .1010f}, {-.3060f, .1000f}, {-.3130f, .0850f}, {-.3110f, .0500f}, {-.3130f, .0150f}, {-.3070f, .0000f}, {-.2990f, -.0020f}, {-.2990f, -.0020f}, {-.2960f, .0300f}}, 3, true), .0165f, .0045f, 2);
+  b.st = bright;
+  for (float x : {-.0820f, -.0180f, .0640f, .1540f}) b.pin(x, .0670f, .0172f);
+  done(WP_SMG, BODY);
+  b.st = blue;  // the cocking handle stands out to the left of the fore-end
+  b.cyl({.2400f, .0190f, .1020f}, {.2420f, .0420f, .1080f}, .0046f, .0054f, 10);
+  b.ball({.2421f, .0430f, .1083f}, {.0058f, .0058f, .0058f}, 10, 6);
+  done(WP_SMG, SLIDE);
+  auto magazine = [&](float x0, float z0, float x1, float z1, float width, float bow, float half, const Finish &f, bool ribs) {  // a box magazine curved forward
+    P o, back_;
+    const int K = 7;
+    for (int i = 0; i <= K; i++) {
+      const float t = (float)i / K, z = lerp(z0, z1, t), x = lerp(x0, x1, t) + bow * (t * t - t);
+      o.push_back({x + width / 2, z}), back_.push_back({x - width / 2, z - .0030f * t});
+    }
+    o.insert(o.end(), back_.rbegin(), back_.rend());
+    b.st = f;
+    b.plate(o, half, .0022f);
+    if (ribs)
+      for (int k = -1; k <= 1; k += 2) {
+        P r;
+        for (int i = 1; i < K; i++) {
+          const float t = (float)i / K;
+          r.push_back({lerp(x0, x1, t) + bow * (t * t - t) + k * width * .22f, lerp(z0, z1, t)});
+        }
+        b.strip(r, half + .0011f, .0028f);
+      }
+    b.st = f;
+    const float a = x1;
+    b.plate({{a - width / 2 - .0030f, z1 - .0020f}, {a + width / 2 + .0030f, z1 + .0010f}, {a + width / 2 + .0040f, z1 - .0050f}, {a - width / 2 - .0030f, z1 - .0080f}}, half + .0022f, .0012f);
+  };
+  magazine(.0990f, .0320f, .1200f, -.1160f, .0330f, -.0150f, .0098f, blue, true);
+  done(WP_SMG, LOAD);
+
+  // ---- pump shotgun ----
+  b.st = blue;
+  b.plate(b.soft({{-.0640f, .0500f}, {-.0640f, .0500f}, {.1700f, .0430f}, {.1700f, .0430f}, {.1720f, .1060f}, {.1720f, .1060f}, {-.0100f, .1080f}, {-.0400f, .1040f}, {-.0580f, .0900f}, {-.0660f, .0740f}}, 3, true), .0170f, .0048f, 3);
+  b.turned({{.1680f, .0152f}, {.2000f, .0142f}, {.2600f, .0128f}, {.6840f, .0116f}, {.6860f, .0106f}, {.6860f, .0094f}}, .0890f, 18);
+  b.bore(.6850f, .0890f, .0094f, 12);
+  b.turned({{.1680f, .0136f}, {.5860f, .0136f}, {.5880f, .0152f}, {.6120f, .0152f}, {.6170f, .0130f}, {.6190f, .0060f}, {.6190f, 0}}, .0570f, 16);
+  b.plate({{.5880f, .0600f}, {.6060f, .0600f}, {.6060f, .0880f}, {.5880f, .0880f}}, .0066f, .0014f);
+  b.plate({{.1720f, .1045f}, {.6820f, .1015f}, {.6820f, .1045f}, {.1720f, .1080f}}, .0036f, .0006f);  // the rib along the barrel
+  for (float x = .2000f; x < .66f; x += .0420f) b.box({x, 0, .1005f}, {.0030f, .0022f, .0032f});
+  b.lay(.0700f, .0830f, .0420f, .0130f, .0171f);
+  b.st = dark;
+  b.lay(.0700f, .0830f, .0390f, .0105f, .0175f);
+  b.st = bright;
+  b.lay(.0600f, .0830f, .0280f, .0085f, .0179f);
+  b.st = brass;
+  b.ball({.6760f, 0, .1072f}, {.0030f, .0030f, .0030f}, 8, 5);
+  b.st = blue;
+  guard({{.0040f, .0450f}, {.0060f, .0200f}, {.0170f, .0070f}, {.0440f, .0050f}, {.0620f, .0170f}, {.0720f, .0450f}}, .0062f);
+  trigger(.0360f, .0430f);
+  b.pin(-.0200f, .0600f, .0170f), b.pin(.0900f, .0560f, .0170f);
+  b.st = walnut;
+  b.plate(b.soft({{-.0520f, .0860f}, {-.0760f, .0760f}, {-.1050f, .0620f}, {-.1350f, .0620f}, {-.2000f, .0660f}, {-.3480f, .0580f}, {-.3480f, .0580f}, {-.3560f, -.0640f}, {-.3560f, -.0640f}, {-.2700f, -.0420f}, {-.1800f, -.0140f}, {-.1150f, .0060f}, {-.0880f, -.0060f}, {-.0700f, -.0260f}, {-.0440f, -.0260f}, {-.0220f, .0060f}, {-.0060f, .0320f}, {-.0060f, .0500f}, {-.0400f, .0540f}}, 3, true), .0176f, .0110f, 4);
+  b.st = S(0x3e2818, M_GRIP, .8f);  // chequering at the wrist
+  b.plate(b.soft({{-.0380f, .0320f}, {-.0180f, .0260f}, {-.0420f, -.0100f}, {-.0680f, -.0100f}, {-.0720f, .0120f}}, 3, true), .0180f, .0008f);
+  b.st = rubber;
+  b.plate({{-.3490f, .0560f}, {-.3490f, -.0640f}, {-.3680f, -.0610f}, {-.3680f, .0530f}}, .0172f, .0040f, 2);
+  done(WP_SHOTGUN, BODY);
+  b.st = walnut;
+  {
+    P p{{.2080f, 0}, {.2080f, .0205f}, {.2130f, .0236f}};
+    for (int i = 0; i < 11; i++) p.push_back({.2300f + i * .0140f, .0242f}), p.push_back({.2340f + i * .0140f, .0216f}), p.push_back({.2400f + i * .0140f, .0216f});
+    p.push_back({.3900f, .0236f}), p.push_back({.3960f, .0200f}), p.push_back({.3960f, 0});
+    b.turned(p, .0570f, 16);
+  }
+  b.st = blue;
+  for (int s = -1; s <= 1; s += 2) b.box({.1900f, s * .0125f, .0640f}, {.0300f, .0012f, .0040f});  // the bars to the bolt
+  done(WP_SHOTGUN, SLIDE);
+  b.st = S(0xa8201c, M_PLAIN, .45f);  // a shell, brass foot first, as it lies in the hand
+  b.turned({{-.0100f, .0098f}, {.0400f, .0098f}, {.0420f, .0080f}, {.0420f, 0}}, 0, 12);
+  b.st = brass;
+  b.turned({{-.0240f, 0}, {-.0240f, .0108f}, {-.0215f, .0108f}, {-.0215f, .0100f}, {-.0100f, .0100f}}, 0, 12);
+  done(WP_SHOTGUN, LOAD);
+
+  // ---- rifle: a light automatic of nobody's make ----
+  const Finish coat = S(0x3d3f43, M_METAL, .50f, 0, .42f);
+  b.st = coat;
+  b.plate({{-.0860f, .0640f}, {.1400f, .0640f}, {.1400f, .0900f}, {.1300f, .1000f}, {-.0740f, .1000f}, {-.0860f, .0920f}}, .0152f, .0034f, 2);
+  b.plate({{-.0860f, .0650f}, {-.0800f, .0440f}, {-.0400f, .0360f}, {.0600f, .0350f}, {.0630f, .0080f}, {.1260f, .0110f}, {.1310f, .0650f}}, .0128f, .0022f);
+  b.rail(-.0800f, .1340f, .0995f, .0106f);
+  b.st = poly;
+  b.plate(b.soft({{-.0360f, .0420f}, {.0140f, .0370f}, {.0100f, .0180f}, {.0040f, .0000f}, {.0000f, -.0200f}, {-.0060f, -.0400f}, {-.0140f, -.0660f}, {-.0560f, -.0620f}, {-.0500f, -.0300f}, {-.0420f, .0000f}, {-.0440f, .0240f}}, 3, true), .0145f, .0070f, 3);
+  b.st = coat;
+  guard({{.0100f, .0360f}, {.0110f, .0160f}, {.0220f, .0090f}, {.0560f, .0100f}, {.0640f, .0140f}});
+  trigger(.0390f, .0350f);
+  b.st = poly;
+  {  // the hand guard: ribbed, a little thicker behind
+    P p{{.1400f, .0150f}, {.1400f, .0292f}, {.1480f, .0292f}};
+    for (int i = 0; i < 9; i++) p.push_back({.1520f + i * .0180f, .0272f - i * .0002f}), p.push_back({.1645f + i * .0180f, .0272f - i * .0002f}), p.push_back({.1672f + i * .0180f, .0250f});
+    p.push_back({.3180f, .0262f}), p.push_back({.3220f, .0225f}), p.push_back({.3220f, .0100f});
+    b.turned(p, .0780f, 14);
+  }
+  b.st = coat;
+  b.plate({{.3340f, .0640f}, {.3800f, .0640f}, {.3740f, .0900f}, {.3680f, .1240f}, {.3570f, .1240f}, {.3460f, .0940f}}, .0062f, .0014f);  // front sight and gas block
+  b.box({.3625f, 0, .1290f}, {.0012f, .0010f, .0060f});
+  for (int s = -1; s <= 1; s += 2) b.box({.3625f, s * .0050f, .1290f}, {.0040f, .0010f, .0065f});
+  b.st = blue;
+  b.turned({{.3180f, .0100f}, {.3860f, .0100f}, {.3880f, .0086f}, {.5160f, .0082f}, {.5160f, .0118f}, {.5600f, .0118f}, {.5650f, .0102f}, {.5650f, .0052f}}, .0780f, 14);
+  b.bore(.5640f, .0780f, .0052f);
+  b.st = dark;
+  for (int s = 0; s < 4; s++) b.box({.5400f, .0119f * cosf(s * PI / 2 + PI / 4), .0780f + .0119f * sinf(s * PI / 2 + PI / 4)}, {.0130f, .0014f, .0014f});
+  b.st = coat;
+  b.plate({{-.0740f, .1060f}, {-.0420f, .1060f}, {-.0460f, .1230f}, {-.0520f, .1280f}, {-.0640f, .1280f}, {-.0700f, .1200f}}, .0088f, .0020f);
+  b.st = dark;
+  b.box({-.0730f, 0, .1210f}, {.0004f, .0024f, .0024f});
+  b.st = coat;
+  b.lay(.0320f, .0790f, .0330f, .0092f, .0153f);
+  b.st = dark;
+  b.lay(.0320f, .0790f, .0300f, .0070f, .0157f);
+  b.st = bright;
+  b.lay(.0240f, .0790f, .0190f, .0052f, .0161f);
+  b.st = coat;
+  b.cyl({-.0420f, -.0150f, .0800f}, {-.0500f, -.0260f, .0800f}, .0064f, .0064f, 10);
+  b.turned({{-.2900f, 0}, {-.2900f, .0122f}, {-.0860f, .0122f}, {-.0860f, .0165f}, {-.0800f, .0165f}}, .0780f, 14);
+  b.st = poly;
+  b.plate(b.soft({{-.1560f, .0960f}, {-.1560f, .0960f}, {-.2900f, .1000f}, {-.3060f, .0980f}, {-.3060f, .0980f}, {-.3130f, .0020f}, {-.3130f, .0020f}, {-.2960f, -.0050f}, {-.2700f, .0060f}, {-.2300f, .0340f}, {-.1900f, .0560f}, {-.1560f, .0600f}, {-.1560f, .0600f}}, 2, true), .0168f, .0060f, 3);
+  b.st = dark;
+  for (int s = -1; s <= 1; s += 2) b.plate({{-.2860f, .0300f}, {-.2640f, .0300f}, {-.2400f, .0480f}, {-.2860f, .0560f}}, .0006f, .0003f, 1, s * .0168f);
+  b.st = rubber;
+  b.plate({{-.3060f, .0990f}, {-.3130f, .0000f}, {-.3240f, .0020f}, {-.3180f, .0960f}}, .0172f, .0040f, 2);
+  b.st = bright;
+  for (vec2 q : {vec2{-.0640f, .0520f}, vec2{.0480f, .0480f}, vec2{.1160f, .0560f}}) b.pin(q.x, q.y, .0128f);
+  done(WP_RIFLE, BODY);
+  b.st = coat;
+  b.plate({{-.0980f, .0900f}, {-.0840f, .0900f}, {-.0840f, .0965f}, {-.0980f, .0965f}}, .0180f, .0016f);
+  done(WP_RIFLE, SLIDE);
+  magazine(.0930f, .0140f, .1160f, -.1260f, .0470f, -.0210f, .0112f, alu, true);
+  done(WP_RIFLE, LOAD);
+
+  // ---- scoped rifle ----
+  b.st = olive;
+  b.plate(b.soft({{.4400f, .0600f}, {.4320f, .0660f}, {.4320f, .0660f}, {-.0500f, .0660f}, {-.0740f, .0580f}, {-.1000f, .0500f}, {-.1300f, .0660f}, {-.1500f, .0800f}, {-.2200f, .0820f}, {-.3440f, .0740f}, {-.3440f, .0740f}, {-.3520f, -.0400f}, {-.3520f, -.0400f}, {-.3000f, -.0380f}, {-.2300f, -.0140f}, {-.1500f, .0080f}, {-.1000f, .0060f}, {-.0780f, -.0200f}, {-.0700f, -.0520f}, {-.0520f, -.0640f}, {-.0260f, -.0580f}, {-.0160f, -.0320f}, {-.0040f, .0040f}, {.0120f, .0280f}, {.0500f, .0320f}, {.1300f, .0260f}, {.2600f, .0300f}, {.4200f, .0400f}, {.4400f, .0480f}}, 2, true), .0210f, .0110f, 3);
+  b.st = blue;
+  b.turned({{-.0600f, 0}, {-.0600f, .0120f}, {-.0560f, .0150f}, {.1360f, .0150f}, {.1400f, .0158f}, {.2100f, .0136f}, {.7600f, .0096f}, {.7600f, .0136f}, {.7960f, .0142f}, {.7980f, .0100f}, {.8060f, .0100f}, {.8080f, .0142f}, {.8480f, .0142f}, {.8520f, .0120f}, {.8520f, .0060f}}, .0740f, 16);
+  b.bore(.8510f, .0740f, .0060f, 12);
+  b.lay(.0620f, .0790f, .0320f, .0080f, .0151f);
+  b.st = bright;
+  b.lay(.0500f, .0790f, .0180f, .0060f, .0155f);
+  b.st = blue;
+  guard({{-.0020f, .0290f}, {.0000f, .0100f}, {.0120f, .0030f}, {.0380f, .0040f}, {.0480f, .0290f}});
+  trigger(.0220f, .0300f);
+  b.st = coat;
+  b.turned({{-.1020f, .0180f}, {-.1020f, .0218f}, {-.0600f, .0218f}, {-.0540f, .0205f}, {-.0360f, .0140f}, {.0380f, .0140f}, {.0400f, .0170f}, {.0840f, .0170f}, {.0860f, .0140f}, {.1700f, .0140f}, {.2060f, .0236f}, {.2120f, .0250f}, {.2740f, .0258f}, {.2740f, .0225f}, {.2600f, .0225f}}, .1300f, 20);
+  b.cyl({.0620f, 0, .1440f}, {.0620f, 0, .1600f}, .0105f, .0100f, 12);
+  b.cyl({.0620f, -.0140f, .1300f}, {.0620f, -.0310f, .1300f}, .0105f, .0100f, 12);
+  for (float x : {-.0060f, .1240f}) {
+    b.plate({{x - .010f, .0860f}, {x + .010f, .0860f}, {x + .010f, .1180f}, {x - .010f, .1180f}}, .0085f, .0020f);
+    b.turned({{x - .009f, .0142f}, {x - .009f, .0164f}, {x + .009f, .0164f}, {x + .009f, .0142f}}, .1300f, 16);
+  }
+  b.st = glass;
+  b.turned({{.2600f, .0226f}, {.2640f, 0}}, .1300f, 18);
+  b.turned({{-.0990f, 0}, {-.0970f, .0182f}}, .1300f, 16);
+  b.st = coat;  // a bipod folded forward
+  for (int s = -1; s <= 1; s += 2) b.cyl({.4060f, s * .0130f, .0360f}, {.6100f, s * .0170f, .0440f}, .0046f, .0046f, 8), b.ball({.6120f, s * .0170f, .0441f}, {.0075f, .0060f, .0060f}, 8, 5);
+  b.box({.4040f, 0, .0380f}, {.0120f, .0165f, .0060f});
+  b.st = rubber;
+  b.plate({{-.3440f, .0730f}, {-.3520f, -.0400f}, {-.3660f, -.0370f}, {-.3600f, .0690f}}, .0205f, .0050f, 2);
+  done(WP_SNIPER, BODY);
+  b.st = bright;
+  b.turned({{-.0800f, 0}, {-.0800f, .0095f}, {-.0600f, .0100f}, {-.0200f, .0100f}}, .0740f, 12);
+  b.cyl({-.0480f, -.0060f, .0740f}, {-.0540f, -.0420f, .0560f}, .0046f, .0042f, 8);
+  b.st = blue;
+  b.ball({-.0548f, -.0480f, .0530f}, {.0094f, .0094f, .0094f}, 12, 8);
+  done(WP_SNIPER, SLIDE);
+  magazine(.0830f, .0290f, .0830f, -.0140f, .0580f, 0, .0112f, coat, false);
+  done(WP_SNIPER, LOAD);
+
+  // ---- what is thrown ----
+  b.X = mQuat(qaxis({0, 1, 0}, -PI / 2));
+  b.st = S(0x31372a, M_PLAIN, .58f);
+  b.turned(b.soft({{-.0300f, 0}, {-.0290f, .0130f}, {-.0180f, .0258f}, {-.0020f, .0318f}, {.0140f, .0312f}, {.0300f, .0232f}, {.0400f, .0128f}}, 3), 0, 20);
+  b.turned({{.0020f, .0318f}, {.0025f, .0328f}, {.0075f, .0328f}, {.0080f, .0318f}}, 0, 20);
+  b.st = S(0xc8a53a, M_PLAIN, .6f);
+  b.turned({{.0238f, .0272f}, {.0240f, .0278f}, {.0282f, .0252f}, {.0284f, .0246f}}, 0, 20);
+  b.st = alu;
+  b.turned({{.0380f, .0128f}, {.0500f, .0128f}, {.0520f, .0110f}, {.0620f, .0110f}, {.0640f, .0090f}, {.0640f, 0}}, 0, 8);
+  b.X = mat4();
+  b.st = S(0x4c5145, M_METAL, .46f, 0, .4f);
+  b.strip(b.soft({{-.0080f, .0640f}, {.0120f, .0655f}, {.0250f, .0600f}, {.0330f, .0420f}, {.0368f, .0180f}, {.0345f, -.0080f}, {.0290f, -.0200f}}, 3), .0060f, .0016f);
+  b.st = brass;
+  {
+    P ring;
+    for (int i = 0; i <= 16; i++) ring.push_back({-.0260f + .0120f * cosf(TAU * i / 16), .0560f + .0120f * sinf(TAU * i / 16)});
+    b.strip(ring, .0011f, .0022f, .0060f);
+  }
+  done(WP_GRENADE, BODY);
+
+  upright();
+  b.st = S(0x2c4522, M_METAL, .07f, 0, .30f);
+  b.turned(b.soft({{-.0960f, 0}, {-.0920f, .0200f}, {-.0960f, .0320f}, {-.0880f, .0350f}, {-.0880f, .0350f}, {.0320f, .0350f}, {.0540f, .0310f}, {.0720f, .0190f}, {.0880f, .0142f}, {.1240f, .0132f}, {.1240f, .0132f}, {.1260f, .0156f}, {.1360f, .0156f}, {.1380f, .0128f}, {.1380f, .0100f}}, 3), 0, 18);
+  b.st = S(0xbfb490, M_PLAIN, .85f);
+  b.turned({{-.0560f, .0352f}, {-.0555f, .0356f}, {.0155f, .0356f}, {.0160f, .0352f}}, 0, 18);
+  b.st = S(0x7a2a22, M_PLAIN, .8f);
+  b.turned({{-.0100f, .0357f}, {.0060f, .0357f}}, 0, 18);
+  b.X = mat4();
+  b.st = S(0xcdc4b0, M_CLOTH, .95f);
+  {
+    Ring rag[] = {{{0, 0, .132f}, {.0110f, 0, 0}, {0, .0110f, 0}, rgb(0xb8ac94)}, {{.002f, .001f, .150f}, {.0155f, .002f, 0}, {.001f, .0120f, 0}, rgb(0xcdc4b0)}, {{.010f, .003f, .170f}, {.0180f, 0, -.006f}, {.003f, .0085f, .002f}, rgb(0xd8d0bc)},
+                  {{.026f, .006f, .182f}, {.0080f, .002f, -.012f}, {-.002f, .0100f, .001f}, rgb(0xb8ac94)}, {{.040f, .009f, .172f}, {.0035f, .001f, -.010f}, {-.001f, .0060f, .001f}, rgb(0x6a5a48)}};
+    b.loft(rag, 5, 10);
+  }
+  done(WP_MOLOTOV, BODY);
+
+  // ---- rocket launcher: a tube that lies on the shoulder, its middle well above the grip ----
+  const Finish army = S(0x383d2c, M_PLAIN, .58f);
+  b.st = army;
+  b.turned({{-.5700f, .0640f}, {-.5700f, .0770f}, {-.5620f, .0790f}, {-.4300f, .0530f}, {.5880f, .0530f}, {.5900f, .0570f}, {.6280f, .0580f}, {.6320f, .0560f}, {.6320f, .0470f}}, .1250f, 24);
+  b.st = dark;
+  b.turned({{-.5700f, .0640f}, {-.4000f, .0470f}, {-.4000f, 0}}, .1250f, 20);
+  b.turned({{.5000f, 0}, {.5000f, .0470f}, {.6320f, .0470f}}, .1250f, 20);
+  b.st = rubber;
+  b.turned({{-.1300f, .0530f}, {-.1280f, .0600f}, {.0200f, .0600f}, {.0220f, .0530f}}, .1250f, 24);
+  b.st = S(0xd8b23a, M_PLAIN, .7f);
+  for (float x : {-.300f, .420f}) b.turned({{x, .0531f}, {x + .001f, .0536f}, {x + .021f, .0536f}, {x + .022f, .0531f}}, .1250f, 24);
+  b.st = coat;
+  b.plate({{-.0560f, .0760f}, {-.0560f, .0540f}, {-.0400f, .0400f}, {.0860f, .0400f}, {.1000f, .0560f}, {.1000f, .0760f}}, .0140f, .0030f, 2);
+  guard({{.0140f, .0410f}, {.0160f, .0180f}, {.0260f, .0100f}, {.0540f, .0100f}, {.0640f, .0200f}, {.0680f, .0410f}});
+  trigger(.0420f, .0390f);
+  b.st = poly;
+  b.plate(b.soft({{-.0360f, .0440f}, {.0140f, .0400f}, {.0080f, .0140f}, {.0010f, -.0160f}, {-.0060f, -.0400f}, {-.0120f, -.0640f}, {-.0540f, -.0600f}, {-.0480f, -.0300f}, {-.0400f, .0000f}}, 3, true), .0148f, .0070f, 3);
+  b.plate(b.soft({{.1800f, .0760f}, {.1800f, .0760f}, {.2260f, .0760f}, {.2260f, .0760f}, {.2240f, .0300f}, {.2200f, -.0100f}, {.2160f, -.0400f}, {.1880f, -.0400f}, {.1840f, .0000f}, {.1820f, .0300f}}, 3, true), .0150f, .0070f, 3);
+  b.st = coat;
+  b.plate({{.0800f, .1760f}, {.1700f, .1760f}, {.1700f, .1860f}, {.1580f, .2140f}, {.0920f, .2140f}, {.0800f, .1860f}}, .0140f, .0030f, 2, .0420f);  // the sight, on the left
+  b.st = glass;
+  b.box({.1590f, .0420f, .2010f}, {.0100f, .0090f, .0080f});
+  b.box({.0890f, .0420f, .2010f}, {.0040f, .0080f, .0070f});
+  done(WP_ROCKET, BODY);
+  auto warhead = [&] {
+    b.st = S(0x3d4430, M_PLAIN, .52f);
+    b.turned(b.soft({{-.3000f, 0}, {-.3000f, .0240f}, {-.3000f, .0240f}, {-.0200f, .0240f}, {.0200f, .0260f}, {.0560f, .0420f}, {.0900f, .0450f}, {.1300f, .0430f}, {.2100f, .0270f}, {.2700f, .0100f}, {.2780f, .0050f}, {.2780f, .0050f}, {.2860f, 0}}, 3), 0, 18);
+    b.st = S(0xb8352a, M_PLAIN, .55f);
+    b.turned({{.0950f, .0452f}, {.0955f, .0458f}, {.1095f, .0452f}, {.1100f, .0444f}}, 0, 18);
+    b.st = steel;
+    b.turned({{.2650f, .0125f}, {.2820f, .0100f}, {.3000f, .0065f}, {.3000f, 0}}, 0, 10);
+  };
+  warhead();
+  b.X = mTrans({.4200f, 0, .1250f});
+  m.clear();
+  warhead();
+  done(WP_ROCKET, LOAD);
+  warhead();
+  b.st = steel;
+  b.box({-.2700f, 0, 0}, {.0350f, .0620f, .0013f});
+  b.box({-.2700f, 0, 0}, {.0350f, .0013f, .0620f});
+  if (!far_) rocket.upload(m);
+}
+// Brings a hand to a thing: the middle of its palm to a point, facing palm, its fingers running along fingers. The arm is bent until it does. Returns how far off the
+// hand stays where the arm is too short, in metres.
+static float seatHand(Skel &k, int q, vec3 at, vec3 palm, vec3 fingers) {
+  const int S0 = q ? J_SHR : J_SHL;
+  vec3 *j = k.j;
+  const vec3 pole = j[S0 + 1] - (j[S0] + j[S0 + 2]) * .5f + vec3{0, -.02f, 0};
+  const float a = len(j[S0 + 1] - j[S0]), b = len(j[S0 + 2] - j[S0 + 1]);
+  palm = norm(palm);
+  const vec3 want = at - norm(projPlane(fingers, palm)) * .066f - palm * .014f;
+  vec3 ha = want;
+  j[S0 + 1] = ik2(j[S0], ha, a, b, pole);
+  j[S0 + 2] = ha, j[q ? J_PMR : J_PML] = ha + palm * .112f;
+  return len(ha - want);
+}
+// Where the weapon is that somebody holds. aim: where a gun points (its length: how much), else it lies along the forearm, or a long one towards the hand in front.
+// grip: where the pose has put it, if it says so. Then the hands are brought to the gun, wherever the pose had left them. False: nothing in his hands.
+static bool holding(Skel &k, int item, vec3 aim, vec3 grip, mat4 &X, Grasp &g) {
+  const int w = item & IT_KIND;
+  if (w <= 0 || w >= WP_N) return false;
+  const bool left = item & IT_LEFT;
+  const vec3 h = k.j[left ? J_HAL : J_HAR], fd = norm(h - k.j[left ? J_ELL : J_ELR]);
+  vec3 pm = k.j[left ? J_PML : J_PMR] - h;
+  if (len(pm) < .05f) pm = restPalm(fd, cross(norm(k.j[J_CHEST] - k.j[J_PELVIS]), norm(k.j[J_SHR] - k.j[J_SHL])), {0, 1, 0}, left ? 0 : 1);
+  pm = norm(pm);
+  vec3 x = projPlane(fd, pm);
+  if (len(x) < .1f) return false;
+  x = norm(x);
+  vec3 z = cross(left ? pm : -pm, x), o = h + x * .075f + pm * .028f;
+  const float aimed = sat(len(aim));
+  if (isGun(w)) {
+    const vec3 to = k.j[J_HAL] - h;
+    if (longGun(w) && !(item & IT_BUSY) && len(to) > .08f && len(to) < .55f && aimed < .9f) {
+      x = norm(to + vec3{0, .05f, 0});
+      z = norm(projPlane({0, 1, 0}, x) + vec3{0, .01f, 0});
+      o = h + pm * .028f;
+    }
+    if (aimed > .1f) {
+      x = norm(lerp(x, norm(aim), aimed));
+      z = norm(projPlane({0, 1, 0}, x));
+      o = lerp(o, dot(grip, grip) > 0 ? grip : h + fd * .06f + pm * .028f, aimed);
+    }
+  }
+  X = w == WP_DECK ? frame(z, cross(x, z), x, o + z * .26f) : frame(x, cross(z, x), z, o);  // the board by its tail
+  const Armory::Hold &q = Armory::hold(w);
+  auto seat = [&](int s, vec3 at, vec3 palm, vec3 fingers) {
+    g.off[s] = seatHand(k, s, xform(X, at), xdir(X, palm), xdir(X, fingers));
+    g.on[s] = true, g.way[s] = xdir(X, fingers);
+  };
+  if (longGun(w) && !left) seat(1, {-.016f, -.016f, -.010f}, {.12f, 1, 0}, {1, -.12f, w == WP_SHOTGUN ? .45f : .12f});
+  if (dot(q.palm, q.palm) > 0 && !(item & (IT_BUSY | IT_LEFT)) && (longGun(w) || aimed > .6f)) seat(0, q.at + q.way * ((item >> 8 & 255) / 255.f * (w == WP_SHOTGUN)), q.palm, q.fingers);
+  return true;
+}
+// Draws what holding() has placed, with the light of a shot, and the magazine that is on its way in the other hand.
+static void showItem(const Skel &k, const mat4 &X, int item, float away, bool lit) {
+  const int w = item & IT_KIND;
+  armory.make();
+  if (w == WP_DECK) return;  // the board has its own mesh
+  armory.draw(w, X, (item >> 8 & 255) / 255.f, item & IT_OUT, away);
+  if (item & IT_HELD) {
+    const vec3 ha = k.j[J_HAL], pm = norm(k.j[J_PML] - ha), fd = norm(ha - k.j[J_ELL]);
+    mat4 Y = X * mTrans(-Armory::hold(w).load);
+    const vec3 to = ha + fd * .07f + pm * .024f - xform(Y, Armory::hold(w).load);
+    Y.m[12] += to.x, Y.m[13] += to.y, Y.m[14] += to.z;
+    if (armory.part[w][Armory::LOAD][0].n) R.inst(&armory.part[w][Armory::LOAD][0], Y);
+  }
+  if (w == WP_MOLOTOV && lit) R.light(xform(X, {.03f, 0, .22f}), vec3{1, .55f, .2f} * 1.4f, 3);
+  if (item & IT_FLASH) R.light(xform(X, {ARMS[w].tip - .07f, 0, Armory::hold(w).bore}), vec3{1, .72f, .35f} * (longGun(w) ? 6.f : 4.f), longGun(w) ? 5.f : 3.6f);
+}
 
 // The player, as every other system sees them. p, v and yaw are right in every mode.
 struct Hero {
@@ -50261,7 +51012,11 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     if (d.mesh < 0 || len(d.p - vw.eye) > 130) continue;
     mat4 X = mTrans(d.p) * mQuat(d.q);
     if (d.mesh >= 1000) {
-      if (gArms[d.mesh - 1000].n) R.inst(&gArms[d.mesh - 1000], X);
+      armory.make();
+      if (d.mesh - 1000 == WP_ROCKET)
+        R.inst(&armory.rocket, X);
+      else
+        armory.draw(d.mesh - 1000, X);
       continue;
     }
     if (R.thin = 0; vw.live && len(d.p - vw.eye) < 16) {
@@ -58627,7 +59382,7 @@ struct Player {
     if (hero.mode != PM_FOOT) return (s.spread + bloom) * (len(hero.v) > 18 ? 2.4f : 1.7f);  // everything shakes
     return (s.spread * (restT > .5f ? .6f : 1) + bloom) * (1 + 2 * choke) * (act == A_AIR ? 2.2f : 1 + .8f * sat(len(hv) / 2.6f)) * (sneaking ? .7f : 1);
   }
-  vec3 muzzle() const { return (hero.mode == PM_FOOT ? sk.j[J_HAR] : armAt()) + aimDir * ARMS[hero.weapon].tip + vec3{0, .08f, 0}; }
+  vec3 muzzle() const { return (hero.mode == PM_FOOT ? sk.j[J_HAR] : armAt()) + aimDir * ARMS[hero.weapon].tip + vec3{0, Armory::hold(hero.weapon).bore, 0}; }
   vec3 pitchOf() const {  // the speed a thing leaves his hand with: where he looks, and a little above
     return norm((hero.mode == PM_BOARD ? aimDir : camDir) + vec3{0, .17f, 0}) * (hero.weapon == WP_MOLOTOV ? 15.5f : 18.f) + (hero.mode == PM_FOOT ? hv * .5f : hero.v);
   }
@@ -60135,7 +60890,7 @@ struct Player {
   // ---- the picture of him ----
   float showW = 0, loadW = 0, back = 0;  // showW: how far the gun is up, aimed or being loaded. back: how far its moving part is
   vec3 showDir{1, 0, 0}, gripAt;
-  bool busyL = false;  // the left hand is not where it holds the gun
+  bool busyL = false, outL = false, heldL = false;  // the left hand is not where it holds the gun; the magazine is out, and in that hand
   static vec3 along(float u, std::initializer_list<std::pair<float, vec3>> k) {  // from place to place, softly
     const std::pair<float, vec3> *a = k.begin();
     for (const auto &b : k) {
@@ -60153,7 +60908,7 @@ struct Player {
     loadW = damp(loadW, (load || w == WP_ROCKET) && aimW < .6f ? 1.f : 0.f, 9, dt);
     showW = std::max(aimW, loadW);
     back = 0;
-    busyL = false;
+    busyL = outL = heldL = false;
     gripAt = {0, 0, 0};
     if (showW < .02f) return;
     const float u = !load ? 0 : shells ? fmodf(loadT, s.reload) / s.reload : loadT / s.reload, low = !load ? 0 : shells ? smooth(0, .3f, loadT) : smooth(0, .12f, u) * smooth(1, .84f, u);
@@ -60169,10 +60924,12 @@ struct Player {
       reachTo(o, 0, h, -up * .8f - rt * .6f, showW, rt * .11f);
       back = smooth(.76f, .85f, u) * smooth(.90f, .87f, u);
       busyL = u > .04f && u < .97f;
+      outL = u > .11f && u < .60f, heldL = u > .11f && u < .60f && (u < .33f || u > .39f);  // the empty one goes into the pocket and a full one comes out of it
     } else if (load) {
       const vec3 port = g + d * .10f - up * .02f - rt * .02f;
       reachTo(o, 0, along(u, {{0, belt}, {.18f, belt}, {.55f, port - d * .03f - up * .03f}, {.72f, port + d * .05f}, {1, belt}}), -up * .8f - rt * .6f, showW * smooth(0, .15f, loadT), up * .11f);
       busyL = true;
+      heldL = u > .16f && u < .70f;
     } else if (shells && cockT < .4f) {
       back = smooth(.02f, .12f, cockT) * smooth(.28f, .17f, cockT);
       reachTo(o, 0, rest - d * (.105f * back), -up * .8f - rt * .6f, showW, up * .1f + rt * .05f);
@@ -60181,6 +60938,8 @@ struct Player {
       back = smooth(.20f, .32f, cockT) * smooth(.52f, .40f, cockT);
       reachTo(o, 1, along(cockT, {{0, g}, {.10f, knob}, {.18f, over_}, {.32f, over_ - d * .075f}, {.40f, over_ - d * .075f}, {.52f, over_}, {.60f, knob}, {.74f, g}}), -up * .9f + rt * .6f, showW, -rt * .11f);
     }
+    if (!load && (w == WP_PISTOL || w == WP_SMG)) back = std::max(back, smooth(0, .012f, restT) * smooth(.085f, .035f, restT));  // the shot itself throws the slide back
+    if (!load && w == WP_REVOLVER && restT < .5f) back = smooth(.05f, .20f, restT);                                      // the next chamber comes round
   }
   void throwPose(BodyIn &o) {
     const vec3 F = yawDir(hero.yaw), U{0, 1, 0}, rt = cross(F, U), d = norm(flat(aimDir) + U * .1f);
@@ -60441,7 +61200,7 @@ struct Player {
   bool inHand() const { return hero.mode == PM_FOOT && act != A_CLIMB && act != A_VAULT && act != A_FENCE && throwT <= .11f; }  // what he carries shows
   mutable bool put = false;  // the board is with the car or strapped to the bike, and stays there when he is thrown off
   bool carried(vec3 &p, quat &q) const {
-    if (hero.weapon == WP_DECK && inHand()) return false;  // drawItem has it
+    if (hero.weapon == WP_DECK && inHand()) return false;  // it is drawn like a weapon
     if (hero.riding())
       put = true;
     else if (hero.mode != PM_RAGDOLL)
@@ -60462,322 +61221,17 @@ struct Player {
   }
 
   // ---- drawing, from the snapshot only ----
-  // Barrel along x, z up, the grip at the origin. gMoving: pump, bolt or what sits in the tube, drawn separately because it moves or may be missing.
-  void makeGuns() {
-    Mesh m;
-    MB b(&m);
-    const Finish steel = S(0x23252a, M_METAL, .38f, 0, .5f), dark = S(0x17181b, M_PLAIN, .7f), grey = S(0x3a3d44, M_METAL, .30f, 0, .7f), nickel = S(0x747b84, M_METAL, .22f, 0, .85f),
-                wood = S(0x6a3d20, M_WOOD, .40f), green = S(0x3a4030, M_PLAIN, .75f), glass = S(0x20364a, M_METAL, .08f, 0, .4f), brass = S(0xb08a3c, M_METAL, .3f, 0, .9f);
-    auto fresh = [&] {
-      m.clear();
-      b.X = mat4();
-    };
-    auto tilt = [&](vec3 at, float a) { b.X = mTrans(at) * mQuat(qaxis({0, 1, 0}, a)); };  // a: nose down
-    auto guard = [&](float x) {  // trigger and the bow around it
-      b.box({x, 0, .025f}, {.022f, .003f, .003f});
-      b.box({x + .021f, 0, .036f}, {.003f, .003f, .013f});
-      b.box({x - .002f, 0, .038f}, {.0025f, .002f, .010f});
-    };
-    b.st = S(0xb98a4e, M_WOOD, .45f);
-    Ring w[] = {{{0, 0, -.13f}, {.017f, 0, 0}, {0, .017f, 0}, rgb(0x3a2a1c)}, {{0, 0, -.115f}, {.014f, 0, 0}, {0, .014f, 0}, rgb(0x2a2422)},
-                {{0, 0, .12f}, {.014f, 0, 0}, {0, .014f, 0}, rgb(0x2a2422)},  {{0, 0, .13f}, {.0145f, 0, 0}, {0, .0145f, 0}, rgb(0xc09a5e)},
-                {{0, 0, .40f}, {.024f, 0, 0}, {0, .024f, 0}, rgb(0xc8a468)},  {{0, 0, .62f}, {.032f, 0, 0}, {0, .032f, 0}, rgb(0xcfae72)},
-                {{0, 0, .70f}, {.030f, 0, 0}, {0, .030f, 0}, rgb(0xcfae72)},  {{0, 0, .715f}, {.012f, 0, 0}, {0, .012f, 0}, rgb(0xcfae72)}};
-    for (auto &r_ : w) {
-      r_.mat = M_PLAIN;
-      r_.rough = .45f;
-    }
-    b.loft(w, 8, 12);
-    gArms[WP_BAT].upload(m);
-
-    fresh();  // built along z, the thumb side of the fist, like the bat
-    b.st = dark;
-    b.roundBox({0, 0, -.02f}, {.0135f, .0095f, .062f}, .005f);
-    b.st = steel;
-    b.roundBox({0, 0, .046f}, {.021f, .012f, .005f}, .002f);
-    b.st = nickel;
-    Ring blade[] = {{{0, 0, .050f}, {.0130f, 0, 0}, {0, .0018f, 0}, rgb(0xb4bac2)}, {{0, 0, .140f}, {.0135f, 0, 0}, {0, .0016f, 0}, rgb(0xc4cad2)},
-                    {{-.0035f, 0, .180f}, {.0092f, 0, 0}, {0, .0012f, 0}, rgb(0xc4cad2)}, {{-.0110f, 0, .208f}, {.0010f, 0, 0}, {0, .0006f, 0}, rgb(0xd0d6de)}};
-    for (auto &r_ : blade) r_.mat = M_METAL, r_.rough = .18f;
-    b.loft(blade, 4, 10);
-    gArms[WP_KNIFE].upload(m);
-
-    fresh();
-    b.st = S(0x4a3a30, M_METAL, .55f, 0, .6f);
-    b.cyl({0, 0, -.10f}, {0, 0, .30f}, .0095f, .0095f, 10);
-    b.cyl({0, 0, .295f}, {.052f, 0, .345f}, .0105f, .0105f, 10);
-    b.st = grey;
-    b.cyl({.045f, 0, .338f}, {.080f, 0, .370f}, .0165f, .0165f, 6);
-    b.box({0, 0, -.115f}, {.004f, .013f, .022f});
-    gArms[WP_TIRE].upload(m);
-
-    fresh();
-    b.st = steel;
-    b.roundBox({.055f, 0, .062f}, {.095f, .012f, .017f}, .004f);
-    b.st = grey;
-    b.roundBox({.052f, 0, .078f}, {.100f, .0115f, .011f}, .003f);
-    b.cyl({.14f, 0, .070f}, {.158f, 0, .070f}, .006f, .006f, 8);
-    b.st = dark;
-    b.box({.085f, 0, .081f}, {.022f, .0118f, .0045f});
-    tilt({-.012f, 0, 0}, .22f);
-    b.roundBox({0, 0, -.008f}, {.021f, .0135f, .058f}, .005f);
-    b.X = mat4();
-    b.st = steel;
-    guard(.045f);
-    b.box({.142f, 0, .092f}, {.004f, .002f, .004f});
-    b.box({-.042f, 0, .092f}, {.005f, .007f, .004f});
-    gArms[WP_PISTOL].upload(m);
-
-    fresh();
-    b.st = nickel;
-    b.roundBox({.030f, 0, .062f}, {.060f, .0125f, .026f}, .005f);
-    b.cyl({.085f, 0, .078f}, {.258f, 0, .078f}, .0112f, .0106f, 14);
-    b.box({.172f, 0, .0915f}, {.084f, .0032f, .0045f});
-    b.box({.158f, 0, .060f}, {.068f, .0052f, .0065f});
-    b.box({.248f, 0, .101f}, {.007f, .002f, .0065f});
-    b.box({-.026f, 0, .096f}, {.007f, .006f, .005f});
-    b.st = S(0x5a616a, M_METAL, .26f, 0, .8f);
-    b.cyl({.006f, 0, .064f}, {.070f, 0, .064f}, .0238f, .0238f, 6);  // six flats: the drum
-    b.cyl({.014f, 0, .064f}, {.060f, 0, .064f}, .0245f, .0245f, 16);
-    b.box({-.036f, 0, .092f}, {.006f, .004f, .013f});
-    guard(.046f);
-    b.st = wood;
-    tilt({-.030f, 0, .004f}, .42f);
-    b.roundBox({0, 0, -.018f}, {.021f, .0145f, .060f}, .009f);
-    b.X = mat4();
-    gArms[WP_REVOLVER].upload(m);
-
-    fresh();
-    b.st = S(0x1f2125, M_METAL, .45f, 0, .5f);
-    b.roundBox({.09f, 0, .075f}, {.155f, .018f, .030f}, .006f);
-    b.st = S(0x2c2f35, M_METAL, .35f, 0, .6f);
-    b.cyl({.24f, 0, .080f}, {.36f, 0, .080f}, .010f, .010f, 10);
-    b.cyl({.31f, 0, .080f}, {.365f, 0, .080f}, .014f, .014f, 10);
-    b.box({.10f, .0182f, .082f}, {.045f, .001f, .010f});
-    b.st = S(0x141518, M_PLAIN, .7f);
-    b.roundBox({0, 0, -.005f}, {.021f, .014f, .058f}, .005f);
-    b.roundBox({.165f, 0, .030f}, {.034f, .017f, .022f}, .006f);
-    b.st = S(0x2a2c31, M_METAL, .4f, 0, .5f);
-    tilt({.085f, 0, 0}, -.14f);
-    b.roundBox({0, 0, -.045f}, {.017f, .011f, .095f}, .003f);
-    b.X = mat4();
-    b.st = S(0x1b1d21, M_METAL, .5f, 0, .4f);
-    b.box({-.13f, 0, .088f}, {.070f, .006f, .006f});
-    b.box({-.13f, 0, .050f}, {.070f, .005f, .005f});
-    b.roundBox({-.205f, 0, .055f}, {.008f, .014f, .050f}, .004f);
-    b.box({.20f, 0, .112f}, {.004f, .003f, .008f});
-    b.box({-.02f, 0, .112f}, {.008f, .008f, .007f});
-    gArms[WP_SMG].upload(m);
-
-    fresh();  // pump shotgun
-    b.st = steel;
-    b.roundBox({.055f, 0, .072f}, {.118f, .0165f, .033f}, .007f);
-    b.cyl({.165f, 0, .089f}, {.68f, 0, .089f}, .0128f, .0124f, 14);
-    b.cyl({.165f, 0, .057f}, {.60f, 0, .057f}, .0132f, .0132f, 12);
-    b.st = grey;
-    b.cyl({.598f, 0, .057f}, {.618f, 0, .057f}, .0150f, .0140f, 12);
-    b.box({.612f, 0, .073f}, {.007f, .006f, .019f});
-    b.box({.10f, .0168f, .080f}, {.042f, .0012f, .010f});
-    b.st = brass;
-    b.ball({.672f, 0, .1035f}, {.0035f, .0035f, .0035f}, 8, 5);
-    b.st = steel;
-    guard(.052f);
-    b.st = wood;
-    tilt({-.034f, 0, .022f}, .62f);
-    b.roundBox({0, 0, -.012f}, {.021f, .0145f, .052f}, .009f);
-    tilt({-.205f, 0, .044f}, -.16f);
-    b.roundBox({0, 0, 0}, {.155f, .0155f, .030f}, .011f);
-    b.st = dark;
-    b.roundBox({-.158f, 0, -.002f}, {.008f, .0165f, .036f}, .004f);
-    b.X = mat4();
-    gArms[WP_SHOTGUN].upload(m);
-    fresh();
-    b.st = wood;
-    b.roundBox({.300f, 0, .056f}, {.088f, .0215f, .0215f}, .010f);
-    b.st = S(0x4a2a16, M_WOOD, .5f);
-    for (int i = 0; i < 7; i++) b.roundBox({.240f + i * .020f, 0, .056f}, {.0035f, .0228f, .0228f}, .010f);
-    gMoving[WP_SHOTGUN].upload(m);
-
-    fresh();  // rifle: a plain modern shape of nobody's make
-    b.st = steel;
-    b.roundBox({.055f, 0, .070f}, {.135f, .0165f, .030f}, .006f);
-    b.roundBox({.020f, 0, .104f}, {.085f, .010f, .008f}, .004f);
-    b.cyl({.36f, 0, .078f}, {.60f, 0, .078f}, .0088f, .0088f, 12);
-    b.st = grey;
-    b.cyl({.595f, 0, .078f}, {.665f, 0, .078f}, .0125f, .0115f, 10);
-    b.box({.455f, 0, .098f}, {.006f, .0045f, .020f});
-    b.box({.455f, 0, .121f}, {.0035f, .002f, .006f});
-    b.box({-.060f, 0, .118f}, {.010f, .008f, .008f});
-    b.st = dark;
-    b.roundBox({.275f, 0, .075f}, {.098f, .0205f, .0225f}, .009f);
-    for (int i = 0; i < 6; i++) b.box({.200f + i * .030f, 0, .075f}, {.0035f, .0212f, .0232f});
-    tilt({-.016f, 0, .012f}, .30f);
-    b.roundBox({0, 0, -.022f}, {.0195f, .0135f, .056f}, .008f);
-    tilt({.098f, 0, .010f}, -.10f);
-    b.st = steel;
-    b.roundBox({0, 0, -.018f}, {.0225f, .0115f, .062f}, .004f);
-    tilt({.112f, 0, -.062f}, -.34f);
-    b.roundBox({.006f, 0, -.030f}, {.0220f, .0113f, .050f}, .004f);
-    b.X = mat4();
-    guard(.040f);
-    b.st = dark;
-    b.cyl({-.080f, 0, .074f}, {-.215f, 0, .074f}, .0135f, .0135f, 10);
-    b.roundBox({-.248f, 0, .058f}, {.060f, .0150f, .038f}, .009f);
-    b.roundBox({-.310f, 0, .052f}, {.007f, .0160f, .050f}, .004f);
-    gArms[WP_RIFLE].upload(m);
-
-    fresh();  // long rifle with a telescope
-    b.st = steel;
-    b.roundBox({.060f, 0, .066f}, {.120f, .0150f, .022f}, .006f);
-    b.cyl({.17f, 0, .074f}, {.80f, 0, .074f}, .0118f, .0090f, 14);
-    b.st = grey;
-    b.cyl({.795f, 0, .074f}, {.865f, 0, .074f}, .0145f, .0145f, 12);
-    b.st = green;
-    b.roundBox({.250f, 0, .050f}, {.190f, .0195f, .021f}, .010f);
-    tilt({-.020f, 0, .022f}, .55f);
-    b.roundBox({0, 0, -.020f}, {.020f, .0145f, .052f}, .009f);
-    tilt({-.215f, 0, .044f}, -.10f);
-    b.roundBox({0, 0, 0}, {.165f, .0165f, .032f}, .012f);
-    b.roundBox({-.020f, 0, .034f}, {.070f, .0125f, .014f}, .007f);
-    b.st = dark;
-    b.roundBox({-.170f, 0, -.004f}, {.009f, .0175f, .042f}, .004f);
-    b.X = mat4();
-    b.roundBox({.075f, 0, .028f}, {.034f, .0110f, .024f}, .004f);
-    guard(.030f);
-    b.cyl({-.045f, 0, .128f}, {.190f, 0, .128f}, .0135f, .0135f, 14);
-    b.cyl({.185f, 0, .128f}, {.250f, 0, .128f}, .0165f, .0235f, 16);
-    b.cyl({-.085f, 0, .128f}, {-.040f, 0, .128f}, .0205f, .0165f, 16);
-    b.cyl({.070f, 0, .138f}, {.070f, 0, .158f}, .0085f, .0085f, 10);
-    b.cyl({.070f, .010f, .128f}, {.070f, .030f, .128f}, .0085f, .0085f, 10);
-    b.st = grey;
-    for (float x : {.010f, .130f}) b.box({x, 0, .104f}, {.009f, .0085f, .016f});
-    b.st = glass;
-    b.cyl({.2505f, 0, .128f}, {.2515f, 0, .128f}, .0205f, .0205f, 16);
-    b.cyl({-.0865f, 0, .128f}, {-.0855f, 0, .128f}, .0175f, .0175f, 16);
-    b.st = grey;
-    for (float q : {-1.f, 1.f}) b.cyl({.42f, q * .012f, .038f}, {.62f, q * .016f, .044f}, .0042f, .0042f, 6);
-    gArms[WP_SNIPER].upload(m);
-    fresh();
-    b.st = nickel;
-    b.cyl({-.030f, 0, .076f}, {.020f, 0, .076f}, .0075f, .0075f, 8);
-    b.cyl({-.020f, -.010f, .076f}, {-.030f, -.048f, .058f}, .0042f, .0042f, 6);
-    b.ball({-.031f, -.052f, .056f}, {.0088f, .0088f, .0088f}, 10, 6);
-    gMoving[WP_SNIPER].upload(m);
-
-    fresh();
-    b.st = S(0x3b4a2c, M_PLAIN, .62f);
-    b.ball({0, 0, .012f}, {.031f, .031f, .038f}, 16, 10);
-    b.st = S(0x2f3b24, M_PLAIN, .7f);
-    for (int i = 0; i < 3; i++) b.cyl({0, 0, -.012f + i * .022f}, {0, 0, -.009f + i * .022f}, i == 1 ? .0318f : .0275f, i == 1 ? .0318f : .0275f, 16);
-    b.st = grey;
-    b.cyl({0, 0, .046f}, {0, 0, .066f}, .0115f, .0100f, 10);
-    b.box({.020f, 0, .052f}, {.012f, .0060f, .0022f});
-    tilt({.034f, 0, .030f}, 1.3f);
-    b.box({0, 0, 0}, {.026f, .0062f, .0018f});
-    b.X = mat4();
-    b.st = brass;
-    b.cyl({-.012f, -.002f, .060f}, {-.012f, .002f, .060f}, .0110f, .0110f, 12);
-    gArms[WP_GRENADE].upload(m);
-
-    fresh();
-    b.st = S(0x5a7a34, M_METAL, .10f, 0, .15f);
-    b.cyl({0, 0, -.095f}, {0, 0, .045f}, .0345f, .0345f, 16);
-    b.cyl({0, 0, .045f}, {0, 0, .085f}, .0345f, .0150f, 16);
-    b.cyl({0, 0, .085f}, {0, 0, .140f}, .0145f, .0135f, 12);
-    b.st = S(0xd9cfa8, M_PLAIN, .8f);
-    b.cyl({0, 0, -.060f}, {0, 0, .015f}, .0352f, .0352f, 16, false);
-    b.st = S(0xcfc6b4, M_CLOTH, .95f);
-    b.cyl({0, 0, .136f}, {.006f, .004f, .175f}, .0130f, .0165f, 8);
-    b.cyl({.006f, .004f, .172f}, {.030f, .010f, .190f}, .0140f, .0050f, 8);
-    gArms[WP_MOLOTOV].upload(m);
-
-    fresh();  // the tube rests on the shoulder: its middle is well above the grip
-    b.st = S(0x4a5238, M_PLAIN, .6f);
-    b.cyl({-.42f, 0, .125f}, {.60f, 0, .125f}, .050f, .050f, 18, false);
-    b.cyl({-.42f, 0, .125f}, {.60f, 0, .125f}, .0455f, .0455f, 18, false);
-    b.cyl({-.56f, 0, .125f}, {-.42f, 0, .125f}, .074f, .051f, 18, false);
-    b.st = dark;
-    b.cyl({.585f, 0, .125f}, {.625f, 0, .125f}, .0575f, .0575f, 18, false);
-    b.cyl({-.10f, 0, .125f}, {.10f, 0, .125f}, .0530f, .0530f, 18, false);
-    b.cyl({-.40f, 0, .125f}, {-.40f, 0, .1255f}, .0450f, .0450f, 18);
-    tilt({0, 0, .020f}, .20f);
-    b.roundBox({0, 0, -.012f}, {.020f, .0145f, .058f}, .008f);
-    tilt({.20f, 0, .024f}, .05f);
-    b.roundBox({0, 0, -.006f}, {.018f, .0140f, .052f}, .008f);
-    b.X = mat4();
-    b.st = steel;
-    guard(.040f);
-    b.box({.12f, .056f, .165f}, {.030f, .006f, .024f});
-    b.box({.30f, .054f, .172f}, {.003f, .004f, .020f});
-    b.st = S(0xd8b23a, M_PLAIN, .7f);
-    for (float x : {-.26f, .42f}) b.cyl({x, 0, .125f}, {x + .022f, 0, .125f}, .0508f, .0508f, 18, false);
-    gMoving[WP_ROCKET].upload(m);  // the tube is what stays in his hands
-    fresh();
-    b.st = S(0x4d5a34, M_PLAIN, .55f);
-    b.cyl({-.30f, 0, 0}, {.02f, 0, 0}, .0300f, .0300f, 14);
-    b.cyl({.02f, 0, 0}, {.06f, 0, 0}, .0300f, .0440f, 16);
-    b.cyl({.06f, 0, 0}, {.15f, 0, 0}, .0440f, .0440f, 16);
-    b.cyl({.15f, 0, 0}, {.27f, 0, 0}, .0440f, .0060f, 16);
-    b.st = S(0xb8352a, M_PLAIN, .6f);
-    b.cyl({.11f, 0, 0}, {.125f, 0, 0}, .0446f, .0446f, 16, false);
-    b.st = grey;
-    b.box({-.27f, 0, 0}, {.035f, .062f, .0015f});
-    b.box({-.27f, 0, 0}, {.035f, .0015f, .062f});
-    gArms[WP_ROCKET].upload(m);  // what flies; its middle is the origin
-  }
-  // Whatever anyone holds: a Weapon and IT_ bits. aim: where a gun points, else along the forearm, or for a long gun towards the hand in front. Police use it too.
-  void drawItem(const Skel &k, int item, vec3 aim = {0, 0, 0}, vec3 grip = {0, 0, 0}) {
-    const int w = item & IT_KIND;
-    if (w <= 0 || w >= WP_N) return;
-    if (!gArms[WP_BAT].n) makeGuns();
-    const bool left = item & IT_LEFT;
-    const vec3 h = k.j[left ? J_HAL : J_HAR], fd = norm(h - k.j[left ? J_ELL : J_ELR]);
-    vec3 pm = k.j[left ? J_PML : J_PMR] - h;
-    if (len(pm) < .05f) pm = restPalm(fd, cross(norm(k.j[J_CHEST] - k.j[J_PELVIS]), norm(k.j[J_SHR] - k.j[J_SHL])), {0, 1, 0}, left ? 0 : 1);
-    pm = norm(pm);
-    vec3 x = projPlane(fd, pm);
-    if (len(x) < .1f) return;
-    x = norm(x);
-    vec3 z = cross(left ? pm : -pm, x), o = h + x * .075f + pm * .028f;
-    if (isGun(w)) {
-      const vec3 to = k.j[J_HAL] - h;
-      if (longGun(w) && !(item & IT_BUSY) && len(to) > .08f && len(to) < .55f && len(aim) < .9f) {
-        const vec3 l = norm(to + vec3{0, .05f, 0});
-        x = l;
-        z = norm(projPlane({0, 1, 0}, x) + vec3{0, .01f, 0});
-        o = h + pm * .028f;
-      }
-      if (len(aim) > .1f) {
-        x = norm(lerp(x, norm(aim), sat(len(aim))));
-        z = norm(projPlane({0, 1, 0}, x));
-        o = lerp(o, dot(grip, grip) > 0 ? grip : h + fd * .06f + pm * .028f, sat(len(aim)));
-      }
-    }
-    const mat4 X = frame(x, cross(z, x), z, o);
-    const float back = (item >> 8 & 255) / 255.f;
-    if (w == WP_DECK) {
-      R.inst(&life.boardMesh, frame(z, cross(x, z), x, o + z * .26f));  // by the tail
-      return;
-    }
-    if (w == WP_ROCKET) {
-      R.inst(&gMoving[w], X);
-      if (!(item & IT_BUSY)) R.inst(&gArms[w], X * mTrans({.42f, 0, .125f}));
-    } else {
-      R.inst(&gArms[w], X);
-      if (gMoving[w].n) R.inst(&gMoving[w], X * mTrans({w == WP_SNIPER ? -.075f * back : -.105f * back, 0, 0}));
-    }
-    if (w == WP_MOLOTOV && len(aim) > .1f) R.light(xform(X, {.03f, 0, .22f}), vec3{1, .55f, .2f} * 1.4f, 3);
-    if (item & IT_FLASH) {
-      vec3 m = xform(X, {ARMS[w].tip, 0, .075f});
-      R.light(m, vec3{1, .72f, .35f} * (longGun(w) ? 6.f : 4.f), longGun(w) ? 5.f : 3.6f);
-    }
-  }
   void draw(MB &b, const Snap &s, const View &v) {
     if (s.flags & SNF_HIDE) return;
     bool hide = false;
     if (hide || len(v.eye - s.sk.j[J_HEAD]) < .42f) return;
-    drawPerson(b, s.sk, look, 0);
-    drawItem(s.sk, s.item, s.aim, s.grip);  // also from a car: the arm is out of the window
+    Skel k = s.sk;
+    mat4 X;
+    Grasp hold;
+    const bool has = holding(k, s.item, s.aim, s.grip, X, hold);  // also from a car: the arm is out of the window
+    drawPerson(b, k, look, 0, &hold);
+    if (has) showItem(k, X, s.item, 0, len(s.aim) > .1f);
+    if (has && (s.item & IT_KIND) == WP_DECK) R.inst(&life.boardMesh, X);
     if (s.mode != PM_CAR && s.mode != PM_BIKE && s.mode != PM_SWIM) fx.feet(s.sk, len(s.pos - v.eye));
   }
   // The way a thrown thing will take, a point every twentieth of a second, as far as where it first comes down. Returns whether it comes down at all.
@@ -60833,7 +61287,7 @@ struct Player {
       if (armW < .02f || !fits(hero.weapon) || (ARMS[hero.weapon].kind == WK_THROW && charge < 0)) return;
       const vec3 h = armAt();
       stretch(s.sk, leftArm ? 0 : 1, h, smooth(0, 1, armW));
-      s.item = hero.weapon | (leftArm ? IT_LEFT : 0) | (flashT > 0 ? IT_FLASH : 0);
+      s.item = hero.weapon | IT_BUSY | (leftArm ? IT_LEFT : 0) | (flashT > 0 ? IT_FLASH : 0);  // the other hand steers
       if (!isGun(hero.weapon)) return;
       s.aim = norm(aimDir + vec3{0, .10f * kick, 0}) * armW;
       s.grip = s.sk.j[leftArm ? J_HAL : J_HAR] + aimDir * (.055f - .03f * kick);
@@ -60851,7 +61305,7 @@ struct Player {
     s.flags = hero.mode == PM_FOOT && ground ? SNF_GROUND : 0;
     if (hero.mode == PM_RAGDOLL && rag.upT < 0) s.flags |= SNF_BAIL;
     const int w = hero.weapon;
-    s.item = inHand() ? w | (flashT > 0 ? IT_FLASH : 0) | ((w == WP_ROCKET ? hero.clip[w] <= 0 : busyL) ? IT_BUSY : 0) | (int)(255 * sat(back)) << 8 : 0;
+    s.item = inHand() ? w | (flashT > 0 ? IT_FLASH : 0) | (busyL ? IT_BUSY : 0) | (outL || (w == WP_ROCKET && hero.clip[w] <= 0) ? IT_OUT : 0) | (heldL ? IT_HELD : 0) | (int)(255 * sat(back)) << 8 : 0;
     s.aim = !inHand() ? vec3{0, 0, 0} : gunOut() ? showDir * showW : vec3{0, w == WP_MOLOTOV && charge >= 0 ? .5f : 0, 0};
     s.grip = gripAt;
     s.boardP = hero.p;
@@ -62956,9 +63410,12 @@ void Police::draw(MB &b, const Snap &s, const View &v) {
     if (L > 130 || (dot(d, f) < -3 && L > 14)) continue;
     const Look &k = faces[n.id & 63];
     Skel q = npcSkel(n, k, s);
-    drawPerson(b, q, k, lodFor(L * coarse));
+    mat4 X;
+    Grasp hold;
+    const bool has = L < 60 && holding(q, n.item, n.pose == PK_AIM ? yawDir(n.yaw) * cosf(n.a) + vec3{0, sinf(n.a), 0} : vec3{0, 0, 0}, {0, 0, 0}, X, hold);
+    drawPerson(b, q, k, lodFor(L * coarse), &hold);
     fx.feet(q, L);
-    if (L < 60) player.drawItem(q, n.item, n.pose == PK_AIM ? yawDir(n.yaw) * cosf(n.a) + vec3{0, sinf(n.a), 0} : vec3{0, 0, 0});
+    if (has) showItem(q, X, n.item, L, n.pose == PK_AIM);
   }
   for (auto &t : s.law.strip)
     if (t.half > 0 && len(t.p - v.eye) < 90)
@@ -69283,11 +69740,10 @@ struct Places {
     // One weapon, lying on its side, or upright.
     auto arm = [&](int w, const mat4 &X, bool upright = false) {
       const mat4 G = upright && ARMS[w].kind != WK_MELEE ? X * mQuat(qaxis({1, 0, 0}, -PI / 2)) : X;
-      if (gArms[w].n) R.inst(&gArms[w], w == WP_ROCKET ? G * mTrans({.42f, 0, .125f}) : G);
-      if (gMoving[w].n) R.inst(&gMoving[w], G);
+      armory.draw(w, G);
     };
     if (replay.on) return;
-    if (!gArms[WP_BAT].n) player.makeGuns();
+    armory.make();
     auto item = [&](int kind, vec3 p, float t, bool lying) {
       float h = lying ? 1.02f : .85f + .07f * sinf(t * 2.2f);
       mat4 X = mTrans(p + vec3{0, h, 0}) * mYaw(lying ? 0 : t * 1.9f);
