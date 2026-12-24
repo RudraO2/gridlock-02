@@ -1,0 +1,32 @@
+# Builds the Windows game on every change. The finished gridlock.exe hangs on the run as the artifact "gridlock-windows": one file with voices and sounds inside,
+# nothing to install. It needs a processor with AVX2 (any since about 2013) and OpenGL 4.1.
+name: windows
+on:
+  push:
+    paths: ['gridlock.cpp', 'windows/**', 'shared/**', 'voices/voices.pak', 'sounds/sounds.pak', 'tools/check.sh', 'tools/setup.sh', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true  # only the newest one is worth waiting for
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .toolchain
+          key: toolchain-${{ hashFiles('tools/setup.sh') }}
+      - name: build
+        run: |
+          bash tools/setup.sh
+          if ! bash tools/check.sh O3 > build.log 2>&1; then grep -E "error|undefined" build.log | head -9 | cut -c1-900 | sed 's/^/::error::/'; exit 1; fi
+          mv build/test.exe build/gridlock.exe
+          echo "::notice::gridlock.exe, $(stat -c %s build/gridlock.exe) bytes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gridlock-windows
+          path: build/gridlock.exe
