@@ -1,6 +1,7 @@
 // Plays the real game by script, without window, sound or graphics card, and prints or draws what happens. See lab.sh.
 #define GAME_TEST
 #include "../../gridlock.cpp"
+#include <list>
 #include <map>
 #include "screen.inc"
 #include "tests.inc"
@@ -8,11 +9,12 @@
 #include "cost.inc"
 #include "cut.inc"
 #include "ear.inc"
+#include "see.inc"
 
 int main(int n, char **a) {
   const std::string what = n > 1 ? a[1] : "";
   auto num = [&](int i, float o) { return n > i ? (float)atof(a[i]) : o; };
-  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad", "park", "tiers"};
+  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad", "park", "tiers", "see"};
   bool look = getenv("LAB_SEE") || what == "passes";
   for (auto q : LOOK) look |= what == q;
   if (look) {
@@ -55,10 +57,11 @@ int main(int n, char **a) {
   else if (what == "hear-street") lab::hearStreet();
   else if (what == "hear-trouble") lab::hearTrouble();
   else if (what == "hear-hits") lab::hearHits();
+  else if (what == "see") lab::see(n - 2, a + 2);
   else if (what == "smooth") lab::smoothness();
   else if (what == "hitch") lab::hitch(num(2, 110));
   else if (what == "cost" || what == "passes") lab::cost(n > 2 ? a[2] : nullptr);
-  else printf("lab drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hear-guns | hear-car [kind] | hear-street | hear-trouble | hear-hits | hitch [km/h] | cost [place] | passes [place]\n");
+  else printf("lab see [places] | drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hear-guns | hear-car [kind] | hear-street | hear-trouble | hear-hits | hitch [km/h] | cost [place] | passes [place]\n");
   fflush(stdout);
   W.shut();
   _exit(0);

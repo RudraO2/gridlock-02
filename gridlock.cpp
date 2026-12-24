@@ -872,12 +872,12 @@ vec2 dropRings(vec2 p,float cell,float rate){      // slope of small rings from 
   vec2 g=vec2(0.); for(int k=0;k<3;k++){ vec2 q=p/cell+float(k)*7.31; vec2 gi=floor(q); float s=h21(gi+float(k)*13.),t0=uTime*rate+s*7.,t=fract(t0); vec2 dv=(fract(q)-.5-(h22(gi+floor(t0)*3.7)-.5)*.5)*cell; float r=length(dv),x=(r-t*cell*.46)/(cell*.075);
     g+=dv/(r+1e-3)*cos(x*2.4)*exp(-x*x*.55)*(1.-t)*(1.-t)*smoothstep(.02,.22,t); } return g;
 }
-// River surface: wind waves from three layers of a slope map. Gusts wander over the water and ruffle it, and the tide draws out long smooth slicks along the stream; the short waves feel both, the long ones hardly.
-// xy: mean slope over the pixel, z: how much the slopes inside it vary, w: height
+// River surface: one picture of wind waves in three sizes, each turned a little from the wind, so that crests cross and nothing repeats. Gusts wander over the water and ruffle it, and the tide draws out long smooth slicks along the stream; the short waves feel both, the long ones hardly.
+// xy: mean slope over the pixel, z: how much the slopes inside it vary, w: height in metres
 uniform sampler2D uWave;
-vec4 river(vec2 p,float amp){ vec2 w=vec2(-.79,.61)*uTime; vec4 a=texture(uWave,(p+w*1.7)/11.),b=texture(uWave,(p.yx*vec2(1.,-1.)+w.yx*2.6)/37.+.3),c=texture(uWave,(p+w*4.1)/131.+.6); vec2 bs=vec2(-b.y,b.x);
-  float gust=smoothstep(.32,.70,nsl((p+w*2.4)*vec2(.0023,.0014),0.)),slick=smoothstep(.54,.64,nsl(vec2(p.x*.0105+.7*nsl(p*.0014+.3,1.),p.y*.0010-uTime*.0004),0.))*(1.-.65*gust),ka=.55*mix(.22,1.30,gust)*(1.-.82*slick),kb=.60*mix(.50,1.12,gust)*(1.-.50*slick),kc=.42;
-  vec2 s=a.xy*ka+bs*kb+c.xy*kc; float v=max(a.z-dot(a.xy,a.xy),0.)*ka*ka+max(b.z-dot(b.xy,b.xy),0.)*kb*kb+max(c.z-dot(c.xy,c.xy),0.)*kc*kc; return vec4(s*amp,v*amp*amp,(a.w*.25+b.w*.4+c.w*.35)*mix(.88,1.06,gust)); }
+vec4 waveLay(vec2 p,vec2 e,float L,float v,float o){ vec4 a=texture(uWave,vec2(dot(p,e)-v*uTime,dot(p,vec2(-e.y,e.x)))/L+o); return vec4(e*a.x+vec2(-e.y,e.x)*a.y,max(a.z-dot(a.xy,a.xy),0.),a.w*L/24.); }
+vec3 bite(vec2 p){ vec2 w=vec2(-.79,.61)*uTime; float gust=smoothstep(.30,.68,nsl((p+w*2.4)*vec2(.0041,.0027),0.)*.6+nsl((p+w*3.1)*.0011+.4,0.)*.4),slick=smoothstep(.54,.64,nsl(vec2(p.x*.0105+.7*nsl(p*.0014+.3,1.),p.y*.0010-uTime*.0004),0.))*(1.-.65*gust); return vec3(.66*mix(.42,1.22,gust)*(1.-.78*slick),.52*mix(.36,1.30,gust)*(1.-.84*slick),.34*mix(.75,1.1,gust)); }
+vec4 river(vec2 p,vec3 k,float amp){ vec4 a=waveLay(p,vec2(-.891,.454),24.,2.1,0.),b=waveLay(p,vec2(-.515,.857),14.6,1.6,.37),c=waveLay(p,vec2(-.743,.669),73.,3.9,.61); return vec4((a.xy*k.x+b.xy*k.y+c.xy*k.z)*amp,(a.z*k.x*k.x+b.z*k.y*k.y+c.z*k.z*k.z)*amp*amp,(a.w*k.x+b.w*k.y+c.w*k.z)*amp); }
 )GLSL";
 
 // Attributes 5..9 place an instance: rows of its matrix, paint colour (w: use it) and 1 + its row in the deformation texture. Static tiles leave them at their
@@ -1341,12 +1341,14 @@ void main(){
     vec3 deep=bed*(vec3(.16,.21,.27)*uPal[16].w+uSunCol*sh*.52*(.62+cau))*mix(vec3(1.),vec3(.66,.90,.92),clamp(dep*2.4/max(nv,.3),0.,1.)); vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,.12,0.,dl,sl); deep+=bed*dl; vec3 H=normalize(V+uSun); float s=pow(max(dot(N,H),0.),700.)*sh;
     float foam=turb*smoothstep(.42,.70,nsl(p*1.1+vec2(uTime*.23,-uTime*.19),.5)); vec3 c=deep*(1.-F)+rf*F+uSunCol*s*8.+sl; c=mix(c,vec3(.80,.84,.86)*(uPal[8].rgb*.52+uSunCol*sh*.42),foam*.72); oC=out_(c,0.); return;
   } else if(id==27){                               // big water: wind waves, a sun path, foam along the shore; colour = its body, param = how rough
-    vec2 p=vP.xz; float amp=.35+1.1*par+.25*uRain,sh=shadowAt(vP,vec3(0,1,0)); vec4 wv=river(p,amp); float shore=min(min(abs(p.x+478.),abs(p.x+1270.)),abs(p.x-1908.)); if(min(shore,0.)<0.) shore=0.; vec2 g=wv.xy; if(fg<.16){ vec4 e=texture(uWave,(p+vec2(.61,.79)*uTime*.9)/3.7+.5); float k=(1.-smoothstep(.07,.16,fg))*(.15+wv.w)*.42*amp; g+=e.xy*k; } if(uRain>.05&&fg<.12) g+=dropRings(p,.9,1.1)*.10*uRain;      // close by short ripples show that run across the wind
-    N=normalize(vec3(-g.x,1.,-g.y)); float nv=max(dot(N,V),.001),flat_=max(V.y,.001),F=.02+.98*pow(1.-max(nv,.06),5.); F*=1./(1.+wv.z*9.); vec3 R=reflect(-V,N); R.y=abs(R.y)+.02+wv.z*.6; R=normalize(R);
-    vec3 body=mix(alb,vec3(.075,.090,.078),.55)*(uPal[8].rgb*.62+uSunCol*sh*.24*max(uSun.y,0.))*mix(.85,1.22,wv.w);      // silt: the river is grey-green and lit from inside, not a black mirror
+    vec2 p=vP.xz; float amp=clamp(par*4.4-.32,.3,1.2)+.22*uRain,sh=shadowAt(vP,vec3(0,1,0)),shore=min(min(abs(p.x+478.),abs(p.x+1270.)),abs(p.x-1908.)); if(min(shore,0.)<0.) shore=0.; vec3 kw=bite(p);
+    if(hi&&fg<.12){ vec2 k=V.xz/max(V.y,.17)*(1.-smoothstep(.06,.12,fg)); for(int i=0;i<3;i++) p=mix(p,vP.xz+k*river(p,kw,amp).w,.8); }      // close by the waves stand up: the eye meets their fronts first, the troughs behind them are hidden
+    vec4 wv=river(p,kw,amp); vec2 g=wv.xy; if(fg<.08){ vec4 e=waveLay(p,vec2(-.24,.971),4.1,.72,.5); g+=e.xy*(1.-smoothstep(.03,.08,fg))*.62*kw.x*amp; } if(uRain>.05&&fg<.12) g+=dropRings(p,.9,1.1)*.10*uRain;      // close by short ripples show that run across the wind
+    N=normalize(vec3(-g.x,1.,-g.y)); N=normalize(N+V*max(.03-dot(N,V),0.)); float nv=max(dot(N,V),.001),F=.02+.98*pow(1.-max(nv,.05),5.); F*=1./(1.+wv.z*7.); vec3 R=reflect(-V,N); R.y=abs(R.y)+.01+wv.z*.6; R=normalize(R);
+    float top=smoothstep(-.10,.24,wv.w/max(amp,.3)); vec3 body=mix(alb,vec3(.066,.075,.062),.66)*(uPal[8].rgb*.60+uSunCol*sh*.24*max(uSun.y,0.))*mix(.80,1.22,top)+uSunCol*sh*vec3(.007,.015,.010)*(top*top*pow(max(dot(-V.xz,normalize(uSun.xz+1e-4)),0.),3.));      // silt: the river is grey-green and lit from inside, most of all through the crests towards the sun
      vec3 c=body*(1.-F)+envOpen(R,clamp(.12+wv.z*2.,0.,.6))*F;
     vec3 H=normalize(V+uSun); float a2=clamp(.0009+wv.z*1.1,.0009,.25); float ch=max(dot(N,H),1e-3),tn=(1.-ch*ch)/(ch*ch),D=exp(-tn/a2)/(PI*a2*ch*ch*ch*ch); c+=uSunCol*sh*min(D*.06,14.)*(.02+.98*pow(1.-max(dot(V,H),0.),5.))*max(uSun.y*2.,.12)/max(nv,.08);      // slopes inside the pixel widen the highlight, so the glitter path never sparkles
-    float fn=nsl(p*.11+uTime*vec2(.011,-.007),0.)*.6+nsl(p*.031-uTime*vec2(.004,.006),0.)*.4,lace=1.-5.*abs(nsl(p*.19+(fn-.5)*.35+uTime*vec2(.004,-.003),0.)-.5),edge=smoothstep(7.,.2,shore+(fn-.5)*7.+sin(uTime*.6+p.y*.07)*.8),fo=edge*mix(smoothstep(.35,.95,lace),.8,smoothstep(.9,.1,shore+sin(uTime*.9+p.y*.21)*.4))*smoothstep(.02,.35,lace+edge*.5); fo=max(fo,smoothstep(.70,.80,wv.w+.12*(fn-.5))*.5*par*(1.-smoothstep(.2,1.2,fg))); c=mix(c,vec3(.62,.66,.68)*(uPal[8].rgb*.55+uSunCol*sh*.35),fo*.75);
+    float fn=nsl(p*.11+uTime*vec2(.011,-.007),0.)*.6+nsl(p*.031-uTime*vec2(.004,.006),0.)*.4,lace=1.-5.*abs(nsl(p*.19+(fn-.5)*.35+uTime*vec2(.004,-.003),0.)-.5),edge=smoothstep(7.,.2,shore+(fn-.5)*7.+sin(uTime*.6+p.y*.07)*.8),fo=edge*mix(smoothstep(.35,.95,lace),.8,smoothstep(.9,.1,shore+sin(uTime*.9+p.y*.21)*.4))*smoothstep(.02,.35,lace+edge*.5); fo=max(fo,smoothstep(.27,.40,wv.w+.16*(fn-.5))*.55*smoothstep(.7,1.,amp)*smoothstep(.05,.5,lace)*(1.-smoothstep(.2,1.2,fg))); c=mix(c,vec3(.62,.66,.68)*(uPal[8].rgb*.55+uSunCol*sh*.35),fo*.75);
     vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,clamp(.12+wv.z*2.,0.,.7),0.,dl,sl); c+=sl*.5+dl*alb*.3; oC=out_(c,F*(1.-fo)*(1.-hazeAmt(vP))*step(.5,float(hi))); return;
   } else if(id==25){                               // grass: clumps, blades close by, worn paths and fallen leaves
     vec2 p=vP.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,bl=1.-smoothstep(.006,.03,fg),tu=ns(p*.71+.2),b=.5,b2=.5;      // tu: tufts a hand wide
@@ -1571,27 +1573,28 @@ in vec2 q; out vec4 o; uniform sampler2D uTex,uZ; uniform mat4 uVP; uniform vec3
 vec3 at(vec2 u,float z){ return uCam+(uFwd+uRight*(u.x*2.-1.)+uUp*(u.y*2.-1.))*z; }
 void main(){ float m=texelFetch(uTex,ivec2(gl_FragCoord.xy),0).a; if(m<.004){ o=vec4(0.); return; } float z=texelFetch(uZ,ivec2(gl_FragCoord.xy),0).r; vec3 p=at(q,z),V=normalize(uCam-p); float d=length(uCam-p); ivec2 t4=ivec2(gl_FragCoord.xy)&3; int b4=(t4.x^t4.y)&1,c4=t4.y&1,d4=((t4.x^t4.y)>>1)&1,e4=t4.y>>1; vec2 r=(vec2(b4*8+c4*4+d4*2+e4,e4*8+d4*4+c4*2+b4)+h21(gl_FragCoord.xy+7.))/16.;      // sixteen directions in every 4 x 4 pixels, which the pass that adds the reflections averages
   vec3 n; float rg;
-  if(p.y<-1.2){ vec4 w=river(p.xz,.55+.25*uRain); n=normalize(vec3(-w.x,1.,-w.y)); rg=sqrt(w.z)*.8; }      // open water
+  bool sea=p.y<-1.2||(p.y<-.2&&length(p.xz-vec2(655.,-1010.))<52.);
+  if(sea){ vec4 w=river(p.xz,bite(p.xz),(p.y<-1.2?1.:.34)+.22*uRain); n=normalize(vec3(-w.x,1.,-w.y)); n=normalize(n+V*max(.03-dot(n,V),0.)); rg=sqrt(w.z)*.8; }      // open water
   else { vec3 k=pools(p.xz); float g=nsl(p.xz*1.7,0.); vec2 b=(vec2(texture(uNoise,p.xz*2.3).b,texture(uNoise,p.zx*2.3+.4).b)-.5)*.16*(1.-k.y)/(1.+d*.05); if(uRain>.02) b+=dropRings(p.xz,.42,1.7)*.07*uRain*k.y/(1.+d*.12); n=normalize(vec3(b.x,1.,b.y)); rg=mix(mix(.34,.10+.05*g,min(k.x*1.6,1.)),.006,k.y); }
   vec3 f=normalize(vec3(-V.x,0.,-V.z)+1e-5); n=normalize(n+f*(r.x-.5)*rg*1.2+cross(f,vec3(0,1,0))*(r.y-.5)*rg*.22);                   // roughness smears along the line of sight, which is what draws lamps out into long streaks
-  vec3 R=reflect(-V,n); if(R.y<.01) R=normalize(vec3(R.x,.01,R.z)); vec3 c=p.y<-1.2?envOpen(R,.12):envAt(R,.12,p+vec3(0.,1.,0.)); float t=.12+z*.012,s0=0.,L=0.; bool hit=false,hid=false; float grow=uGrow+.06*r.x;
+  vec3 R=reflect(-V,n); if(R.y<.01) R=normalize(vec3(R.x,.01,R.z)); vec3 c=sea?envOpen(R,.12):envAt(R,.12,p+vec3(0.,1.,0.)),c0=c; float got=0.,t=.12+z*.012,s0=0.,L=0.; bool hit=false,hid=false; float grow=uGrow+.06*r.x;
   for(int i=0;i<uSteps;i++){ vec3 w=p+R*t; vec4 h=uVP*vec4(w,1.); if(h.w<.1) break; vec2 u=h.xy/h.w*.5+.5; if(min(u.x,u.y)<0.||max(u.x,u.y)>1.) break; float zz=textureLod(uZ,u,0.).r,dz=h.w-zz; if(dz>0.&&dz<.6+(t-s0)*1.5){ hit=true; L=t; break; } hid=hid||dz>0.; s0=t; t=t*grow+.10; if(t>900.) break; }
-  if(hit){ float a=s0,b=L; for(int i=0;i<5;i++){ float mt=(a+b)*.5; vec4 h=uVP*vec4(p+R*mt,1.); vec2 u=h.xy/h.w*.5+.5; if(h.w>textureLod(uZ,u,0.).r) b=mt; else a=mt; } vec4 h=uVP*vec4(p+R*b,1.); vec2 u=h.xy/h.w*.5+.5; vec2 e=smoothstep(vec2(0.),vec2(.06,.10),min(u,1.-u)); float sp=rg*b/(z+b*.6)*uRes.y*1.5; float ml=clamp(log2(max(sp,1.)),0.,5.); vec3 k=textureLod(uTex,u+(r.yx-.5)*exp2(ml)*.6/uRes,ml-1.).rgb; float l=lum(k)*uExp; k*=min(1.+uNight*4.5*smoothstep(.06,.5,l),mix(6.,1.5,smoothstep(.01,.10,rg))/max(l,1e-3)); c=mix(c,k,e.x*e.y); }        // signs are far brighter than a picture can show: their reflections say so
+  if(hit){ float a=s0,b=L; for(int i=0;i<5;i++){ float mt=(a+b)*.5; vec4 h=uVP*vec4(p+R*mt,1.); vec2 u=h.xy/h.w*.5+.5; if(h.w>textureLod(uZ,u,0.).r) b=mt; else a=mt; } vec4 h=uVP*vec4(p+R*b,1.); vec2 u=h.xy/h.w*.5+.5; vec2 e=smoothstep(vec2(0.),vec2(.06,.10),min(u,1.-u)); float sp=rg*b/(z+b*.6)*uRes.y*1.5; float ml=clamp(log2(max(sp,1.)),0.,5.); vec3 k=textureLod(uTex,u+(r.yx-.5)*exp2(ml)*.6/uRes,ml-1.).rgb; float l=lum(k)*uExp; k*=min(1.+uNight*4.5*smoothstep(.06,.5,l),mix(6.,1.5,smoothstep(.01,.10,rg))/max(l,1e-3)); got=e.x*e.y; c=mix(c,k,got); }        // signs are far brighter than a picture can show: their reflections say so
   else if(hid) c*=mix(.85,.40,uNight);           // lost behind something close: most likely a dark wall, not open sky
-  o=vec4(c*m,m); }
+  o=sea?vec4(hit?c-c0*(1.-got):vec3(0.),2.+(hit?got:hid?mix(.15,.60,uNight):0.)*m/(m+.085*(1.-m))):vec4(c*m,m); }      // water has mirrored the sky already, sharper than this can. So here only what stands before the sky counts, and how much of the picture it takes the place of: 2 + that share
 )GLSL";
 // The picture at half size, with smaller ones made from it: what reflections are read from. Alpha: strength of the mirror.
 static const char *FS_HALF = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex; void main(){ o=textureLod(uTex,q,0.); }
+in vec2 q; out vec4 o; uniform sampler2D uTex; uniform sampler2DMS uMs; void main(){ o=vec4(textureLod(uTex,q,0.).rgb,texelFetch(uMs,ivec2(gl_FragCoord.xy)*2,0).a); }      // from the same sample as the depth: beside the edge of something the mean would belong to neither
 )GLSL";
 // The sixteen directions of 4 x 4 pixels become one. Every pixel meets each direction exactly once, so no pattern is left; points beside the wet ground are
-// filled from it, so that the next pass may read between them.
+// filled from it, so that the next pass may read between them. Alpha: the share of the picture that this takes the place of, on open water only.
 static const char *FS_SSRAVG = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex,uSsr,uZ; void main(){ o=vec4(0.); if(textureLod(uTex,q,2.).a<5e-4) return; ivec2 p=ivec2(gl_FragCoord.xy),M=textureSize(uSsr,0)-1; float z=texelFetch(uZ,p,0).r; vec4 s=vec4(0.); for(int y=-1;y<3;y++)for(int x=-1;x<3;x++){ ivec2 i=clamp(p+ivec2(x,y),ivec2(0),M); vec4 t=texelFetch(uSsr,i,0); s+=t*(step(.004,t.a)/((1.+abs(texelFetch(uZ,i,0).r-z)*.6)*(1.+lum(t.rgb)*uExp*.35))); } o=vec4(s.rgb/max(s.a,1e-4),1.); }
+in vec2 q; out vec4 o; uniform sampler2D uTex,uSsr,uZ; void main(){ o=vec4(0.); if(textureLod(uTex,q,2.).a<5e-4) return; ivec2 p=ivec2(gl_FragCoord.xy),M=textureSize(uSsr,0)-1; float z=texelFetch(uZ,p,0).r; vec4 s=vec4(0.),b=s; float n=0.; for(int y=-1;y<3;y++)for(int x=-1;x<3;x++){ ivec2 i=clamp(p+ivec2(x,y),ivec2(0),M); vec4 t=texelFetch(uSsr,i,0); float w=step(.004,t.a)/((1.+abs(texelFetch(uZ,i,0).r-z)*.6)*(1.+lum(t.rgb)*uExp*.35)); if(t.a>1.5) b+=vec4(t.rgb,t.a-2.)*w,n+=w; else s+=t*w; } o=n>s.a?vec4(b.rgb/n+2e-6,b.a/n):vec4(s.rgb/max(s.a,1e-4),0.); }
 )GLSL";
 static const char *FS_SSRMIX = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uSsr;      // four reads round the point turn the squares of the mean into a soft spot, higher than wide like the streaks themselves; what lies beside the ground is empty and does not count. The strength is already in the picture and multiplies this
-void main(){ const vec2 K[4]=vec2[4](vec2(-1.4,-2.3),vec2(.4,-1.3),vec2(-1.4,.3),vec2(.4,1.3)); vec2 e=1./vec2(textureSize(uSsr,0)); vec4 s=vec4(0.); for(int i=0;i<4;i++){ vec3 c=textureLod(uSsr,q+K[i]*e,0.).rgb; s+=vec4(c,1.)*step(1e-6,c.g); } if(s.a<.5) discard; o=vec4(s.rgb/s.a,0.); }      // the mean lies half a point off
+in vec2 q; out vec4 o; uniform sampler2D uSsr; uniform sampler2DMS uMs;      // four reads round the point turn the squares of the mean into a soft spot, higher than wide like the streaks themselves; what lies beside the ground is empty and does not count. The strength is already in the picture and multiplies this
+void main(){ const vec2 K[4]=vec2[4](vec2(-1.4,-2.3),vec2(.4,-1.3),vec2(-1.4,.3),vec2(.4,1.3)); vec2 e=1./vec2(textureSize(uSsr,0)); vec4 s=vec4(0.); float n=0.; for(int i=0;i<4;i++){ vec4 c=textureLod(uSsr,q+K[i]*e,0.); float k=step(1e-6,c.g); s+=c*k; n+=k; } if(n<.5) discard; o=s/n; if(o.a>0.){ ivec2 p=ivec2(gl_FragCoord.xy); o.a*=.25*(step(.002,texelFetch(uMs,p,0).a)+step(.002,texelFetch(uMs,p,1).a)+step(.002,texelFetch(uMs,p,2).a)+step(.002,texelFetch(uMs,p,3).a)); } }      // the mean lies half a point off. It takes the place of water only, not of the pile that stands in it
 )GLSL";
 // Light scattered by the air between the eye and what it sees, half size: halos around lamps and the beams of headlights. uL: place and beam (cosine of its
 // half angle, 0 all round), colour, direction of each of the strongest lights in view.
@@ -2909,43 +2912,92 @@ struct Renderer {
     wear = makeTex(N, N, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, px.data(), true, GL_REPEAT);
     mips();
   }
-  void makeWaves() {  // tiling wind waves. RG: slope  B: slope squared, so that mip levels know how rough the water inside a pixel is  A: height
-    const int N = 256;
-    std::vector<float> g((size_t)N * N * 4, 0);
+  // Tiling wind waves that run along +x: tens of thousands of all lengths from 9 m down to a hand, each length as steep as the next, as wind makes them. Then the
+  // points are pushed together towards the crests, which makes those sharp and the valleys round. One tile is 24 m wide.
+  // RG: slope  B: slope squared, so that mip levels know how rough the water inside a pixel is  A: height in metres
+  void makeWaves() {
+    const int N = 512;
+    const float K = TAU / 24, STEEP = .034f, PUSH = 1.7f;  // STEEP: mean square of the slope
+    std::vector<vec2> f[3], tw(N);                         // height and the push along x and z, as complex numbers
+    for (int i = 0; i < N; i++) tw[i] = {cosf(TAU * i / N), sinf(TAU * i / N)};
+    for (auto &q : f) q.assign((size_t)N * N, {0, 0});
     Rng r(99);
-    struct Wv {
-      int a, b;
-      float ph, amp;
+    auto bell = [&] { return sqrtf(-2 * logf(std::max(1e-6f, r.f()))) * cosf(TAU * r.f()); };
+    float sum = 0;
+    for (int b = -170; b <= 170; b++)
+      for (int a = 0; a <= 170; a++) {
+        const float k = sqrtf((float)(a * a + b * b));
+        if (k < 1 || k > 170) continue;
+        const float c = a / k, w = (.16f + .84f * c * c) * expf(-powf(2.3f / k, 4) - powf(k / 125, 4)) / (k * k);
+        const vec2 h{w * bell(), w * bell()};
+        const size_t i = (size_t)((b + N) % N) * N + a;
+        f[0][i] = h;
+        f[1][i] = vec2{-h.y, h.x} * c;
+        f[2][i] = vec2{-h.y, h.x} * (b / k);
+        sum += dot(h, h) * .5f * k * k * K * K;
+      }
+    // All of them are summed up at once by a fast Fourier transform, first the rows, then the columns.
+    auto turn = [&](vec2 *v) {
+      for (int i = 1, j = 0; i < N; i++) {
+        int b = N >> 1;
+        for (; j & b; b >>= 1) j ^= b;
+        j ^= b;
+        if (i < j) std::swap(v[i], v[j]);
+      }
+      for (int m = 2; m <= N; m *= 2)
+        for (int i = 0; i < N; i += m)
+          for (int j = 0; j < m / 2; j++) {
+            const vec2 w = tw[j * (N / m)], a = v[i + j], q = v[i + j + m / 2], b{q.x * w.x - q.y * w.y, q.x * w.y + q.y * w.x};
+            v[i + j] = a + b;
+            v[i + j + m / 2] = a - b;
+          }
     };
-    std::vector<Wv> w;
-    for (int i = 0; i < 46; i++) {
-      float k = 1.5f * powf(1.075f, (float)i), t = r.r(-1.15f, 1.15f);
-      Wv q{(int)lrintf(k * cosf(t)), (int)lrintf(k * sinf(t)), r.r(0, TAU), 0};
-      float kk = sqrtf((float)(q.a * q.a + q.b * q.b));
-      if (kk < 1) continue;
-      q.amp = .085f / (kk * powf(kk, .12f));
-      w.push_back(q);
-    }
-    std::vector<float> sn(N), cs(N);
-    for (int i = 0; i < N; i++) {
-      sn[i] = sinf(TAU * i / N);
-      cs[i] = cosf(TAU * i / N);
-    }
-    for (auto &q : w) {
-      float sp = sinf(q.ph), cp = cosf(q.ph);
-      for (int y = 0; y < N; y++)
+    const float scale_ = sqrtf(STEEP / sum);
+    crew.share(3 * 16, [&](int job) {
+      auto &q = f[job / 16];
+      for (int y = job % 16; y < N; y += 16) turn(&q[(size_t)y * N]);
+    });
+    crew.share(3 * 16, [&](int job) {
+      auto &q = f[job / 16];
+      vec2 c[N];
+      for (int x = job % 16; x < N; x += 16) {
+        for (int y = 0; y < N; y++) c[y] = q[(size_t)y * N + x];
+        turn(c);
+        for (int y = 0; y < N; y++) q[(size_t)y * N + x] = c[y] * scale_;
+      }
+    });
+    auto at = [&](const std::vector<vec2> &q, float x, float y) {
+      const float fx = floorf(x), fy = floorf(y), u = x - fx, v = y - fy;
+      const int a = (int)fx & (N - 1), b = (int)fy & (N - 1), c = (a + 1) & (N - 1), d = (b + 1) & (N - 1);
+      return lerp(lerp(q[(size_t)b * N + a].x, q[(size_t)b * N + c].x, u), lerp(q[(size_t)d * N + a].x, q[(size_t)d * N + c].x, u), v);
+    };
+    std::vector<float> h((size_t)N * N), g((size_t)N * N * 4);
+    const float cell = 24.f / N;
+    crew.share(16, [&](int job) {
+      for (int y = job; y < N; y += 16)
         for (int x = 0; x < N; x++) {
-          int k = ((q.a * x + q.b * y) % N + N) % N;
-          float s = sn[k] * cp + cs[k] * sp, c = cs[k] * cp - sn[k] * sp;
-          float *o = &g[((size_t)y * N + x) * 4];
-          o[0] += q.amp * q.a * c;
-          o[1] += q.amp * q.b * c;
-          o[3] += q.amp * s;
+          float u = (float)x, v = (float)y;  // which point has been pushed to here
+          for (int i = 0; i < 5; i++) {
+            const float a = x - PUSH / cell * at(f[1], u, v), b = y - PUSH / cell * at(f[2], u, v);
+            u = lerp(u, a, .8f), v = lerp(v, b, .8f);
+          }
+          h[(size_t)y * N + x] = at(f[0], u, v);
         }
-    }
+    });
+    double got = 0;
+    for (int y = 0; y < N; y++)
+      for (int x = 0; x < N; x++) {
+        auto q = [&](int i, int j) { return h[(size_t)((y + j) & (N - 1)) * N + ((x + i) & (N - 1))]; };
+        float *o = &g[((size_t)y * N + x) * 4];
+        o[0] = (q(1, 0) - q(-1, 0)) / (2 * cell);
+        o[1] = (q(0, 1) - q(0, -1)) / (2 * cell);
+        o[3] = q(0, 0);
+        got += o[0] * o[0] + o[1] * o[1];
+      }
+    const float s = sqrtf(STEEP / (float)(got / (N * N)));
     for (size_t i = 0; i < g.size(); i += 4) {
+      g[i] *= s, g[i + 1] *= s;
       g[i + 2] = g[i] * g[i] + g[i + 1] * g[i + 1];
-      g[i + 3] = sat(g[i + 3] * 1.4f + .5f);
     }
     wave = makeTex(N, N, GL_RGBA16F, GL_RGBA, GL_FLOAT, g.data(), true, GL_REPEAT);
     mips();
@@ -4090,7 +4142,7 @@ struct Renderer {
     glDisable(GL_DEPTH_TEST);
     auto tri = [] { glDrawArrays(GL_TRIANGLES, 0, 3); };
     glBindVertexArray(emptyVao);
-    const bool river = v.eye.x < -150 || v.eye.x > 1500 || v.eye.y > 25;
+    const bool river = v.eye.x < -150 || v.eye.x > 1500 || v.eye.y > 25 || len(vec2{v.eye.x - 655, v.eye.z + 1010}) < 170;  // the last one: the pond
     const float th = tanf(v.fov * .5f);
     const vec3 rt = norm(cross(fwd, upv)), rgt = rt * (th * W / H), top = cross(rt, fwd) * th;
     auto rays = [&](Prog &p) {
@@ -4144,6 +4196,7 @@ struct Renderer {
     tex(TU_C, GL_TEXTURE_2D_MULTISAMPLE, msDep);
     tex(TU_A, GL_TEXTURE_2D, hdr.tex);
     if (raining || (river && !lite) || (fr.envA.x > .05f && q().shine && !lite)) {  // wet streets, open water and, after dark, polished asphalt mirror what is on the screen
+      tex(TU_C, GL_TEXTURE_2D_MULTISAMPLE, msCol);
       full(halfT);
       half.use();
       tri();
@@ -4157,18 +4210,19 @@ struct Renderer {
       ssr.i("uSteps", steps);
       ssr.f("uGrow", powf(1.24f, 26.f / steps));  // fewer steps are longer ones: the reach stays
       tri();
-      full(airT);  // its light is in the picture by now
+      full(refl);  // the mirror image has been used by now
       tex(TU_D, GL_TEXTURE_2D, ssrT.tex);
       ssrAvg.use();
       tri();
       full(hdr);
-      tex(TU_D, GL_TEXTURE_2D, airT.tex);
+      tex(TU_D, GL_TEXTURE_2D, refl.tex);
       tex(TU_A, GL_TEXTURE_2D, hdr.tex);
       ssrMix.use();
       glEnable(GL_BLEND);
-      glBlendFuncSeparate(GL_DST_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
+      glBlendFuncSeparate(GL_DST_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
       tri();
       glDisable(GL_BLEND);
+      tex(TU_C, GL_TEXTURE_2D_MULTISAMPLE, msDep);
     }
     {
       const bool cut = len(v.eye - lastEye) > 12 || fabsf(gEnv.hour - lastHour) > .2f;

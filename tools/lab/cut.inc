@@ -1,6 +1,36 @@
 // What a part of the shaders costs: LAB_CUT=shadow,env leaves these parts out before the shaders are compiled. Compare the passes with and without.
 namespace lab {
+// LAB_GLSL=gridlock.cpp: the texts of the big shaders as they stand in that file now, without a build.
+static void freshShaders() {
+  const char *w = getenv("LAB_GLSL");
+  FILE *f = w ? fopen(w, "rb") : nullptr;
+  if (!f) return;
+  std::string all;
+  char b[65536];
+  for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) all.append(b, n);
+  fclose(f);
+  all.erase(std::remove(all.begin(), all.end(), '\r'), all.end());
+#define X(n) {#n, &n}
+  static struct { const char *name, **at; } K[] = {X(GLSL_COMMON), X(VS_SCENE), X(LEAF_GLSL), X(FS_SCENE), X(FS_DEPTH), X(VS_FULL), X(FS_SKY), X(VS_PART), X(FS_PART), X(VS_RAIN), X(FS_RAIN), X(FS_SSR), X(FS_SSRAVG),
+                                                   X(FS_SSRMIX), X(FS_AIR), X(VS_HALO), X(FS_HALO), X(FS_RESOLVE), X(FS_METER), X(FS_AO), X(FS_BLUR), X(FS_DOWN), X(FS_UP), X(FS_POST)};
+#undef X
+  static std::list<std::string> keep;
+  int n = 0;
+  for (auto &k : K) {
+    const std::string head = std::string("static const char *") + k.name + " = R\"GLSL(";
+    const size_t i = all.find(head), j = i == std::string::npos ? i : all.find(")GLSL\"", i);
+    if (j == std::string::npos) {
+      printf("no %s in %s\n", k.name, w);
+      continue;
+    }
+    keep.push_back(all.substr(i + head.size(), j - i - head.size()));
+    n += keep.back() != *k.at;
+    *k.at = keep.back().c_str();
+  }
+  printf("shaders from %s, %d changed\n", w, n);
+}
 static void cutShaders() {
+  freshShaders();
   const char *w = getenv("LAB_CUT");
   if (!w) return;
   static std::string common = GLSL_COMMON, scene = FS_SCENE, leaf = LEAF_GLSL;
