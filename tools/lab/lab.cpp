@@ -96,6 +96,8 @@ static const struct Test {
     {"zooround", "[hour]", true, [](const Args &q) { return zooRound(q.num(2, 15)), 0; }},
     {"zooleash", "[hour]", true, [](const Args &q) { return zooLeash(q.num(2, 11)), 0; }},
     {"zooeyes", "[hour]", true, [](const Args &q) { return zooEyes(q.num(2, 22)), 0; }},
+    {"bear", "[hour]", true, [](const Args &q) { return bearShow(q.num(2, 15)), 0; }},
+    {"deer", "", false, [](const Args &) { return deerShow(), 0; }},
     // fire
     {"burn", "[hour] [scene] [rain]", true, [](const Args &q) { return burn(q.num(2, 15), q.whole(3, -1), q.num(4, 0)), 0; }},
     {"singe", "[hour]", true, [](const Args &q) { return singe(q.num(2, 15)), 0; }},

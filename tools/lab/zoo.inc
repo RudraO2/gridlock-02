@@ -21,6 +21,7 @@ static void zoo_(float hour) {
   zooStage(hour);
   const vec3 at{796 - 6, 0, 640};
   auto show = [&](const std::string &name, std::vector<BeastS> q, vec3 eye, vec3 to, float fov) {
+    if (const char *only = getenv("LAB_ZOO"); only && name.find(only) == std::string::npos) return;
     for (auto &b : game.shown.beast) b.id = -1;
     for (size_t i = 0; i < q.size() && i < BEAST_N; i++) q[i].id = (int16_t)(i + 1), game.shown.beast[i] = q[i];
     seen = from(at + eye, at + to, fov * RAD);
@@ -41,11 +42,22 @@ static void zoo_(float hour) {
                      air(one(AN_CROW, -1.1f, -1.4f, .3f), 1.15f, BP_GO, .15f), air(one(AN_HAWK, .3f, -1.8f, .8f), 1.35f, BP_LEAP, 0)},
        {0, 1.15f, 3.4f}, {.1f, .48f, -.3f}, 46);
   show("zoo_big", {one(AN_HORSE, -1.6f, -1.2f, .5f, BP_GO, 0, 1, 1.5f, .1f), one(AN_HORSE, 1.6f, -1.8f, 2.4f, BP_GO, 1), one(AN_DEER, -.4f, .6f, .9f, BP_GO, 0), one(AN_DEER, 1.3f, .3f, 2.3f, BP_GO, 1, 1, 1.2f, .3f)}, {0, 2.1f, 6.6f}, {.1f, .85f, -.4f}, 46);
+  show("zoo_bear", {one(AN_BEAR, -2.0f, -.2f, .5f, BP_GO, 0, 1, 1.f, .1f), one(AN_BEAR, .5f, -.7f, 1.35f, BP_UP, 1), one(AN_BEAR, 2.4f, .5f, 2.5f, BP_FEED, 0, 1)}, {0, 1.6f, 6.6f}, {.2f, .95f, -.3f}, 46);
+  {
+    std::vector<BeastS> q{one(AN_OWL, -.34f, 0, PI / 2 + .2f, BP_FOLD), one(AN_OWL, .12f, -.1f, .7f, BP_FOLD), air(one(AN_OWL, .55f, -.7f, 2.4f), .75f, BP_GO, .2f)};
+    q[1].look = -.9f;
+    show("zoo_owl", q, {0, .55f, 1.5f}, {.08f, .32f, -.1f}, 46);
+  }
+  show("zoo_bearface", {one(AN_BEAR, 0, 0, PI / 2 - .5f, BP_GO, 0, 1, 0, .1f)}, {.35f, 1.25f, 3.1f}, {.25f, .72f, .3f}, 40);
+  show("zoo_bearside", {one(AN_BEAR, 0, 0, 0, BP_GO, 0, 1, 1.f, .35f)}, {0, 1.1f, 4.2f}, {0, .55f, 0}, 40);
+  show("zoo_flagside", {one(AN_DEER, -.3f, 0, 0, BP_GO, 1, 1, 11, .1f)}, {-1.6f, 1.2f, 3.0f}, {-.3f, .75f, 0}, 42);
+  show("zoo_flag", {one(AN_DEER, -1.5f, .4f, -2.3f, BP_GO, 0, 1, 11, .1f), one(AN_DEER, .4f, -.8f, -1.9f, BP_GO, 1, 1, 11, .45f), one(AN_DEER, 2.0f, .5f, .9f, BP_FEED, 0, 1)}, {0, 1.7f, 6.2f}, {.2f, .75f, -.3f}, 46);
+  show("zoo_fowl", {one(AN_TURKEY, -1.1f, .1f, .5f, BP_FOLD, 0, 1, .4f, .2f), one(AN_TURKEY, -.25f, .3f, 1.9f, BP_FEED, 1, 1), one(AN_HERON, .75f, -.2f, 2.5f, BP_FOLD, 0), air(one(AN_HERON, -.2f, -1.6f, .4f), 1.2f, BP_GO, .15f), air(one(AN_TURKEY, 1.5f, -1.5f, 2.6f), .9f, BP_GO, .6f)}, {0, 1.1f, 3.3f}, {.1f, .62f, -.3f}, 48);
 }
 // ---- how they live: some minutes of a street, and what they did in it ----
 struct ZooDay {
   float n[AN_N] = {}, sec = 0;                    // how many of each kind were about, on average
-  float doing[Fauna::DO_HAUL + 1] = {};                            // share of the time in each Doing
+  float doing[Fauna::DO_SOAR + 1] = {};            // share of the time in each Doing
   float road = 0, roadMost = 0, air = 0, wall = 0; // share of time on a lane and the longest stay; worst distance to the floor and depth in a wall, metres
   std::string airWho, wallWho, roadWho;
   float ms = 0, msMost = 0;                       // one tick, one picture, milliseconds
@@ -55,7 +67,7 @@ static ZooDay zooDay(vec3 at, float hour, float minutes, bool talk = false, cons
   quiet();
   alone = false;
   W.stream(at, {0, 0, 0}, true);
-  player.toFoot({at.x, W.ground(at.x, at.z, 5).y, at.z}, 0);
+  player.toFoot({at.x, W.ground(at.x, at.z, terrainY(at.x, at.z) + 5).y, at.z}, 0);
   player.board = false;
   traffic.level = 1;
   for (auto &q : fauna.b) q.on = false;
@@ -82,10 +94,11 @@ static ZooDay zooDay(vec3 at, float hour, float minutes, bool talk = false, cons
       o.n[q.kind] += .1f, o.doing[q.doing] += 1;
       if (Fauna::lane(q.p) && !q.under && !q.high && q.doing != Fauna::DO_FLY && q.kind != AN_HORSE) {
         o.road += 1, lane_[i] += .1f;
+        if (getenv("LAB_WHY") && lane_[i] > 5 && fmodf(lane_[i], 1) < .1f) printf("    %s on the road for %.0f s at %.1f %.1f: doing %d, goal %.1f m off at %.1f %.1f, %.2f of %.2f m/s, heads %.2f turns %.2f, stuck %.1f, t %.1f, fear %.1f, home %.1f %.1f\n", Menagerie::name(q.kind), lane_[i], q.p.x, q.p.z, q.doing, len(flat(q.goal - q.p)), q.goal.x, q.goal.z, q.sp, q.want, q.yaw, q.turn, q.stuck, q.t, q.fear, q.home.x, q.home.z);
         if (lane_[i] > o.roadMost) o.roadMost = lane_[i], o.roadWho = fmt("%s doing %d pose %d at %.1f %.2f %.1f", Menagerie::name(q.kind), q.doing, q.pose, q.p.x, q.p.y, q.p.z);
       } else
         lane_[i] = 0;
-      if (q.doing != Fauna::DO_LEAP && q.doing != Fauna::DO_CLIMB && q.doing != Fauna::DO_FLY && q.doing != Fauna::DO_SWIM && q.doing != Fauna::DO_HAUL && q.doing != Fauna::DO_STAND && q.car < 0) {
+      if (q.doing != Fauna::DO_LEAP && q.doing != Fauna::DO_CLIMB && q.doing != Fauna::DO_FLY && q.doing != Fauna::DO_SWIM && q.doing != Fauna::DO_HAUL && q.doing != Fauna::DO_STAND && q.doing != Fauna::DO_SOAR && q.car < 0) {
         const float a = fabsf(q.p.y - W.ground(q.p.x, q.p.z, q.p.y + .3f).y);
         if (a > o.air) o.air = a, o.airWho = fmt("%s doing %d at %.1f %.2f %.1f", Menagerie::name(q.kind), q.doing, q.p.x, q.p.y, q.p.z);
         vec3 p = q.p, nn;
@@ -157,7 +170,7 @@ static void zooRound(float hour) {
   alone = false;
   const vec3 at{480, 0, -1060};
   W.stream(at, {0, 0, 0}, true);
-  player.toFoot({at.x, W.ground(at.x, at.z, 5).y, at.z}, 0);
+  player.toFoot({at.x, W.ground(at.x, at.z, terrainY(at.x, at.z) + 5).y, at.z}, 0);
   player.board = false;
   int got = 0, had = 0;
   for (int k = 0; k < 60 * 150 && (got < 3 || had < 2); k++) {
@@ -192,7 +205,7 @@ static void zooLeash(float hour) {  // people with dogs
   alone = false;
   const vec3 at{1700, 0, 120};
   W.stream(at, {0, 0, 0}, true);
-  player.toFoot({at.x, W.ground(at.x, at.z, 5).y, at.z}, 0);
+  player.toFoot({at.x, W.ground(at.x, at.z, terrainY(at.x, at.z) + 5).y, at.z}, 0);
   player.board = false;
   int got = 0;
   std::map<int, bool> had;
@@ -265,5 +278,156 @@ static float dodge(float kmh, float aside, int kind = AN_CAT) {
   });
   q.on = false;
   return room;
+}
+// ---- the animals of the hills ----
+// Dex and a bear, eleven metres apart in the wood. He comes closer and stays, or turns round as soon as it stands up. Seconds, 99: never; hp: what he has left; near_: how close it came
+struct BearTale {
+  float rears = 99, rush = 99, hits = 99, hp = 1, near_ = 99, rest = 99;  // rest: how far it is from him in the end
+};
+static BearTale bearTale(bool stays, const std::function<void(const Fauna::Beast &, float)> &each = [](const Fauna::Beast &, float) {}) {
+  BearTale o;
+  quiet();
+  alone = true;
+  const vec3 at{-2752, 0, -1012};
+  W.stream(at, {0, 0, 0}, true);
+  player.toFoot({at.x, terrainY(at.x, at.z), at.z}, 0);
+  player.board = false;
+  run(1);
+  hero.hp = 1, hero.armor = 0;
+  for (auto &q : fauna.b) q.on = false;
+  Fauna::Beast &q = fauna.b[0];
+  q = Fauna::Beast();
+  q.on = q.own = true, q.id = 1, q.kind = AN_BEAR, q.p = at + vec3{0, 0, -11};
+  q.p.y = terrainY(q.p.x, q.p.z), q.home = q.a = q.last = q.p, q.pose = q.was = BP_FEED, q.t = 5;
+  look(q.p + vec3{0, .8f, 0});
+  for (float t = 0; t < 45; t += DT) {
+    const float L = len(q.p - hero.p);
+    const bool up = q.pose == BP_UP;
+    if (up && o.rears > 98) o.rears = t;
+    if (q.doing == Fauna::DO_CHARGE && o.rush > 98) o.rush = t;
+    if (hero.hp < .95f && o.hits > 98) o.hits = t;
+    o.near_ = std::min(o.near_, L);
+    const bool away = !stays && o.rears < 98 && t > o.rears + .8f;
+    look(away ? hero.p + norm(flat(hero.p - q.p)) * 20.f + vec3{0, 1.5f, 0} : q.p + vec3{0, .9f, 0});
+    key(K_UP, hero.mode == PM_FOOT && (away || (stays && L > 4 && o.hits > 98)));
+    if (getenv("LAB_SAY") && fmodf(t, .5f) < DT) printf("  %4.1f s: %.1f m, he makes %.1f m/s; doing %d pose %d t %.1f fear %.1f, has had %.2f of him, means it %.0f\n", t, L, len(hero.v), q.doing, q.pose, q.t, q.fear, q.air, q.lift);
+    each(q, t);
+    tick();
+  }
+  key(K_UP, false);
+  o.hp = hero.hp, o.rest = len(q.p - hero.p);
+  q.own = q.on = false;
+  return o;
+}
+static void bearShow(float hour) {
+  for (int stays = 0; stays < 2; stays++) {
+    int n = 0, was = -1;
+    float next = 0;
+    gEnv.hour = hour;
+    const BearTale o = bearTale(stays, [&](const Fauna::Beast &q, float t) {
+      const int what = q.doing * 100 + q.pose + (hero.mode == PM_RAGDOLL ? 5000 : 0);
+      if (!scr.w || n > 5 || (what == was && t < next)) return;
+      if (what != was) {
+        was = what, next = t + .7f;
+        if (hero.mode != PM_RAGDOLL) return;
+      }
+      next = t + 1e9f;
+      const vec3 e = flat(hero.p - q.p), d = norm(e + vec3{.01f, 0, 0}), r{-d.z, 0, d.x}, m = (hero.p + q.p) * .5f, eye = m + r * (3.5f + len(e) * .8f) + d * 1.5f;
+      gEnv.hour = hour;
+      game.advance(1 / 60.f, true);
+      seen = from({eye.x, std::max(terrainY(eye.x, eye.z), m.y) + 1.6f, eye.z}, m + vec3{0, .8f, 0}, 55 * RAD);
+      shot(fmt("bear_%s%d", stays ? "stays" : "goes", n++), 3);
+    });
+    printf("he %s: it stands up after %.1f s, rushes at him after %.1f, knocks him down after %.1f; %.0f%% left, it came as near as %.1f m and is %.0f m away in the end\n", stays ? "stays" : "goes ", o.rears, o.rush, o.hits, o.hp * 100, o.near_, o.rest);
+  }
+}
+// A herd beside the road and a car that comes along: do they cross, and is there room?
+struct Crossing {
+  int herd = 0, crossed = 0;
+  std::string who;
+  float room = 99, together = 0;  // the nearest the car came to one of them; the share of them that flee within a second of the first after a shot
+};
+static Crossing crossing(float kmh, int go) {
+  Crossing o;
+  quiet();
+  alone = true;
+  const HillLine &l = hills().line[HR_UP];
+  const float s0 = 900 + go * 260.f;
+  vec3 q, d;
+  l.at(s0, q, d);
+  const vec3 r{-d.z, 0, d.x};
+  W.stream(q, {0, 0, 0}, true);
+  vec3 a, b;
+  l.at(s0 - 170, a, b);
+  const int i = seat(VK_SEDAN, a, atan2f(b.z, b.x), kmh / KMH);
+  for (auto &e : fauna.b) e.on = false;
+  float side_[4];
+  for (int k = 0; k < 4; k++) {
+    Fauna::Beast &e = fauna.b[k];
+    e = Fauna::Beast();
+    e.on = e.own = true, e.id = k + 1, e.kind = AN_DEER, e.lead = k ? 0 : -1, e.p = q + r * (l.hw[0] + 3.2f + k * .8f) + d * (k * 2.2f);
+    e.p.y = W.ground(e.p.x, e.p.z, q.y + 4).y, e.home = e.a = e.last = e.p, e.pose = e.was = BP_FEED, e.t = .5f + .3f * k;
+    l.nearest({e.p.x, e.p.z}, &side_[k]), o.herd++;
+  }
+  for (float t = 0; t < 14; t += DT) {
+    float off;
+    const float s = l.nearest({cars.v[i].p.x, cars.v[i].p.z}, &off);
+    vec3 g, e;
+    l.at(std::min(l.d.back() - 2, s + kmh / KMH * DT), g, e);
+    Vehicle &c = cars.v[i];
+    const vec3 p = g + vec3{-e.z, 0, e.x} * 1.9f;
+    c.p = {p.x, W.ground(p.x, p.z, g.y + 3).y + .45f, p.z}, c.v = e * (kmh / KMH), c.w = {0, 0, 0}, c.q = qbasis(e, {0, 1, 0}), c.health = 1;
+    tick();
+    for (int k = 0; k < 4; k++) {
+      const Fauna::Beast &m = fauna.b[k];
+      if (!m.on || m.kind != AN_DEER) continue;
+      const vec3 f = c.fwd(), w = m.p - c.p;
+      const float x = std::max(0.f, fabsf(dot(w, f)) - c.s().half.x - .8f), z = std::max(0.f, fabsf(dot(w, vec3{-f.z, 0, f.x})) - c.s().half.z - .30f);
+      if (const float R_ = sqrtf(x * x + z * z); fabsf(w.y) < 2 && R_ < o.room) {
+        float at, my;
+        l.nearest({m.p.x, m.p.z}, &at), l.nearest({c.p.x, c.p.z}, &my);
+        o.room = R_, o.who = fmt("deer %d doing %d then %d at %.1f m/s, %.1f m from the middle, afraid %.1f, the car %.1f m from the middle, %.1f s", k, m.doing, m.then, m.sp, at, m.fear, my, t);
+      }
+      if (float at; getenv("LAB_SAY") && fmodf(t, .5f) < DT) l.nearest({m.p.x, m.p.z}, &at), printf("%s%5.1f m does %d/%d %4.1f m/s t %.1f", k ? " |" : fmt("%5.1f s, car %4.0f m away: ", t, len(w)).c_str(), at, m.doing, m.pose, m.sp, m.t);
+    }
+    if (getenv("LAB_SAY") && fmodf(t, .5f) < DT) {
+      const Fauna::Beast &m = fauna.b[0];
+      const vec3 g = flat(m.goal - m.p), e = norm(g + vec3{1e-3f, 0, 0});
+      int who = -1;
+      const float a = W.ray(m.p + vec3{0, .28f, 0}, e, 8, true, &who), z = W.ray(m.p + vec3{0, 1.15f, 0}, e, 8, true);
+      printf("\n      the first: at %.1f %.2f %.1f, ground %.2f, heads %.2f, turns to %.2f, the goal %.1f m off at %.2f and %.1f higher, free %.1f m low and %.1f high, stuck %.1f, wants %.1f%s\n", m.p.x, m.p.y, m.p.z, terrainY(m.p.x, m.p.z), m.yaw, m.turn, len(g), atan2f(g.z, g.x), m.goal.y - m.p.y, a, z, m.stuck, m.want, who >= 0 ? fmt(", solid from %.2f to %.2f", W.sol[who].y0, W.sol[who].yb).c_str() : "");
+    }
+  }
+  for (int k = 0; k < 4; k++) {
+    float off = 0;
+    l.nearest({fauna.b[k].p.x, fauna.b[k].p.z}, &off);
+    o.crossed += fauna.b[k].on && off * side_[k] < 0;
+  }
+  // a shot some way off
+  l.at(std::max(5.f, l.nearest({fauna.b[0].p.x, fauna.b[0].p.z}) - 45), a, b);
+  player.toFoot(a, 0);
+  for (int k = 0; k < 4; k++) fauna.b[k].fear = 0, fauna.b[k].doing = Fauna::DO_REST, fauna.b[k].t = 3;
+  run(.5f);  // the game holds its breath for a moment after such a change
+  for (int k = 0; k < 4; k++) fauna.b[k].fear = 0;
+  gEvents.push(EV_SHOT, fauna.b[0].p + vec3{25, 0, 0}, 1, -1, 0);
+  run(1);
+  int run_ = 0;
+  for (int k = 0; k < 4 && getenv("LAB_SAY"); k++) printf("  after the shot %d: on %d doing %d fear %.2f, %.0f m from him\n", k, fauna.b[k].on, fauna.b[k].doing, fauna.b[k].fear, len(fauna.b[k].p - hero.p));
+  for (int k = 0; k < 4; k++) run_ += fauna.b[k].on && (fauna.b[k].doing == Fauna::DO_FLEE || fauna.b[k].doing == Fauna::DO_LEAP);
+  o.together = run_ / 4.f;
+  for (int k = 0; k < 4; k++) fauna.b[k].on = fauna.b[k].own = false;
+  return o;
+}
+static void deerShow() {
+  for (float v : {40.f, 80.f, 120.f, 160.f}) {
+    int crossed = 0, herd = 0;
+    float room = 99, all = 0;
+    for (int g = 0; g < 5; g++) {
+      const Crossing o = crossing(v, g);
+      crossed += o.crossed, herd += o.herd, room = std::min(room, o.room), all += o.together / 5;
+      if (o.room < 1) printf("  %.0f km/h, herd %d: %.2f m: %s\n", v, g, o.room, o.who.c_str());
+    }
+    printf("a car at %3.0f km/h: %d of %d deer cross the road before it or after it, room left at least %.2f m; after a shot %.0f%% of them run within a second\n", v, crossed, herd, room, all * 100);
+  }
 }
 }  // namespace lab
