@@ -1390,12 +1390,12 @@ void main(){
     float w=id==8?.14:1.22; float k=floor(uv.y/w); float f=fract(uv.y/w); vec2 q=vec2(uv.x*.35+h11(k)*7.,uv.y*(id==8?3.5:1.2)); float gr=ns(q)*.7+ns(q*vec2(3.,4.))*.3;
     alb=desat(alb,.86)*(.62+.55*gr)*(id==8?.82+.3*h11(k+2.):1.); float j=pline(uv.y/w,.004/w,f2.y/w); alb*=1.-.65*j; rough=id==8?.75:.55; if(hi) { bh=gr*close-j; bk=.0016; };
     if(id==9){ float sc=smoothstep(.56,.72,texture(uNoise,uv*vec2(.12,1.9)).r); alb=mix(alb,alb*.58,sc*.5); alb*=1.-.35*smoothstep(.55,.8,ns(uv*.17+.2)); } }
-  } else if(id==11&&((vId>>8&31)==0||(vId>>16&255)==0)){ float w=ns(uv*2.3); alb=desat(alb,.94)*(.88+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
+  } else if(id==11&&((vId>>8&31)==0||(vId>>16&255)==0)){ float w=ns(uv*2.3); alb=desat(alb,.76)*(.80+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03;           // cloth
   } else if(id==11){                               // clothes. The parameter says what they are made of (Fabric) and which part of them this is (Garb), the roughness how far they are pushed together here, the glow byte how many centimetres they measure round
     const vec4 FB[12]=vec4[12](vec4(1.,.2,.25,.24),vec4(1.35,.2,.25,.24),vec4(1.15,0.,.10,.30),vec4(.75,1.2,.45,.20),vec4(.95,1.2,.55,.20),vec4(.50,.6,0.,.26),vec4(.90,.8,.40,.22),vec4(1.3,0.,0.,.32),vec4(1.,.3,.25,.24),vec4(0.),vec4(1.25,.1,.10,.26),vec4(1.4,.2,0.,.24));      // by fabric: how strong the folds are, how much softer than drawn, fibres on the edge, darkness of the hollows
     int fk=min(vId>>8&31,11),pt=vId>>13&7; vec4 fb=FB[fk]; float G=float(vId>>16&255)*.01,s=vC.a,t=uv.x,b=uv.y; vec2 f=vec2(f2.x*G,f2.y); if(pt==5){ t*=1.25; b*=.4; f*=vec2(1.25,.4); } t=fract(t); bool back=t>.5;
     float px=max(f.x,f.y),a=min(t,1.-t)*G,e=min(a,G*.5-a),h=0.,v=0.,up=0.,lp=log2(max(px,1e-5)*512.),d=.0045; vec2 q=vec2(a,b); emi=vec3(0.); wrap=.30; rough=.95; spec=.03; fuzz=fb.z;      // a: metres from the outer seam, the same over front and back; b: metres along; e: from the nearer seam
-    float w=nsl(q*vec2(2.3,1.4)+.1*float(pt),lp+1.2),g=textureLod(uNoise,q*3.1,lp+1.6).b; alb=desat(alb,.94)*(.86+.16*w+.06*g);
+    float w=nsl(q*vec2(2.3,1.4)+.1*float(pt),lp+1.2),g=textureLod(uNoise,q*3.1,lp+1.6).b; alb=desat(alb,.76)*(.76+.16*w+.06*g);      // dyes in daylight are duller and darker than the names of their colours
     bool rib=pt==6||(fk==4||fk==11)&&(pt==1&&b<-.045||pt==2&&b>.525);
     if(hi&&!rib&&px<.06){
       if(pt>=1&&pt<=4){                            // the folds of Renderer::makeCloth: those that always hang there and those of cloth pushed together
@@ -1428,7 +1428,7 @@ void main(){
       float n=ns(b.xy*.42+b.z*.31),m=ns(b.zy*1.3+b.x*.9),near=smoothstep(.10,.42,vN.w),rub=near*smoothstep(.55,.72,n*.5+m*.5+dm*.10),lines=ns(vec2(b.x*.55+b.z*.5,b.y*4.6)); rub*=smoothstep(.40,.64,lines)*.9+.1;
       vec4 e4=smoothstep(vec4(.80),vec4(.985),abs(f))*vec4(k.x+k.z*.5,k.x+k.z*.5,k.x*.6,k.y); float crack=max(max(e4.x,e4.y),max(e4.z,e4.w)); crack=smoothstep(.16,.46,crack*(.35+1.3*m)*smoothstep(.42,.60,n+dm*.12));
       vec3 mark=mix(vec3(.115,.11,.105),vec3(.05,.047,.044),smoothstep(.03,.30,lum(alb))); alb=mix(alb*mix(1.,.80,smoothstep(.05,.7,dm)),mark,rub*.62); alb=mix(alb,vec3(.20,.195,.19),crack*.75); metal=max(metal,crack*.55); clear*=1.-.80*max(rub,crack); rough=mix(rough,mix(.66,.42,crack),max(rub,crack)); }
-  } else if(id==18){ wrap=.25; rough=.6; alb=desat(alb,1.12)*.86;            // skin
+  } else if(id==18){ wrap=.25; rough=.52; alb=desat(alb,.70)*vec3(.93,.90,.92);            // skin: far less colour in it than one thinks, the light adds the rest
   } else if(id==20){ float g=texture(uNoise,uv*.9).b,l=ns(uv*.07); alb*=(.6+.6*l)*(.8+.4*g); rough=.95;
     if(par>.5){                                    // a flat roof: strips of felt tarred over each other, mended here and there, pale dried ponds with a dark rim, soot
       float q=ns(uv*.23+.4),k=floor(uv.y/.95),wv=(q-.5)*.05,far=smoothstep(.3,1.2,f2.y); vec2 b=vec2(uv.x/7.3+h11(k)*5.,(uv.y+wv)/.95),pc=floor(uv/vec2(3.7,2.9)),pf=abs(fract(uv/vec2(3.7,2.9))-.5); alb*=mix(.84+.32*h21(vec2(floor(b.x),floor(b.y))),1.,far);
@@ -2354,7 +2354,7 @@ struct View {
   vec3 eye, at;
   float fov = 1.0f, roll = 0;
   vec3 up{0, 1, 0};
-  float dof = 0, focus = 6, vhs = 0, fade = 1, sat = 1.04f;
+  float dof = 0, focus = 6, vhs = 0, fade = 1, sat = .97f;
   vec3 keep;
   float low = 0;
   bool live = false;
@@ -30756,7 +30756,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod) {       // 
   pal[C_LIP] = S(lerp(L.skin * .88f, L.fem ? vec3{.62f, .18f, .18f} : vec3{.55f, .28f, .24f}, L.fem ? .42f : .20f), M_SKIN, .5f);
   pal[C_GOAT] = L.beard == 1 || L.beard == 2 ? S(L.hair, M_CLOTH, .9f) : S(L.beard == 3 ? stub : L.skin, M_SKIN, .55f);
   pal[C_BEARD] = L.beard == 2 ? S(L.hair, M_CLOTH, .9f) : S(L.beard == 3 ? stub : L.skin, M_SKIN, .55f);
-  pal[C_WHITE] = S(0xe6e0d8, M_PLAIN, .4f);
+  pal[C_WHITE] = S(0x9c958d, M_PLAIN, .35f);  // under the lids it is never white
   pal[C_IRIS] = S(0x1c120c, M_PLAIN, .3f);
   pal[C_HAIR] = S(L.hair, M_CLOTH, .8f);
   const int fabH = L.hatT == 1 ? FB_KNIT : L.hatT == 4 ? FB_WOOL : L.hatT == 5 ? fabT : FB_TWILL;
