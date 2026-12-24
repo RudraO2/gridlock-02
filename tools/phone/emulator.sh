@@ -6,7 +6,8 @@ A="$1"; O=build/emulator; mkdir -p "$O"; SDK="${ANDROID_HOME:?}"; I="system-imag
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"; : > "$O/summary.txt"
 say() { echo "$(($(date +%s) - T0)) s: $*" | cut -c1-400 | tee -a "$O/summary.txt"; }
 sh_() { timeout 20 adb shell "$@" 2>/dev/null | tr -d '\r'; }
-finish() { local k=error; [ "$G" = 1 ] && k=notice; echo "::$k title=emulator::$(sed 's/%/%25/g' "$O/summary.txt" | head -c 60000 | awk '{printf "%s%%0A",$0}')"; [ "$G" = 1 ]; exit $?; }
+picture() { [ -s "$1" ] && echo "::notice title=picture $(basename "$1" .png)::$(convert "$1" -resize 720x -quality 52 jpg:- 2>/dev/null | base64 -w0 | head -c 62000)"; }  # small enough for a note: base64 -d brings it back
+finish() { for q in "$O"/*.png; do picture "$q"; done; local k=error; [ "$G" = 1 ] && k=notice; echo "::$k title=emulator::$(sed 's/%/%25/g' "$O/summary.txt" | head -c 60000 | awk '{printf "%s%%0A",$0}')"; [ "$G" = 1 ]; exit $?; }
 trap finish EXIT
 export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"  # both tools have their own idea of where devices live
 [ -w /dev/kvm ] || sudo chmod 666 /dev/kvm; [ -w /dev/kvm ] || { say "no KVM on this machine"; exit; }
