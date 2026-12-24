@@ -127,6 +127,24 @@ static void partCrash() {
   court.must(!(c.broken >> VP_WHEEL_FL & 15), "twenty knocks at 35 km/h: the wheels stay on");
   court.must(!c.wrecked && c.fireT <= 0, "twenty knocks at 35 km/h: no fire");
 }
+// ---- the story: every job can be begun when it is meant to and leads to its end ----------------
+static void partStory() {
+  // the order: whoever does what he is offered gets through all of it, and never needs the skateboard for that
+  uint32_t done = 0;
+  missions.done = 0;
+  for (int turn = 0; turn < DEF_N; turn++) {
+    for (int m = 1; m < DEF_N; m++)
+      if (missions.open(m)) done |= 1u << m;
+    missions.done = done;
+  }
+  court.must(done == ((1u << DEF_N) - 1 & ~1u), "the story goes on from job to job without the skateboard");
+  missions.done = 0;
+  court.must(missions.open(1) && !missions.open(0), "it begins with Murray");
+  for (int m = 0; m < DEF_N; m++) {
+    const Told o = job(m);
+    court.must(o.done, fmt("%s leads to its end (got to stage %d after %.0f s: \"%s\")", DEF[m].name, o.st, o.secs, o.task.c_str()));
+  }
+}
 static void partKerb() {
   for (int k : {VK_SEDAN, VK_SPORT, VK_SUV})
     for (float deg : {90.f, 30.f, 10.f})
@@ -562,8 +580,24 @@ static void partEyes() {
 static const struct Part {
   const char *name;
   void (*f)();
-} PARTS[] = {{"road", partRoad}, {"crash", partCrash}, {"kerb", partKerb}, {"feet", partFeet}, {"arms", partArms}, {"law", partLaw},     {"town", partTown},
-             {"cost", partCost}, {"smooth", partSmooth}, {"map", partMap}, {"save", partSave}, {"sound", partSound}, {"models", partModels}, {"zoo", partZoo}, {"eyes", partEyes}};
+} PARTS[] = {
+    {"story", partStory},
+    {"road", partRoad},
+    {"crash", partCrash},
+    {"kerb", partKerb},
+    {"feet", partFeet},
+    {"arms", partArms},
+    {"law", partLaw},
+    {"town", partTown},
+    {"cost", partCost},
+    {"smooth", partSmooth},
+    {"map", partMap},
+    {"save", partSave},
+    {"sound", partSound},
+    {"models", partModels},
+    {"zoo", partZoo},
+    {"eyes", partEyes},
+};
 static int suite(int n, char **want) {
   if (!n) {  // each part in a game of its own: what one leaves behind cannot spoil the next, and one that crashes does not hide the others
     std::string bad;

@@ -10,72 +10,106 @@
 #include "cut.inc"
 #include "ear.inc"
 #include "see.inc"
+#include "story.inc"
 #include "zoo.inc"
 #include "suite.inc"
 
+namespace lab {
+struct Args {
+  int n;
+  char **a;
+  float num(int i, float o) const { return n > i ? (float)atof(a[i]) : o; }  // the first word after the name of the test is 2
+  int whole(int i, int o) const { return (int)num(i, (float)o); }
+  const char *word(int i) const { return n > i ? a[i] : nullptr; }
+};
+// Every test has its line here: its name, what may follow it, whether it needs pictures, and what it does.
+static const struct Test {
+  const char *name, *takes;
+  bool looks;
+  std::function<int(const Args &)> run;
+} TESTS[] = {
+    // held against limits
+    {"suite", "[story road crash kerb feet arms law town cost smooth map save sound models zoo eyes]", false, [](const Args &q) { return suite(q.n - 2, q.a + 2); }},
+    // driving
+    {"drive", "[kind]", false, [](const Args &q) { const int k = q.whole(2, -1); return drive(k < 0 ? 0 : k, k < 0 ? VK_SPORTBIKE : k + 1), 0; }},
+    {"crash", "", false, [](const Args &) { return crash(), 0; }},
+    {"kerb", "", false, [](const Args &) { return kerb(), 0; }},
+    {"stance", "", true, [](const Args &) { return stance(), 0; }},
+    {"wreck", "[kind] [km/h]", true, [](const Args &q) { return wreck(q.whole(2, VK_SEDAN), q.num(3, 0)), 0; }},
+    {"why", "[km/h]", false, [](const Args &q) { return why(q.num(2, 60)), 0; }},
+    {"ride", "", true, [](const Args &) { return ride(), 0; }},
+    {"cars", "[hour] [rain]", true, [](const Args &q) { return closeCars(q.num(2, 15), q.num(3, 0)), 0; }},
+    // weapons and trouble
+    {"arms", "", false, [](const Args &) { return arms(), 0; }},
+    {"far", "", false, [](const Args &) { return far(), 0; }},
+    {"armory", "[weapon]", true, [](const Args &q) { const int w = q.whole(2, -1); return armoury(w < 0 ? 1 : w, w < 0 ? WP_N : w + 1), 0; }},
+    {"guns", "[weapon]", true, [](const Args &q) { const int w = q.whole(2, -1); return guns(w < 0 ? 1 : w, w < 0 ? WP_N : w + 1), 0; }},
+    {"blasts", "", true, [](const Args &) { return blasts(), 0; }},
+    {"boom", "[hour]", true, [](const Args &q) { return booms(q.num(2, 15)), 0; }},
+    {"gas", "", true, [](const Args &) { return gasOnly(), 0; }},
+    {"siege", "", true, [](const Args &) { return siege(), 0; }},
+    {"lock", "[kind] [m/s]", false, [](const Args &q) { return lock(q.whole(2, 0), q.num(3, 20)), 0; }},
+    {"law", "[stars] [goes]", false, [](const Args &q) { return law(q.whole(2, 3), q.whole(3, 4)), 0; }},
+    {"chase", "[stars] [goes] [kind]", false, [](const Args &q) { return chase(q.whole(2, 3), q.whole(3, 4), q.whole(4, VK_SEDAN)), 0; }},
+    // the story and the way into it
+    {"story", "[job]", false, [](const Args &q) { const int m = q.whole(2, -1); return story(m < 0 ? 0 : m, m < 0 ? DEF_N : m + 1), 0; }},
+    {"first", "", true, [](const Args &) { return first(), 0; }},
+    // looks
+    {"see", "[places]", true, [](const Args &q) { return see(q.n - 2, q.a + 2), 0; }},
+    {"folk", "[hour]", true, [](const Args &q) { return folk(q.num(2, 15)), 0; }},
+    {"menus", "", true, [](const Args &) { return menus(), 0; }},
+    {"hud", "", true, [](const Args &) { return hudParts(), 0; }},
+    {"touch", "", true, [](const Args &) { return fingers(), 0; }},
+    {"pad", "", true, [](const Args &) { return padHands(), 0; }},
+    {"icon", "", false, [](const Args &) { return icon(), 0; }},
+    {"park", "", true, [](const Args &) { return park(), 0; }},
+    {"tiers", "", true, [](const Args &) { return tiers(), 0; }},
+    {"probe", "", true, [](const Args &) { return probe(), 0; }},
+    // animals
+    {"zoo", "[hour]", true, [](const Args &q) { return zoo_(q.num(2, 15)), 0; }},
+    {"zoowatch", "[x] [z] [hour] [minutes] [pictures]", true, [](const Args &q) { return zooWatch({q.num(2, -190), 0, q.num(3, 1)}, q.num(4, 15), q.num(5, 3), q.whole(6, 8)), 0; }},
+    {"zooday", "[x] [z] [hour] [minutes]", false, [](const Args &q) { return zooTalk({q.num(2, -190), 0, q.num(3, 1)}, q.num(4, 15), q.num(5, 3)), 0; }},
+    {"zooround", "[hour]", true, [](const Args &q) { return zooRound(q.num(2, 15)), 0; }},
+    {"zooleash", "[hour]", true, [](const Args &q) { return zooLeash(q.num(2, 11)), 0; }},
+    {"zooeyes", "[hour]", true, [](const Args &q) { return zooEyes(q.num(2, 22)), 0; }},
+    // sound
+    {"hear-guns", "", false, [](const Args &) { return hearGuns(), 0; }},
+    {"hear-car", "[kind]", false, [](const Args &q) { return hearCar(q.whole(2, VK_SEDAN)), 0; }},
+    {"hear-street", "", false, [](const Args &) { return hearStreet(), 0; }},
+    {"hear-trouble", "", false, [](const Args &) { return hearTrouble(), 0; }},
+    {"hear-hits", "", false, [](const Args &) { return hearHits(), 0; }},
+    {"hear-zoo", "", false, [](const Args &) { return hearZoo(), 0; }},
+    // time
+    {"smooth", "", false, [](const Args &) { return smooth_(), 0; }},
+    {"hitch", "[km/h]", false, [](const Args &q) { return hitch(q.num(2, 110)), 0; }},
+    {"cost", "[place]", false, [](const Args &q) { return cost(q.word(2)), 0; }},
+    {"passes", "[place]", true, [](const Args &q) { return cost(q.word(2)), 0; }},
+};
+}  // namespace lab
+
 int main(int n, char **a) {
-  const std::string what = n > 1 ? a[1] : "";
-  auto num = [&](int i, float o) { return n > i ? (float)atof(a[i]) : o; };
-  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad", "park", "tiers", "see", "cars", "stance", "first", "folk", "armory", "boom"};
+  const lab::Test *test = nullptr;
+  for (auto &t : lab::TESTS)
+    if (n > 1 && !strcmp(t.name, a[1])) test = &t;
+  if (!test) {
+    for (auto &t : lab::TESTS) printf("%s %s\n", t.name, t.takes);
+    return 1;
+  }
   setenv("LAB_SELF", a[0], 1);
-  if (what == "suite" && n == 2) return lab::suite(0, nullptr);  // it starts the parts one after the other, each in a game of its own
-  bool look = getenv("LAB_SEE") || what == "passes";
-  for (auto q : LOOK) look |= what == q;
-  look |= lab::wildLooks(what);
-  if (look) {
+  if (!strcmp(test->name, "suite") && n == 2) return lab::suite(0, nullptr);  // it starts the parts one after the other, each in a game of its own
+  if (test->looks || getenv("LAB_SEE")) {
     int w = 1280, h = 720;
     if (const char *z = getenv("LAB_SIZE")) sscanf(z, "%dx%d", &w, &h);
     lab::screen(w, h);
   } else
     gwLoadGL(nullptr, false);
-  snd.begun = what.compare(0, 4, "hear");  // sounds are only made for the tests that record them
+  snd.begun = strncmp(test->name, "hear", 4) != 0;  // sounds are only made for the tests that record them
   if (const char *t = getenv("LAB_TIER")) R.tier = atoi(t);
   lab::cutShaders();
   game.init();
   front.title = false;
-  int result = 0;
-  const int one = (int)num(2, -1);
-  if (what == "drive") lab::drive(one < 0 ? 0 : one, one < 0 ? VK_SPORTBIKE : one + 1);
-  else if (what == "crash") lab::crash();
-  else if (what == "kerb") lab::kerb();
-  else if (what == "arms") lab::arms();
-  else if (what == "far") lab::far();
-  else if (what == "chase") lab::chase((int)num(2, 3), (int)num(3, 4), (int)num(4, VK_SEDAN));
-  else if (what == "law") lab::law((int)num(2, 3), (int)num(3, 4));
-  else if (what == "lock") lab::lock((int)num(2, 0), num(3, 20));
-  else if (what == "why") lab::why(num(2, 60));
-  else if (what == "wreck") lab::wreck((int)num(2, VK_SEDAN), num(3, 0));
-  else if (what == "menus") lab::menus();
-  else if (what == "guns") lab::guns(one < 0 ? 1 : one, one < 0 ? WP_N : one + 1);
-  else if (what == "hud") lab::hudParts();
-  else if (what == "probe") lab::probe();
-  else if (what == "blasts") lab::blasts();
-  else if (what == "ride") lab::ride();
-  else if (what == "siege") lab::siege();
-  else if (what == "gas") lab::gasOnly();
-  else if (what == "touch") lab::fingers();
-  else if (what == "pad") lab::padHands();
-  else if (what == "icon") lab::icon();
-  else if (what == "park") lab::park();
-  else if (what == "tiers") lab::tiers();
-  else if (what == "hear-guns") lab::hearGuns();
-  else if (what == "hear-car") lab::hearCar((int)num(2, VK_SEDAN));
-  else if (what == "hear-street") lab::hearStreet();
-  else if (what == "hear-trouble") lab::hearTrouble();
-  else if (what == "hear-hits") lab::hearHits();
-  else if (what == "suite") result = lab::suite(n - 2, a + 2);
-  else if (what == "see") lab::see(n - 2, a + 2);
-  else if (what == "cars") lab::closeCars(num(2, 15), num(3, 0));
-  else if (what == "stance") lab::stance();
-  else if (what == "first") lab::first();
-  else if (what == "folk") lab::folk(num(2, 15));
-  else if (what == "boom") lab::booms(num(2, 15));
-  else if (lab::wild(what, num)) {}
-  else if (what == "armory") lab::armoury(one < 0 ? 1 : one, one < 0 ? WP_N : one + 1);
-  else if (what == "smooth") lab::smooth_();
-  else if (what == "hitch") lab::hitch(num(2, 110));
-  else if (what == "cost" || what == "passes") lab::cost(n > 2 ? a[2] : nullptr);
-  else printf("lab suite [road crash kerb feet arms law town cost smooth map save sound models zoo eyes] | see [places] | cars [hour] [rain] | stance | first | folk [hour] | armory [weapon] | boom [hour] | drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hear-guns | hear-car [kind] | hear-street | hear-trouble | hear-hits | hitch [km/h] | cost [place] | passes [place]%s\n", lab::WILD_USE);
+  missions.done = missions.told = (1u << DEF_N) - 1;  // nobody rings while something else is being tried. A test of the story, or a new game, begins at the beginning again
+  const int result = test->run({n, a});
   fflush(stdout);
   W.shut();
   _exit(result);
