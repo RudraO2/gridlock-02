@@ -844,4 +844,90 @@ static void chase(int st, int goes, int kind) {
   printf("%d stars, %s: %.0f s and %.1f km each, %.0f km/h; %d dead, %d cuffed, %d burnt out of %d | car %.0f%% well, he lost %.0f%% | %.1f cruisers within 40 m, at most %d; %.1f bumps and %.0f shots a minute; standing %.0f%% of the time\n", st,
          VEH[kind].name, o.secs, o.km, o.kmh, o.dead, o.busted, o.wreck, goes, 100 * o.health, 100 * o.hurt, o.near_, o.units, o.bumps, o.shots, 100 * o.stopped);
 }
+// ---- fists -----------------------------------------------------------------------------------
+// One of the Boot Boys stands before him with bare hands; what happens to both is done by the keys a player has.
+struct Fists {
+  float light = 0, big = 0, quick = 9, warded = 9, counter = 0, guard = 9;
+  bool floors = false, breaks = false, parry = false, seen = false;
+};
+static int rival(float d = .95f) {
+  quiet();
+  alone = false, dummy = -2;
+  const vec3 at{-66, 0, 1};
+  W.stream(at, {0, 0, 0}, true);
+  player.toFoot({at.x, W.ground(at.x, at.z, 5).y, at.z}, 0);
+  hero.weapon = WP_FISTS, hero.armor = 0;
+  mcam.yaw = 0;
+  run(.3f);
+  hero.yaw = 0;
+  const int k = police.person(AR_THUG, hero.p + vec3{d, 0, 0}, PI, WP_FISTS);
+  police.a[k].hostile = true, police.a[k].fire = 99, police.a[k].saw = player.blows;
+  run(.2f);
+  return k;
+}
+static Fists fists() {
+  Fists o;
+  auto &a = police.a;
+  auto still = [&](int k) { a[k].fire = 99, a[k].saw = player.blows, a[k].ward = 0, a[k].stun = std::max(a[k].stun, .05f), hero.hp = 1; };  // he stands there and does nothing
+  {  // a tap
+    const int k = rival();
+    const float hp = a[k].hp;
+    key(K_KICK, true);
+    o.quick = run(1, [&] { still(k); return a[k].hp < hp; });
+    key(K_KICK, false);
+    o.light = hp - a[k].hp;
+  }
+  for (int ward = 0; ward < 2; ward++) {  // kept down for a second
+    const int k = rival();
+    key(K_KICK, true);
+    run(.42f, [&] { still(k), a[k].ward = ward ? 5 : 0; return player.heavyT >= 0; });
+    const float hp = a[k].hp;
+    run(.7f, [&] { still(k), a[k].ward = ward ? 5 : 0; return false; });
+    key(K_KICK, false);
+    run(.5f, [&] { still(k); return a[k].hp < hp; });
+    if (ward)
+      o.breaks = hp - a[k].hp > .3f && (a[k].stun > .8f || a[k].rag >= 0);
+    else
+      o.big = hp - a[k].hp, o.floors = a[k].rag >= 0;
+  }
+  {  // against raised fists
+    const int k = rival();
+    const float hp = a[k].hp;
+    key(K_KICK, true), run(.1f, [&] { still(k), a[k].ward = 5; return false; }), key(K_KICK, false);
+    run(.3f, [&] { still(k), a[k].ward = 5; return a[k].hp < hp; });
+    o.warded = hp - a[k].hp;
+  }
+  for (int late = 0; late < 2; late++) {  // his own guard: lifted just before a blow, or long before it
+    const int k = rival();
+    Actor &n = a[k];
+    float hurt = 0;
+    if (!late) key(K_AIM, true), run(.6f, [&] { still(k); return false; });
+    n.fire = 99, n.swing = 0, n.blow = 2, n.stun = 0;
+    hero.hp = 1;
+    run(.45f, [&] {
+      n.fire = 99, n.saw = player.blows;
+      if (late && n.swing > .06f) key(K_AIM, true);
+      return hurt = 1 - hero.hp, hurt > 0 || n.stun > .5f;
+    });
+    if (!late)
+      o.guard = hurt / .06f;
+    else {
+      o.parry = hurt == 0 && n.stun > .8f && player.edge > 0;
+      key(K_AIM, false), run(.05f);
+      const float hp = n.hp;
+      key(K_KICK, true), run(.5f, [&] { still(k); return n.hp < hp; }), key(K_KICK, false);
+      o.counter = (hp - n.hp) / std::max(.01f, o.light);
+    }
+    key(K_AIM, false);
+  }
+  {  // how long the arm of a heavy one is back before it comes
+    const int k = rival();
+    a[k].fire = 99, a[k].swing = 0, a[k].blow = 5, a[k].stun = 0, hero.hp = 1;
+    const float t = run(1.5f, [&] { a[k].saw = player.blows; return hero.hp < 1; });
+    o.seen = t > .5f && t < .9f && hero.hp < .9f;
+  }
+  quiet();
+  hero.hp = 1, alone = true, dummy = -1;  // as he found it
+  return o;
+}
 }  // namespace lab

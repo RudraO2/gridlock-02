@@ -349,3 +349,10 @@ Test without starting the game: extract `person()`, the aim ray and the cone int
 3. Write the exact key values of `CL_THROW`, the reload phases per gun and the parry window as code-ready tables.
 4. Check the licence pages of the recordings by hand.
 5. Answer world_attacks.md and feel_attacks.md (not written when this was saved), and close the open points of combat_attacks.md.
+
+## 11. Fists and clubs (24 December, built)
+- **Heavy blow.** The first blow comes at once, as ever (0.09 s). Whoever keeps the button down draws back for a heavy one (`Player::windUp`, clips `CK_HEAVY`, `CK_SMASH` from over the head) and strikes when he lets go; up to 0.6 s of waiting makes it stronger. Fists .26 to .58 of a life and the other one on the floor, clubs 1.3 to 2.2 times their blow, on one opponent, cars get more dents. He turns with his opponent meanwhile.
+- **Guard and parry.** Aim (Q, right button) with fists or a club: a proper stance (`CK_GUARD`), blows from the front take a quarter. Fists that go up within `PARRY` = .26 s before the blow arrives turn it aside: no harm, the attacker stands there for 1.3 s, and the next blow within 1.4 s counts 1.9 times and goes through a guard. The world holds its breath for a third of a second. Waving the fists about does not parry (they must have been down for .3 s).
+- **The others.** They see a blow begin and raise their fists now and then (`Actor::ward`): light blows take a fifth, a heavy one breaks through and leaves them reeling. One series in four opens with a heavy blow of theirs, whose arm stays back for .38 s, time enough to see it.
+- Nobody in front: he turns to whoever is at him from behind.
+- Tests: `lab fists` for the numbers, `lab fistshow [hour]` for the pictures, ten limits in `suite arms`. Not judged: how it feels in the hand, how it sounds.

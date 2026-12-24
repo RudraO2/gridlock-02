@@ -215,6 +215,19 @@ static void partFeet() {
 }
 // ---- weapons --------------------------------------------------------------------------------
 static void partArms() {
+  {
+    const Fists f = fists();
+    court.want("fists, one light blow takes", f.light, .10f, .20f, " of a life");
+    court.want("a heavy one held for a second", f.big, .45f, .65f, " of a life");
+    court.must(f.floors, "and it floors whoever gets it");
+    court.want("from the press to the light blow", f.quick, .05f, .14f, " s");
+    court.most("a light one against raised fists", f.warded, .04f, " of a life");
+    court.must(f.breaks, "a heavy one goes through raised fists, and he staggers");
+    court.must(f.parry, "fists that go up at the last moment turn a blow aside, unhurt, and the other one staggers");
+    court.want("the next blow after that, against a plain one", f.counter, 1.6f, 2.2f, " times");
+    court.want("fists held up all the time take", f.guard, .15f, .35f, " of a blow");
+    court.must(f.seen, "a heavy blow of theirs can be seen coming for a third of a second");
+  }
   struct Aim {
     int w;
     float d;              // where it is at home, metres

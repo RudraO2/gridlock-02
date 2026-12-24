@@ -34374,6 +34374,20 @@ static const PoseKey CK_BAT[] = {
     {{.25f, .12f, .86f, .10f, .16f, 0, .45f, .55f, .30f, 0, .13f, 0, -.16f, 0, .14f, -.75f, .42f, -.10f, .02f, .50f, -.08f, -.22f, -.05f}},
     {{.33f, .12f, .86f, .10f, .18f, -.05f, .60f, 1.05f, .30f, 0, .13f, 0, -.16f, 0, .14f, -.85f, .20f, -.06f, .24f, .34f, .0f, -.40f, -.05f}},
     {{.62f, .02f, .89f, .03f, .07f, 0, .05f, .0f, .12f, 0, .11f, 0, -.10f, 0, .12f, 0, .14f, -.34f, .03f, .12f, -.40f, .06f, -.03f}}};
+static const PoseKey CK_GUARD[] = {{{0, .02f, .86f, .06f, .17f, 0, .12f, .30f, .18f, 0, .10f, 0, -.20f, 0, .14f, -.2f, .25f, .05f, -.10f, .16f, .03f, -.10f, -.02f}}};  // fists before the chin, elbows in
+// A heavy one, for which he draws back as long as he likes: the second key is where the arm waits.
+static const PoseKey CK_HEAVY[] = {
+    {{0, .02f, .87f, .05f, .10f, 0, .10f, .20f, .18f, 0, .10f, 0, -.18f, 0, .13f, -.2f, .24f, -.06f, -.05f, .17f, -.09f, -.07f, -.02f}},
+    {{.18f, -.07f, .80f, .03f, .14f, .12f, -.55f, -.95f, .20f, 0, .12f, 0, -.28f, 0, .15f, -.25f, .34f, .02f, -.08f, -.24f, -.06f, .16f, 0}},
+    {{.30f, .24f, .86f, .16f, .14f, -.06f, .70f, 1.05f, .34f, 0, .11f, 0, -.10f, 0, .12f, -.95f, .06f, .02f, -.12f, .56f, .12f, -.10f, .02f}},
+    {{.40f, .26f, .84f, .20f, .18f, -.10f, .75f, 1.25f, .34f, 0, .11f, 0, -.08f, 0, .12f, -.95f, .04f, -.02f, -.14f, .40f, .02f, -.32f, -.05f}},
+    {{.78f, .05f, .87f, .05f, .10f, 0, .10f, .20f, .18f, 0, .10f, 0, -.18f, 0, .13f, -.2f, .24f, -.06f, -.05f, .17f, -.09f, -.07f, -.02f}}};
+static const PoseKey CK_SMASH[] = {  // the same with a club, from over the head
+    {{0, 0, .87f, .04f, .08f, 0, .05f, -.35f, .16f, 0, .12f, 0, -.16f, 0, .14f, -.1f, .30f, -.05f, -.24f, .10f, .04f, .02f, -.02f}},
+    {{.20f, -.05f, .90f, -.10f, -.12f, .03f, -.15f, -.25f, .20f, 0, .12f, 0, -.22f, 0, .14f, -.2f, .02f, .38f, -.14f, -.04f, .36f, -.06f, .12f}},
+    {{.33f, .20f, .82f, .24f, .36f, 0, .25f, .15f, .34f, 0, .12f, 0, -.16f, 0, .13f, -.8f, .42f, -.06f, -.14f, .42f, -.04f, -.12f, -.15f}},
+    {{.44f, .22f, .76f, .28f, .52f, 0, .25f, .15f, .34f, 0, .12f, 0, -.16f, 0, .13f, -.85f, .36f, -.26f, -.12f, .36f, -.24f, -.10f, -.35f}},
+    {{.90f, .02f, .89f, .03f, .07f, 0, .05f, 0, .12f, 0, .11f, 0, -.10f, 0, .12f, 0, .14f, -.34f, .03f, .12f, -.40f, .06f, -.03f}}};
 static const PoseKey CK_LAND[] = {
     {{0, 0, .80f, .10f, .28f, 0, 0, 0, .10f, 0, .13f, 0, -.06f, 0, .13f, -.1f, .22f, -.12f, .24f, .22f, -.12f, .24f, -.20f}},
     {{.09f, -.02f, .58f, .22f, .55f, 0, 0, .05f, .10f, 0, .14f, 0, -.08f, 0, .14f, -.35f, .24f, -.34f, .22f, .26f, -.36f, .20f, -.30f}},
@@ -34441,7 +34455,7 @@ static const PoseKey CK_SHAKE[] = {
     {{1.7f, 0, .950f, 0, .05f, 0, 0, 0, .04f, 0, .10f, 0, -.03f, 0, .11f, 0, .06f, -.50f, .06f, .06f, -.50f, .06f, -.05f}}};
 #define CLIP(a) \
   Clip { a, (int)(sizeof(a) / sizeof(a[0])) }
-static const Clip CL_JAB = CLIP(CK_JAB), CL_CROSS = CLIP(CK_CROSS), CL_HOOK = CLIP(CK_HOOK), CL_KICK = CLIP(CK_KICK), CL_BAT = CLIP(CK_BAT),
+static const Clip CL_JAB = CLIP(CK_JAB), CL_CROSS = CLIP(CK_CROSS), CL_HOOK = CLIP(CK_HOOK), CL_KICK = CLIP(CK_KICK), CL_BAT = CLIP(CK_BAT), CL_HEAVY = CLIP(CK_HEAVY), CL_SMASH = CLIP(CK_SMASH), CL_GUARD = CLIP(CK_GUARD),
                   CL_LAND = CLIP(CK_LAND), CL_ROLL = CLIP(CK_ROLL), CL_UPBACK = CLIP(CK_UPBACK), CL_UPFRONT = CLIP(CK_UPFRONT), CL_CLIMB = CLIP(CK_CLIMB),
                   CL_VAULT = CLIP(CK_VAULT), CL_COWER = CLIP(CK_COWER), CL_HANDSUP = CLIP(CK_HANDSUP), CL_FALLEN = CLIP(CK_FALLEN),
                   CL_STRETCH = CLIP(CK_STRETCH), CL_WATCH = CLIP(CK_WATCH), CL_SHAKE = CLIP(CK_SHAKE);
@@ -42845,9 +42859,9 @@ struct Ragdoll {
 
 // ---- the pose of a passer-by, a policeman or anybody else in Snap::npc -----------
 // COWER and HANDSUP: a is how far into it, 0..1. RUN: b > 0 throws the arms up in panic. AIM: a pitch of the gun, b recoil 0..1. PUNCH: a seconds into it, b 0
-// jab, 1 cross, 2 hook, 3 kick, 4 bat. FALLEN: lying still, a varies it. The phase of anyone faster than a walk advances by speed * dt * TAU / strideOf(speed).
+// jab, 1 cross, 2 hook, 3 kick, 4 bat, 5 a heavy one, 6 fists up. FALLEN: lying still, a varies it. The phase of anyone faster than a walk advances by speed * dt * TAU / strideOf(speed).
 static Skel npcSkel(const NpcS &n, const Look &l, const Snap &s) {
-  static const Clip *hits[] = {&CL_JAB, &CL_CROSS, &CL_HOOK, &CL_KICK, &CL_BAT};
+  static const Clip *hits[] = {&CL_JAB, &CL_CROSS, &CL_HOOK, &CL_KICK, &CL_BAT, &CL_HEAVY, &CL_GUARD};
   Move m;
   m.phase = n.phase;
   m.speed = n.speed;
@@ -42867,7 +42881,7 @@ static Skel npcSkel(const NpcS &n, const Look &l, const Snap &s) {
     case PK_FALLEN:
       return clipSkel(n.p, n.yaw, CL_FALLEN, n.a, l);
     case PK_PUNCH:
-      return clipSkel(n.p, n.yaw, *hits[std::max(0, std::min(4, (int)(n.b + .5f)))], n.a, l, 1);
+      return clipSkel(n.p, n.yaw, *hits[std::max(0, std::min(6, (int)(n.b + .5f)))], n.a, l, 1);
     case PK_SIT:
       return walkSkel(n.p, n.yaw, n.phase, 0, n.react, n.cheer, true, l, n.id);
     case PK_RUN: {
@@ -62171,7 +62185,8 @@ struct Actor {  // slot k is person NPC_N + k for everybody else (life.npc, Snap
       block = -1;  // out: he will not get up again. unit: the car he belongs to. turn: which way round he goes about an obstacle
   vec3 p, v, post, dir, at;
   float yaw = 0, sp = 0, phase = 0, hp = 1, react = 0, t = 0, probe = 0, think = 0, fire = 1, aim = 0, pitch = 0, kick = 0, hold = 0, stun = 0, swing = -1,
-        struck = -9, lost = 9, downT = 0, crouch = 0, duck = 0, beat = 0, flash = 0, sayT = 0, load = 0;
+        struck = -9, lost = 9, downT = 0, crouch = 0, duck = 0, beat = 0, flash = 0, sayT = 0, load = 0, ward = 0;  // ward: seconds for which he keeps his fists up
+  uint32_t saw = 0;  // the last blow of the player he has seen begin
   int mag = 0;  // rounds left in his gun; load: seconds until the next ones are in, the moment to run
   bool sees = false, open = true;
   const char *say = nullptr;
@@ -64706,8 +64721,12 @@ struct Player {
   float clock = 0, actT = 0, actD = 0, sinceMode = 0, deckBuf = 0, shake = 0, phase = 0, vy = 0, visY = 0, lean = 0, acc = 0, idleT = 0, footL = 0, footR = 0,
         airT = 0, airTop = 0, windedT = 0, aimW = 0, kick = 0, fireT = 0, holdT = 0, flashT = 0, fadeT = 0, dip = 0, heldT = 0, poleT = 0, poleS = 0;
   vec3 hv, heldP;
-  bool ground = true, queued = false, struck = false, board = true, sneaking = false;
+  bool ground = true, queued = false, struck = false, board = true, sneaking = false, heavy = false;
   int combo = 0, idleClip = -1, plat = -1;
+  // pressT: how long the button has been down. heavyT: since he drew back for a heavy blow, below 0 not at all; might: 0..1, how much of it there was. wardT: since his fists went up; lowT: since
+  // they came down. edge: seconds in which the next blow counts double, after a parry. slowT: how long the world holds its breath. blows: how many he has begun
+  float pressT = 0, heavyT = -1, might = 0, wardT = -1, lowT = 9, edge = 0, slowT = 0;
+  uint32_t blows = 0;
   uint32_t platGen = 0;
   vec3 platP, slope{0, 1, 0};
   Ledge lg;
@@ -65770,6 +65789,14 @@ struct Player {
   bool guarding(vec3 from) const {  // fists up against a blow from there
     return aiming && !deadly(hero.weapon) && hero.mode == PM_FOOT && act == A_MOVE && dot(yawDir(hero.yaw), norm(flat(from - hero.p) + vec3{1e-3f, 0, 0})) > .3f;
   }
+  static constexpr float PARRY = .26f;  // fists that go up no longer than this before the blow arrives do not only take it, they turn it aside
+  bool parry(vec3 from) {
+    if (!guarding(from) || wardT < 0 || wardT > PARRY) return false;
+    edge = 1.4f, slowT = .09f;
+    shake = std::max(shake, .07f), gBuzz = std::max(gBuzz, .5f);
+    snd.play(SX_THUD, .8f, 0, 1.5f), snd.play(SX_TICK, .5f, 0, 1.5f);
+    return true;
+  }
 
   // ---- what he has and what he reaches for ----
   static const int *order() {  // as the number keys have them
@@ -66000,6 +66027,7 @@ struct Player {
     hitT += dt;
     holdT = std::max(0.f, holdT - dt);
     flashT = std::max(0.f, flashT - dt);
+    edge = std::max(0.f, edge - dt);
     kick = damp(kick, 0, 14, dt);
     bloom = std::max(0.f, bloom - (s.most * 2.4f + bloom * 3) * dt);
   }
@@ -66148,6 +66176,11 @@ struct Player {
     const bool fire = gunOut() && (s.automatic ? down : pullT > 0);
     if (in.down[K_MANUAL] && !mouse && !q && !fire) holdT = 0;  // whoever wants to run runs
     aiming = free && (q || mouse || (gunOut() && (holdT > 0 || fire)));
+    if (aiming && !deadly(w)) {
+      if (wardT < 0) wardT = lowT > .30f ? 0 : PARRY;  // whoever only waves his fists about parries nothing
+      wardT += dt, lowT = 0;
+    } else
+      wardT = -1, lowT += dt;
     scope = damp(scope, (peep && ground && hero.mode == PM_FOOT) || (w == WP_SNIPER && aiming && in.down[K_AIM] && loadT < 0 && !wheelOn && ground) ? 1 : 0, 16, dt);
     over = -1;
     if (aiming) {
@@ -66204,13 +66237,30 @@ struct Player {
         shoot();
     }
     bool hitK = !gunOut() && pull, hitL = in.hit[K_HEEL];
+    const bool held = !gunOut() && down;
+    pressT = held ? pressT + dt : 0;
+    if (act != A_HIT) heavy = false, heavyT = -1;
     if (act == A_HIT) {
       if (hitK) queued = true;
+      if (heavyT >= 0) {  // the arm is back and waits for him to let go
+        heavyT += dt;
+        actT = std::min(actT, clip->k[1].v[0]);
+        square(.8f), lungeV = 0;  // nobody walks round him meanwhile
+        if (!held || heavyT > 1.2f) {
+          might = smooth(.05f, .60f, heavyT), heavyT = -1;
+          square(clubs(w) ? 1.05f : .85f);  // a step ahead, but not into him
+          snd.play(SX_SWING, .55f, 0, .78f);
+        }
+        return;
+      }
       if (!struck && actT > clipHit) {
         struck = true;
         blow();
       }
-      if (actT > actD * .72f && queued && clip != &CL_KICK) {
+      if (struck && held && !heavy && pressT > .22f && actT > actD * .5f && clip != &CL_KICK) {
+        queued = false;
+        windUp();
+      } else if (actT > actD * .72f && queued && clip != &CL_KICK && !heavy) {
         queued = false;
         swing(false);
       } else if (actT > actD) {
@@ -66272,7 +66322,7 @@ struct Player {
       if (wheelAt >= 0 && fromSector(wheelAt) >= 0) choose(fromSector(wheelAt));
     }
   }
-  float slow() const { return wheelOn ? .12f : 1; }  // how fast the world goes
+  float slow() const { return wheelOn ? .12f : slowT > 0 ? .30f : 1; }  // how fast the world goes
 
   // ---- throwing ----
   void throwing(bool down, bool pull, bool free, float dt) {
@@ -66316,26 +66366,41 @@ struct Player {
 
   // ---- blows ----
   float clipHit = 0;
-  void swing(bool leg) {
-    static const Clip *seq[] = {&CL_JAB, &CL_CROSS, &CL_HOOK};
-    static const float at[] = {.08f, .125f, .19f};
-    if (act != A_HIT) combo = 0;
-    const int w = hero.weapon;
-    const bool club = !leg && (w == WP_BAT || w == WP_TIRE || w == WP_DECK), knife = !leg && w == WP_KNIFE;
+  static bool clubs(int w) { return w == WP_BAT || w == WP_TIRE || w == WP_DECK; }
+  // He turns to whoever stands before him, and steps up to him if there is room between them.
+  void square(float room) {
     int n, c;
     if (lockNpc >= 0)
       n = lockNpc;
     else
       pick(hero.p + vec3{0, 1.3f, 0}, yawDir(hero.yaw), 2.9f, .1f, n, c);
     lungeV = 1.0f;
-    if (n >= 0) {
-      vec3 d = flat(life.npc[n].p - hero.p);
-      float l = len(d);
-      if (l < 3.2f && l > .05f) {
-        hero.yaw = atan2f(d.z, d.x);
-        lungeV = clampf((l - (leg ? 1.0f : club ? 1.05f : .75f)) * 7, 0, 5.5f);
-      }
+    if (n < 0) {  // nobody before him: then whoever is at him from behind
+      float near_ = 1.9f;
+      for (int i = NPC_N; i < NPC_ALL; i++)
+        if (const float l = len(life.npc[i].p - hero.p); life.npc[i].on && life.npc[i].rag < 0 && police.a[i - NPC_N].hostile && l < near_) near_ = l, n = i;
     }
+    if (n < 0) return;
+    const vec3 d = flat(life.npc[n].p - hero.p);
+    if (const float l = len(d); l < 3.2f && l > .05f) hero.yaw = atan2f(d.z, d.x), lungeV = clampf((l - room) * 7, 0, 5.5f);
+  }
+  // The button is still down when the first blow has landed: he draws back for a heavy one, which leaves when the button comes up.
+  void windUp() {
+    const bool club = clubs(hero.weapon);
+    clip = club ? &CL_SMASH : &CL_HEAVY;
+    clipHit = club ? .32f : .29f;
+    go(A_HIT, clip->len(), .10f);
+    square(.8f);
+    heavy = true, heavyT = 0, might = 0, struck = false, lungeV = 0, blows++;
+  }
+  void swing(bool leg) {
+    static const Clip *seq[] = {&CL_JAB, &CL_CROSS, &CL_HOOK};
+    static const float at[] = {.08f, .125f, .19f};
+    if (act != A_HIT) combo = 0;
+    const int w = hero.weapon;
+    const bool club = !leg && clubs(w), knife = !leg && w == WP_KNIFE;
+    square(leg ? 1.0f : club ? 1.05f : .75f);
+    heavy = false, heavyT = -1, blows++;
     if (leg) {
       clip = &CL_KICK;
       clipHit = .20f;
@@ -66354,10 +66419,12 @@ struct Player {
     snd.play(SX_SWING, .4f, 0, leg ? .8f : club ? (w == WP_TIRE ? .95f : .7f) : knife ? 1.45f : 1.1f);
   }
   void blow() {  // the moment a fist, boot, blade or club arrives
-    const bool leg = clip == &CL_KICK, club = clip == &CL_BAT;
+    const bool leg = clip == &CL_KICK, club = clip == &CL_BAT || clip == &CL_SMASH;
     const int w = leg ? WP_FISTS : hero.weapon;
     const bool knife = w == WP_KNIFE;
     const WeaponSpec &s = ARMS[w];
+    const float twice = edge > 0 ? 1.9f : 1;  // right after a parry nobody has his guard up
+    edge = 0;
     vec3 f = yawDir(hero.yaw), o = hero.p + vec3{0, leg ? .95f : 1.3f, 0};
     const float reach = leg ? 1.25f : s.range;
     int got[4], n = 0;
@@ -66368,7 +66435,7 @@ struct Player {
       vec3 d = q.p - hero.p;
       float l = len(flat(d));
       if (l > reach + .2f || fabsf(d.y) > 1.2f || (l > .3f && dot(norm(flat(d)), f) < (club ? .5f : .3f))) continue;
-      if (club) {  // a wide swing takes everybody in front of him
+      if (club && !heavy) {  // a wide swing takes everybody in front of him
         if (n < 4) got[n++] = i;
       } else if (l < bd) {
         bd = l;
@@ -66381,23 +66448,39 @@ struct Player {
       const auto &q = life.npc[i];
       const bool lies = q.rag >= 0, back = knife && !lies && dot(yawDir(q.yaw), f) > .5f;  // from behind there is no defence
       const vec3 at = lies ? chestOf(i) : q.p + vec3{0, leg ? 1.0f : 1.4f, 0};
-      const float p = leg ? 4.4f : clip == &CL_HOOK && !knife ? 4.2f : s.push, dmg = leg ? .3f : back ? 2.f : clip == &CL_HOOK && !knife ? .2f : s.dmg;
-      const float hp = i >= NPC_N ? police.a[i - NPC_N].hp : q.hp;
+      float p = leg ? 4.4f : heavy ? (knife ? 2.4f : club ? 6.f : 4.4f) + 3.2f * might : clip == &CL_HOOK && !knife ? 4.2f : s.push,
+            dmg = leg ? .3f : back ? 2.f : heavy ? (knife ? .8f : club ? s.dmg * 1.3f : .26f) + (knife ? .7f : club ? s.dmg * .9f : .32f) * might : clip == &CL_HOOK && !knife ? .2f : s.dmg;
+      dmg *= twice, p *= 1 + .5f * (twice - 1);
+      Actor *foe = i >= NPC_N ? &police.a[i - NPC_N] : nullptr;
+      const bool warded = foe && foe->ward > 0 && !lies && dot(yawDir(q.yaw), f) < -.2f;
+      if (warded && !heavy && twice < 1.5f) dmg *= .18f, p *= .3f;  // his fists are up
+      const float hp = foe ? foe->hp : q.hp;
       life.hit(i, at, f * p + vec3{0, p * .22f, 0}, dmg);
-      if (hp > 0) mark(hp <= dmg, false);
+      if (warded && foe->rag < 0) {
+        if (heavy) foe->ward = 0, foe->stun = std::max(foe->stun, 1.4f), snd.play(SX_THUD, .9f, 0, .7f);  // a heavy one goes through
+        else {
+          foe->stun = .10f;
+          snd.play(SX_THUD, .6f, 0, 1.35f);
+          gEvents.push(EV_PUNCH, at, .5f, i, 0);
+          shake = std::max(shake, .05f);
+          continue;
+        }
+      }
+      if (heavy) gBuzz = std::max(gBuzz, .5f + .5f * might);
+      if (hp > 0) mark(hp <= dmg, twice > 1);
       gEvents.push(EV_PUNCH, at, p, i, 0);
       gEvents.push(EV_PED_HIT, at, p, i, 0);
       if (knife) blood(at, f, 5);
     }
     if (n) {
-      snd.play(knife ? SX_SLASH : SX_PUNCH, .8f, 0, club ? .8f : 1);
-      shake = std::max(shake, club ? .14f : .10f);
+      snd.play(knife ? SX_SLASH : SX_PUNCH, heavy ? 1.f : .8f, 0, (club ? .8f : 1) * (heavy ? .84f : 1));
+      shake = std::max(shake, (club ? .14f : .10f) + (heavy ? .05f + .09f * might : 0));
       return;
     }
     int c = -1;
     float t = carsRay(o, f, reach, &c);
     if (c >= 0) {
-      cars.hurt(c, o + f * t, f, club ? .03f : .008f, 0);
+      cars.hurt(c, o + f * t, f, (club ? .03f : .008f) * (heavy ? 1.6f + 1.4f * might : 1), 0);
       snd.play(club ? SX_CLANK : SX_THUD, .7f, 0, club ? .9f : 1);
       gEvents.push(EV_PUNCH, o + f * t, 1, -1, 0);
       shake = std::max(shake, .08f);
@@ -67539,6 +67622,7 @@ struct Player {
   }
 
   void step(const Input &in, float dt) {
+    slowT = std::max(0.f, slowT - dt);
     clock += dt;
     sinceMode += dt;
     shake = damp(shake, 0, 5, dt);
@@ -67708,11 +67792,12 @@ struct Player {
     }
     if (act == A_HIT && clip) {
       BodyIn o = poseBody(b, hero.yaw, keyAt(*clip, actT), look, 1);
-      if (clip == &CL_BAT) {
+      if (clip == &CL_BAT || clip == &CL_SMASH) {
         vec3 rt = cross(F, U);
         float a = lerp(-2.6f, 2.2f, smooth(.10f, .34f, actT));
         a = lerp(a, 1.2f, smooth(.36f, .6f, actT));
         vec3 t = norm(F * (sinf(a + 1.2f) * .9f) - rt * cosf(a + 1.2f) + U * lerp(.75f, .15f, smooth(.1f, .22f, actT)));
+        if (clip == &CL_SMASH) a = lerp(lerp(1.0f, 2.45f, smooth(0, .18f, actT)), -.42f, smooth(.20f, .35f, actT)), t = F * cosf(a) + U * sinf(a);  // up behind the head, and down
         reachTo(o, 0, o.haR + (o.haL - o.haR) * .12f, -U - rt, 1);
         gripAlong(o, 1, t);
         gripAlong(o, 0, t);
@@ -67775,16 +67860,24 @@ struct Player {
       armed(o, dt);
     else if (charge >= 0 || throwT >= 0)
       throwPose(o);
-    else if (aimW > .02f) {
-      {
-        PoseKey g = keyAt(CL_JAB, 0);
-        BodyIn e = poseBody(b, hero.yaw, g, look, 1);
-        o.haL = lerp(o.haL, e.haL, aimW);
-        o.haR = lerp(o.haR, e.haR, aimW);
-        o.pmL = e.pmL;
-        o.pmR = e.pmR;
-        o.look = norm(aimDir);
+    else if (aimW > .02f) {  // on his guard: knees bent, one foot forward as long as he stands, fists before the chin
+      PoseKey g = keyAt(CL_GUARD, 0);
+      g.v[KP_Y] += .008f * sinf(clock * 5.5f), g.v[KP_AY] += .010f * sinf(clock * 5.5f + .8f), g.v[KP_BY] += .010f * sinf(clock * 5.5f + 1.6f);
+      const BodyIn e = poseBody(b, hero.yaw, g, look, 1);
+      const float stand = aimW * smooth(1.4f, .4f, len(flat(hv))) * (ground && slope.y > .9f ? 1 : 0);
+      o.spine = norm(lerp(o.spine, e.spine, aimW)), o.shR = norm(lerp(o.shR, e.shR, aimW));
+      o.pelvis = lerp(o.pelvis + vec3{0, -.05f * aimW, 0}, e.pelvis, stand), o.up = norm(lerp(o.up, e.up, stand)), o.hipR = norm(lerp(o.hipR, e.hipR, stand));
+      o.anL = lerp(o.anL, e.anL, stand), o.anR = lerp(o.anR, e.anR, stand), o.toeL = lerp(o.toeL, e.toeL, stand), o.toeR = lerp(o.toeR, e.toeR, stand);
+      for (int q = 0; q < 2; q++) {
+        vec3 &h = q ? o.haR : o.haL;
+        h = lerp(h, shoulderAt(o, q) + (q ? e.haR : e.haL) - shoulderAt(e, q), aimW);
+        (q ? o.elbR : o.elbL) = -U * .9f + F * .1f + cross(F, U) * (q ? .25f : -.25f);
       }
+      o.pmL = e.pmL, o.pmR = e.pmR;
+      const vec3 rt = cross(F, U);
+      if (clubs(hero.weapon)) gripAlong(o, 1, norm(U * .85f + F * .30f - rt * .55f));  // the club stands across his body
+      else if (hero.weapon == WP_KNIFE) gripAlong(o, 1, norm(F + U * .4f));
+      o.look = norm(aimDir);
     }
     if (hero.busted) {
       BodyIn e = poseBody(b, hero.yaw, keyAt(CL_HANDSUP, .5f), look);
@@ -68479,6 +68572,7 @@ void Police::shoot(int k) {
     for (int w = 0; w < 4; w++)
       if (len(o + e * t - cars.v[hero.veh].at(wheelHub(cars.v[hero.veh].kind, w, .4f, nullptr))) < .5f && r.chance(.3f)) puncture(hero.veh, w);
 }
+static const float HEAVY_WAIT = .38f;  // how long they hold their arm back before a heavy blow: time enough to see it and lift the fists
 // Fists, a bat or a nightstick: two at a time come close, the others wait around him.
 void Police::brawl(int k, vec3 h, float d, float dt) {
   Actor &n = a[k];
@@ -68486,21 +68580,30 @@ void Police::brawl(int k, vec3 h, float d, float dt) {
   const float reach = bat ? 1.35f : 1.0f;
   n.aim = damp(n.aim, 0, 10, dt);
   vec3 e = norm(flat(h - n.p) + vec3{1e-3f, 0, 0});
+  n.ward = std::max(0.f, n.ward - dt);
+  if (n.saw != player.blows) {  // he sees a blow begin, and has his fists up if he is quick enough
+    n.saw = player.blows;
+    if (d < 2.6f && n.swing < 0 && n.stun <= 0 && !bat && r.chance(n.role == AR_THUG ? .26f : .38f)) n.ward = r.r(.5f, 1.1f);
+  }
   if (n.swing >= 0) {
-    float at = n.blow == 0 ? .09f : n.blow == 1 ? .13f : n.blow == 2 ? .19f : .26f, t0 = n.swing;
+    float at = n.blow == 0 ? .09f : n.blow == 1 ? .13f : n.blow == 2 ? .19f : n.blow == 5 ? .29f + HEAVY_WAIT : .26f, t0 = n.swing;
     n.swing += dt;
     go(n, n.p + e * std::max(0.f, d - .8f), 2.4f, dt, false);
     if (t0 < at && n.swing >= at && d < reach + .45f && fabsf(hero.p.y - n.p.y) < 1.1f && !hero.dead && hero.mode != PM_CAR) {
-      float hurt = bat ? .085f : n.blow == 2 ? .06f : .035f;
+      float hurt = bat ? .085f : n.blow == 5 ? .13f : n.blow == 2 ? .06f : .035f;
+      if (player.parry(n.p)) {  // and now he stands there with his arm in the air
+        n.swing = -1, n.blow = 0, n.react = 1, n.stun = 1.3f, n.fire = r.r(.8f, 1.6f), n.v -= e * 1.8f;
+        return;
+      }
       const bool ward = player.guarding(n.p);  // his fists were up
       hero.hurt(hurt * (n.role == AR_THUG ? 1.f : .8f) * (ward ? .25f : 1), &n.p);
       hurtT = 0;
       player.shake = std::max(player.shake, .16f);
       snd.play(SX_PUNCH, .8f, 0, bat ? .8f : r.r(.95f, 1.1f));
       gEvents.push(EV_PUNCH, h + vec3{0, 1.3f, 0}, 1, PED_HERO, n.role == AR_THUG ? DR_GANG : DR_COP);
-      if (bat && !ward && r.chance(.22f) && hero.mode == PM_FOOT) player.thrown(e * 3.4f + vec3{0, .8f, 0});
+      if (!ward && r.chance(bat ? .22f : n.blow == 5 ? .5f : 0) && hero.mode == PM_FOOT) player.thrown(e * 3.4f + vec3{0, .8f, 0});
     }
-    if (n.swing > (bat ? .62f : n.blow == 2 ? .48f : .34f)) {
+    if (n.swing > (bat ? .62f : n.blow == 5 ? .66f + HEAVY_WAIT : n.blow == 2 ? .48f : .34f)) {
       n.swing = -1;
       n.fire = !bat && n.blow < 2 && r.chance(.6f) ? .05f : r.r(.55f, 1.5f);
       n.blow = bat ? 4 : n.fire < .1f ? n.blow + 1 : 0;
@@ -68512,10 +68615,12 @@ void Police::brawl(int k, vec3 h, float d, float dt) {
   vec3 ring = h - turned(e, sinf(gTime * .35f + k * 2.4f) * 1.0f) * (mine ? reach * .85f : 2.7f);
   n.yaw = lerpAng(n.yaw, atan2f(e.z, e.x), 1 - expf(-(d < 4 ? 9 : 0) * dt));
   go(n, d > 4 ? h : ring, d > 4 ? (n.role == AR_THUG ? 5.4f : 5.7f) : mine ? 3 : 1.8f, dt, d > 4);
-  if (d < 3) n.fire -= dt;
+  if (d < 3 && n.ward <= 0) n.fire -= dt;
+  if (static int told = 0; mine && d < 2.6f && told < 3 && gDash.tipT <= 0 && !deadly(hero.weapon) && hero.mode == PM_FOOT) told++, gDash.hint("[Q] Fists up; at the last moment it is a parry. Keep [J] down for a heavy blow", 6);
   if (mine && d < reach + .3f && n.fire <= 0 && n.stun <= 0) {
     n.swing = 0;
     n.blow = bat ? 4 : n.blow > 2 ? 0 : n.blow;
+    if (!n.blow && r.chance(.24f)) n.blow = 5;  // a heavy one, which one sees coming
     snd.play(SX_SWING, .4f, 0, bat ? .8f : 1.1f);
   }
 }
@@ -70124,8 +70229,10 @@ void Police::write(Snap &s) const {
         o.item = 0;
       } else if (n.swing >= 0) {
         o.pose = PK_PUNCH;
-        o.a = n.swing;
+        o.a = n.blow != 5 ? n.swing : n.swing < .18f ? n.swing : std::max(.18f, n.swing - HEAVY_WAIT);
         o.b = (float)n.blow;
+      } else if (n.ward > 0 && n.stun <= 0) {
+        o.pose = PK_PUNCH, o.b = 6;
       } else if (n.aim > .25f) {
         o.pose = PK_AIM;
         o.a = n.pitch - (1 - smooth(.25f, .85f, n.aim)) * .9f;

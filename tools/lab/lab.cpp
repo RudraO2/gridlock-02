@@ -57,6 +57,8 @@ static const struct Test {
     {"siege", "", true, [](const Args &) { return siege(), 0; }},
     {"lock", "[kind] [m/s]", false, [](const Args &q) { return lock(q.whole(2, 0), q.num(3, 20)), 0; }},
     {"law", "[stars] [goes]", false, [](const Args &q) { return law(q.whole(2, 3), q.whole(3, 4)), 0; }},
+    {"fists", "[hour]", false, [](const Args &q) { return fistShow(q.num(2, 15)), 0; }},
+    {"fistshow", "[hour]", true, [](const Args &q) { return fistShow(q.num(2, 15)), 0; }},
     {"chase", "[stars] [goes] [kind]", false, [](const Args &q) { return chase(q.whole(2, 3), q.whole(3, 4), q.whole(4, VK_SEDAN)), 0; }},
     // the story and the way into it
     {"story", "[job]", false, [](const Args &q) { const int m = q.whole(2, -1); return story(m < 0 ? 0 : m, m < 0 ? DEF_N : m + 1), 0; }},

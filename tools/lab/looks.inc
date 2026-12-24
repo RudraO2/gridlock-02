@@ -820,4 +820,47 @@ static void holes(float hour) {
   seen = from(v.p + vec3{-3.2f, 1.3f, .9f}, v.p + vec3{0, .6f, .2f}, .75f);
   shot("holes_car_later");
 }
+// lab fists [hour]: the numbers, and with pictures the stages of a heavy blow, a smash with the bat, a parry
+static void fistShow(float hour) {
+  if (!scr.w) {
+    const Fists f = fists();
+    printf("a tap lands after %.2f s and takes %.2f; a heavy one takes %.2f, floors him: %s; against raised fists: a tap %.3f, a heavy one breaks through: %s; parry: %s, the next blow %.1f times; guard lets %.2f through; their heavy one can be seen: %s\n", f.quick, f.light,
+           f.big, f.floors ? "yes" : "NO", f.warded, f.breaks ? "yes" : "NO", f.parry ? "yes" : "NO", f.counter, f.guard, f.seen ? "yes" : "NO");
+    return;
+  }
+  auto side = [&](const std::string &n) {
+    seen = from(hero.p + vec3{.5f, 1.45f, 2.7f}, hero.p + vec3{.55f, 1.05f, 0}, .75f);
+    shot(n, 2);
+  };
+  for (int w : {WP_FISTS, WP_BAT, WP_KNIFE}) {
+    const int k = rival(1.15f);
+    gEnv.hour = hour;
+    hero.has[w] = true, hero.weapon = w;
+    play(.5f);
+    auto hold = [&](float s) { for (float t = 0; t < s; t += 1 / 60.f) police.a[k].fire = 99, police.a[k].saw = player.blows, police.a[k].stun = std::max(police.a[k].stun, .05f), gEnv.hour = hour, play(1 / 60.f); };
+    hero.yaw = 0;
+    key(K_KICK, true), hold(.10f), side(fmt("fist%d_0", w)), hold(.95f), side(fmt("fist%d_1", w)), key(K_KICK, false), hold(.10f), side(fmt("fist%d_2", w)), hold(.05f), side(fmt("fist%d_3", w)), hold(.12f), side(fmt("fist%d_4", w));
+    hold(.5f);
+  }
+  for (int w : {WP_FISTS, WP_BAT, WP_KNIFE}) {
+    const int k = rival(1.15f);
+    hero.has[w] = true, hero.weapon = w;
+    key(K_AIM, true);
+    for (int f = 0; f < 45; f++) police.a[k].fire = 99, police.a[k].saw = player.blows, police.a[k].ward = 9, gEnv.hour = hour, play(1 / 60.f);
+    side(fmt("guard%d", w)), key(K_AIM, false);
+  }
+  const int k = rival(1.0f);
+  gEnv.hour = hour;
+  auto &n = police.a[k];
+  n.fire = 99, n.swing = 0, n.blow = 5, n.saw = player.blows;
+  for (int f = 0; f < 60; f++) {
+    n.fire = 99;
+    if (n.swing > .45f) key(K_AIM, true);
+    play(1 / 60.f);
+    if (f == 18) side("parry_0");
+    if (f == 36) side("parry_1");
+    if (f == 44) side("parry_2");
+  }
+  key(K_AIM, false);
+}
 }  // namespace lab
