@@ -10,6 +10,7 @@
 #include "cut.inc"
 #include "ear.inc"
 #include "see.inc"
+#include "story.inc"
 #include "suite.inc"
 
 int main(int n, char **a) {
@@ -35,6 +36,7 @@ int main(int n, char **a) {
   const int one = (int)num(2, -1);
   if (what == "drive") lab::drive(one < 0 ? 0 : one, one < 0 ? VK_SPORTBIKE : one + 1);
   else if (what == "crash") lab::crash();
+  else if (what == "story") lab::story(one < 0 ? 0 : one, one < 0 ? DEF_N : one + 1);
   else if (what == "kerb") lab::kerb();
   else if (what == "arms") lab::arms();
   else if (what == "far") lab::far();
@@ -72,7 +74,7 @@ int main(int n, char **a) {
   else if (what == "smooth") lab::smooth_();
   else if (what == "hitch") lab::hitch(num(2, 110));
   else if (what == "cost" || what == "passes") lab::cost(n > 2 ? a[2] : nullptr);
-  else printf("lab suite [road crash kerb feet arms law town cost smooth map save sound models eyes] | see [places] | cars [hour] [rain] | stance | first | folk [hour] | armory [weapon] | boom [hour] | drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hear-guns | hear-car [kind] | hear-street | hear-trouble | hear-hits | hitch [km/h] | cost [place] | passes [place]\n");
+  else printf("lab suite [road crash kerb feet arms law town cost smooth map save sound models eyes] | see [places] | cars [hour] [rain] | stance | first | folk [hour] | armory [weapon] | boom [hour] | drive [kind] | crash | story [job] | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hear-guns | hear-car [kind] | hear-street | hear-trouble | hear-hits | hitch [km/h] | cost [place] | passes [place]\n");
   fflush(stdout);
   W.shut();
   _exit(result);
