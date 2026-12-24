@@ -603,3 +603,59 @@ static void tiers() {
   }
 }
 }  // namespace lab
+namespace lab {
+// Does what moves on the screen move evenly? At several rates of the screen: how far the player and points of the street lie from the middle between where they were a
+// picture earlier and are a picture later, in pixels of a picture 900 high. Even movement gives next to nothing; what trembles shows at once.
+static void smoothness() {
+  struct Track {
+    std::vector<vec2> p;
+    void add(vec3 q) {
+      const vec3 f = norm(seen.at - seen.eye), r = norm(cross(f, seen.up)), u = cross(r, f), d = q - seen.eye;
+      const float z = std::max(.1f, dot(d, f)), k = 450 / tanf(seen.fov * .5f) / z;
+      p.push_back({dot(d, r) * k, dot(d, u) * k});
+    }
+    void say(const char *n) const {
+      std::vector<float> e;
+      for (size_t i = 1; i + 1 < p.size(); i++) {
+        const vec2 m = (p[i - 1] + p[i + 1]) * .5f - p[i];
+        e.push_back(sqrtf(m.x * m.x + m.y * m.y));
+      }
+      std::sort(e.begin(), e.end());
+      printf("  %s %.2f / %.2f", n, e[e.size() / 2], e[e.size() * 95 / 100]);
+    }
+  };
+  auto scene = [&](const char *name, float hz, float sec, const std::function<void()> &start, const std::function<vec3()> &who, const std::function<void(int)> &each) {
+    start();
+    for (int k = 0; k < (int)(1.5f * hz); k++) each(-1), seen = game.advance(1 / hz), clean();
+    Track me, near_, far;
+    const vec3 f = norm(flat(seen.at - seen.eye)), a = seen.eye + f * 45.f + vec3{-f.z, 0, f.x} * 6.f, b = seen.eye + f * 160.f;
+    for (int k = 0; k < (int)(sec * hz); k++) {
+      each(k);
+      seen = game.advance(1 / hz);
+      clean();
+      me.add(who());
+      if (dot(a - seen.eye, norm(seen.at - seen.eye)) > 12) near_.add(a);
+      far.add(b);
+    }
+    printf("%-22s %3.0f Hz:", name, hz);
+    me.say("himself"), near_.say("  street close by"), far.say("  far off");
+    printf("\n");
+  };
+  printf("middle and worst twentieth, pixels\n");
+  for (float hz : {50.f, 60.f, 75.f, 90.f, 144.f}) {
+    auto foot = [&] { stage({796, 0, 640}, -PI / 2), key(K_UP, true), key(K_MANUAL, true); };
+    scene("running", hz, 1, foot, [] { return game.shown.pos + vec3{0, 1, 0}; }, [](int) {});
+    int c = 0;
+    auto car = [&](int kind, float v) {
+      return [&, kind, v] { quiet(), alone = true, c = seat(kind, {796, 0, 640}, -PI / 2, v), mcam.init = false; };
+    };
+    auto body = [&] { return game.shown.veh_[c].p; };
+    auto hold = [&](float v) { return [&, v](int) { hands(0, len(cars.v[c].v) < v ? 1.f : 0); }; };
+    scene("car, 60 km/h", hz, 1.5f, car(VK_SEDAN, 17), body, hold(17));
+    scene("car, 130 km/h", hz, 1.5f, car(VK_SPORT, 36), body, hold(36));
+    scene("motorcycle, 90 km/h", hz, 1.5f, car(VK_SPORTBIKE, 25), body, hold(25));
+    key(K_UP, false), key(K_MANUAL, false);
+    scene("looking round", hz, 1, [&] { stage({796, 0, 640}, -PI / 2); }, [] { return game.shown.pos + vec3{0, 1, 0}; }, [&](int) { game.in.mx += 420 / hz; });
+  }
+}
+}  // namespace lab

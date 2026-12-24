@@ -6,6 +6,7 @@ static double now() { return gwNow(); }
 struct Window {
   Held held;
   Governor gov;
+  Pacer pace;
   bool quit = false, ready = false, fresh = true;
   int pw = 1, ph = 1, pictures = 0;
   double last = 0;
@@ -44,9 +45,11 @@ struct Window {
   }
   void picture() {
     const double t0 = now();
-    const float ms = last > 0 ? (float)(t0 - last) * 1000 : 16.7f, dt = std::min(.05f, ms * .001f);
+    const float ms = last > 0 ? (float)(t0 - last) * 1000 : 16.7f;
     last = t0;
     place();
+    pace.screen(gwHz());
+    const float dt = pace.step(t0);  // in whole beats of the screen: the bare time between two pictures trembles, and everything that moves would tremble with it
     gamepad.frame(game.in, dt, game.mode);
     if (gPad) touch.on = false;
     const View v = game.advance(dt);
