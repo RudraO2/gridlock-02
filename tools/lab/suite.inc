@@ -391,7 +391,7 @@ static void partMap() {
   std::string where;
   std::vector<bool> had(W.tile.size());
   for (float z = -1400; z <= 1400; z += 220)
-    for (float x = -1950; x <= 2000; x += 220) {
+    for (float x = -3490; x <= 2000; x += 220) {
       W.stream({x, 0, z}, {0, 0, 0}, true);
       for (size_t i = 0; i < W.tile.size(); i++) {
         const Tile &t = *W.tile[i];
@@ -405,7 +405,7 @@ static void partMap() {
     }
   int missing = 0;
   for (size_t i = 0; i < had.size(); i++)
-    if (const Tile &t = *W.tile[i]; !had[i] && t.kind != TK_WATER) {  // the open water is one piece of its own
+    if (const Tile &t = *W.tile[i]; !had[i] && !World::distant(t.kind)) {
       missing++;
       if (getenv("LAB_SAY")) printf("  never: kind %d at %.0f..%.0f %.0f..%.0f state %d\n", (int)t.kind, t.x0, t.x1, t.z0, t.z1, (int)t.state);
     }
@@ -550,6 +550,7 @@ static void partZoo() {
     zooDay({-190, 0, 1}, 15, .7f);
     vec3 was[BEAST_N];
     int n = 0, moved = 0;
+    std::string who;
     for (int i = 0; i < BEAST_N; i++) was[i] = fauna.b[i].p;
     const vec3 at = hero.p;
     gEvents.push(EV_SHOT, at, 1, -1, 0);
@@ -557,9 +558,11 @@ static void partZoo() {
     for (int i = 0; i < BEAST_N; i++) {
       const auto &q = fauna.b[i];
       if (!q.on || len(was[i] - at) > 60) continue;
-      n++, moved += len(q.p - was[i]) > 2.5f || q.under || q.high || q.doing == Fauna::DO_HIDE;
+      const bool gone = len(q.p - was[i]) > 2.5f || q.under || q.high || q.doing == Fauna::DO_HIDE;
+      n++, moved += gone;
+      if (!gone) who += fmt(", the %s %.0f m off is at %d still", Menagerie::name(q.kind), len(was[i] - at), (int)q.doing);
     }
-    court.must(n > 0 && moved == n, fmt("after a shot all of them have fled (%d of %d)", moved, n));
+    court.must(n > 0 && moved == n, fmt("after a shot all of them have fled (%d of %d%s)", moved, n, who.c_str()));
   }
   for (float v : {30.f, 60.f, 100.f, 130.f})
     for (float a : {0.f, .7f, -.7f}) court.least(fmt("a car at %.0f km/h, %.1f m beside the middle: room left for the cat", v, a), dodge(v, a), .15f, " m");

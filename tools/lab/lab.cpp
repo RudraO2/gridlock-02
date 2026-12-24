@@ -14,6 +14,7 @@
 #include "lots.inc"
 #include "zoo.inc"
 #include "fire.inc"
+#include "land.inc"
 #include "suite.inc"
 
 namespace lab {
@@ -90,6 +91,7 @@ static const struct Test {
     // time
     {"smooth", "", false, [](const Args &) { return smooth_(), 0; }},
     {"hitch", "[km/h]", false, [](const Args &q) { return hitch(q.num(2, 110)), 0; }},
+    {"land", "", false, [](const Args &) { return land(), 0; }},
     {"cost", "[place]", false, [](const Args &q) { return cost(q.word(2)), 0; }},
     {"passes", "[place]", true, [](const Args &q) { return cost(q.word(2)), 0; }},
 };

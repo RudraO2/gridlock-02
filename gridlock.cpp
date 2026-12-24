@@ -73,6 +73,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -509,7 +510,8 @@ enum Mat : uint8_t {
   M_FACADE,
   M_SCREEN,  // see the renderer notes: M_FACADE and M_CURTAIN draw a whole wall of windows on one quad, M_SCREEN is a moving video billboard
   M_LENS,    // the glass of a vehicle's lamps
-  M_FUR      // the coat of an animal, its eyes, nose and horn
+  M_FUR,     // the coat of an animal, its eyes, nose and horn
+  M_LAND     // the ground of the hills: grass, fallen leaves, rock, gravel, shore, and from afar the roof of the wood
 };
 
 static const int LX = 7, LY = 3, LZ = 4, LN = LX * LY * LZ;  // soft-body lattice: nodes along the length, height and width of a vehicle
@@ -844,6 +846,8 @@ vec3 envOpen(vec3 d,float rough){
   float az=atan(d.z,d.x)*14.,k=floor(az),e=mix(.004,.25,rough),top=.012+.05*mix(h11(k+5.),h11(k+6.),smoothstep(.42,.58,fract(az)));
   vec3 b=mix(uPal[16].rgb,hazeCol(d),.55)+vec3(.55,.36,.20)*(uGain*uHomes*.06); return mix(skyEnv(d,rough),b,(1.-smoothstep(top-e,top+e,d.y))*mix(1.,.35,smoothstep(.1,.5,rough)));
 }
+// In the hills: a dark rim of trees all round.
+vec3 envHills(vec3 d,float rough){ float e=mix(.02,.22,rough),top=.08+.20*nsl(normalize(d.xz+1e-4)*.31+.2,3.); vec3 b=vec3(.120,.078,.036)*(uPal[8].rgb*.50+uPal[9].rgb*.30+uSunCol*.22); return mix(skyEnv(d,rough),b,1.-smoothstep(top-e,top+e,d.y)); }
 // Where houses stand, on the map: between the two rivers, up to the park and around it. On a pier, in the park and across the river there are no fronts to be mirrored.
 bool built(vec2 q){ return q.x>-432.&&q.x<1880.&&q.y>-1000.&&q.y<1075.&&(q.x<277.||q.x>779.||q.y>-926.); }
 // What a shiny surface at p sees: the sky over the house fronts of its street. The fronts stand in the world, so they slide past when the eye or a car moves.
@@ -851,7 +855,7 @@ bool built(vec2 q){ return q.x>-432.&&q.x<1880.&&q.y>-1000.&&q.y<1075.&&(q.x<277
 // blurred to show them. Only what the ray can meet is worked out.
 vec3 h31(float p){ vec3 q=fract(vec3(p)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.xxy+q.yzz)*q.zyx); }
 vec3 envAt(vec3 d,float rough,vec3 p){
-  vec2 T=14./max(abs(d.xz),vec2(1e-4)); bool zw=T.y<T.x; float t=zw?T.y:T.x,sd=zw?sign(d.z):sign(d.x); vec3 h=p+d*t; if(!built(h.xz)) return envOpen(d,rough);      // where the ray meets a front, and on which side of the street
+  vec2 T=14./max(abs(d.xz),vec2(1e-4)); bool zw=T.y<T.x; float t=zw?T.y:T.x,sd=zw?sign(d.z):sign(d.x); vec3 h=p+d*t; if(!built(h.xz)) return p.x<-1985.?envHills(d,rough):envOpen(d,rough);      // where the ray meets a front, and on which side of the street
   float s=zw?h.x:h.z,e=max(t*mix(.004,.25,rough),.03),id=floor(s/9.)+sd*(zw?31.:57.); vec3 r=h31(id+.5); float top=13.+17.*r.y+min(p.y*1.1,8.+70.*r.z),sky=smoothstep(top-e,top+e,h.y),low=1.-smoothstep(-e,e,h.y); vec3 c=vec3(0.);
   if(sky<1.&&low<1.){ float fine=1.-smoothstep(.25,1.1,e),win=0.,lit=0.; if(fine>0.){ vec2 g=vec2(s/3.3,h.y/3.4),f=abs(fract(g)-.5); win=smoothstep(.36+e*.2,.30-e*.2,max(f.x,f.y))*fine; lit=step(1.-uHomes*.6,h21(floor(g)+id)); }
     float nl=-sd*(zw?uSun.z:uSun.x),sunny=max(nl,0.)*smoothstep(-4.,4.,h.y-20.+28.*uSun.y/max(nl,.05));      // low sun reaches the upper floors only
@@ -875,7 +879,7 @@ void lampsOn(vec3 p,vec3 n,vec3 v,float rough,float wrap,float coat,inout vec3 d
 }
 void lamps(vec3 p,vec3 n,vec3 v,float rough,float wrap,inout vec3 dif,inout vec3 spe){ vec3 cs=vec3(0.); lampsOn(p,n,v,rough,wrap,0.,dif,spe,cs); }
 // The city's street lamps beyond the reach of real lights: pools along the kerbs, seen from afar as strings of orange. x: strength at p
-float lampGlow(vec3 p){ float d=length(p.xz-uCam.xz),f=smoothstep(120.,175.,d); if(f<=0.||uNight<=.01) return 0.; vec2 q=p.xz; float in_=step(-478.,q.x)*step(q.x,1908.),lo=in_>0.?p.y:q.x<-1370.?p.y-40.:p.y-2.; f*=mix(.14,1.,in_); float r=(.55+.45*cos(q.x*.2417))*(.55+.45*cos(q.y*.2417)); return f*uNight*exp(-max(lo-1.,0.)*.13)*mix(.45,.35+r,exp(-d*.0018)); }
+float lampGlow(vec3 p){ float d=length(p.xz-uCam.xz),f=smoothstep(120.,175.,d); if(f<=0.||uNight<=.01||p.x<-1985.) return 0.; vec2 q=p.xz; float in_=step(-478.,q.x)*step(q.x,1908.),lo=in_>0.?p.y:q.x<-1370.?p.y-40.:p.y-2.; f*=mix(.14,1.,in_); float r=(.55+.45*cos(q.x*.2417))*(.55+.45*cos(q.y*.2417)); return f*uNight*exp(-max(lo-1.,0.)*.13)*mix(.45,.35+r,exp(-d*.0018)); }
 // ---- rain lying on the ground. x: damp, y: standing water, z: depth ----
 vec3 pools(vec2 p){ if(uWet<.01) return vec3(0.); float n=nsl(p*.021,1.)*.55+nsl(p*.093+.31,1.)*.45; return vec3(uWet,smoothstep(.565,.625,n+uWet*.055)*smoothstep(.15,.7,uWet),clamp((n-.55)*6.,0.,1.)); }
 vec2 dropRings(vec2 p,float cell,float rate){      // slope of small rings from scattered falling drops
@@ -920,7 +924,7 @@ out vec3 vB; out vec3 vK;
 void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.5); if(aDef>.5){ bend(p,n,sq,amt); if(m==19||m==6) p+=normalize(n)*min(.16*(sq.x+sq.y+sq.z)+.02*amt,.035); } vec4 q=vec4(p,1.),w=vec4(dot(aI0,q),dot(aI1,q),dot(aI2,q),1.); if(m==12){ float g=uGust,a=.035+.03*sin(g*.43+w.x*.031+w.z*.023); w.x+=a*sin(g*1.9+w.x*.55+w.z*.37+w.y*.6)+.012*sin(g*6.3+dot(w.xyz,vec3(2.1,3.3,1.7))); w.z+=a*cos(g*1.6+w.x*.41-w.z*.52+w.y*.5); w.y+=.5*a*sin(g*2.7+w.x*.9+w.z*.7); }      // foliage stirs in the wind
   gl_Position=uVP*w;
 #ifdef COLOUR
-  vN=vec4(dot(aI0.xyz,n),dot(aI1.xyz,n),dot(aI2.xyz,n),amt); vec3 c=aC.rgb; if(m==17&&aTint.w>0.) c*=aTint.rgb; if(aTint.w<0.) c=mix(c,vec3(.11,.105,.10),-aTint.w); c=pow(c,vec3(2.2)); c*=.94-.30*pow(dot(c,vec3(.33)),1.5); vC=vec4(c,aM.y);
+  vN=vec4(dot(aI0.xyz,n),dot(aI1.xyz,n),dot(aI2.xyz,n),amt); vec3 c=aC.rgb; if(m==17&&aTint.w>0.) c*=aTint.rgb; if(aTint.w<0.) c=mix(c,vec3(.11,.105,.10),-aTint.w); if(m!=33){ c=pow(c,vec3(2.2)); c*=.94-.30*pow(dot(c,vec3(.33)),1.5); } vC=vec4(c,aM.y);
   if(m==19||m==6) gl_Position.z-=gl_Position.w*5e-7;                 // paint and posters win over the surface they lie on, however far away
 #endif
 #if defined(P_BASE)&&defined(COLOUR)
@@ -1016,6 +1020,10 @@ vec3 puddle(vec2 p){                               // the skate block's own pudd
   return vec3(smoothstep(-.42,.02,L)*(.75+.5*nsl(p*.9,2.)),smoothstep(.0,.11,L),clamp(L*2.2,0.,1.));
 }
 // Leaves lying about: in some of the cells one, turned any way. rgb: its colour, a: its cover. Too far away to be seen one by one they leave their mean tone.
+#ifdef P_RICH
+// The floor of a wood in the fall: leaves upon leaves, the freshest on top. a: how much of the soil they leave to be seen
+vec4 carpet(vec2 p,vec2 dx,vec2 dy){ vec4 t=textureGrad(uLeaf,vec3(p,2.),dx,dy); float h=t.g; vec3 c=mix(mix(vec3(.150,.086,.040),vec3(.255,.158,.066),smoothstep(.10,.42,h)),mix(vec3(.275,.118,.036),vec3(.395,.275,.066),step(.80,h)),smoothstep(.45,.62,h)); return vec4(c*(.22+.92*t.r)*(.42+.75*t.b),t.a); }
+#endif
 vec4 litter(vec2 p,float many,float f){
   const vec3 K[4]=vec3[4](vec3(.33,.20,.045),vec3(.44,.31,.05),vec3(.15,.085,.04),vec3(.25,.085,.03)); if(many<=0.) return vec4(0.);
   vec2 q=p/.16,i=floor(q),o=h22(i+5.),d=fract(q)-.5-(o-.5)*.46; float r=o.x*41.,h=h21(i+1.),e=max(f/.16,.03),wd=.09+.06*h21(i+3.); d=mat2(cos(r),sin(r),-sin(r),cos(r))*d;
@@ -1025,6 +1033,22 @@ vec2 waves(vec2 p,float k0){                       // slope of a few crossing wa
   vec2 g=vec2(0.); float ph=nsl(p*.21,3.)*9.; for(int i=0;i<5;i++){ float f=float(i),a=f*2.4+.7,k=k0*(1.+f*.62); vec2 d=vec2(cos(a),sin(a)); g+=d*cos(dot(p,d)*k+uTime*sqrt(9.8*k)*.55+ph)/(1.+f*.35); } return g;
 }
 vec2 wakeRings(vec2 p){ vec2 g=vec2(0.); for(int i=0;i<8;i++){ vec4 q=uRip[i]; if(q.w<=0.) continue; vec2 dv=p-q.xy; float r=length(dv),x=(r-q.z*.95)/(.07+q.z*.05); g+=dv/(r+.02)*sin(x*3.)*exp(-x*x*.35)*q.w*q.w; } return g; }
+#endif
+
+#ifdef P_RICH
+vec3 Qx,Qy;                                        // how vP changes from one pixel to the next: pictures that are read inside branches need to be told
+vec4 nq(vec2 p,vec2 dx,vec2 dy,vec2 s,vec2 o){ return textureGrad(uNoise,p*s+o,dx*s,dy*s); }
+// Rock: weathered beds that tilt a little, broken by joints, with stains running down and lichen on the ledges. bh, bk: height and depth of its relief
+vec3 rock(vec3 alb,vec3 N,float fg,inout float bh,inout float bk){
+  #define ZY(s,o) nq(vP.zy,Qx.zy,Qy.zy,s,vec2(o))
+  #define XZ(s,o) nq(vP.xz,Qx.xz,Qy.xz,vec2(s),vec2(o))
+  #define XY(s,o) nq(vP.xy,Qx.xy,Qy.xy,s,vec2(o))
+  vec3 an=pow(abs(N),vec3(6.)); an/=an.x+an.y+an.z; vec2 h=vec2(XZ(.013,0.).r,ZY(vec2(.017),.4).r)-.5; float bed=vP.y+dot(vP.xz,vec2(.07,-.05))+h.x*3.5+h.y*1.5,along=vP.x*.75-vP.z*.66,b1=floor(bed/1.35+.35*h.y),s1=h11(b1*1.7+3.),fy=fract(bed/1.35+.35*h.y);
+  float g=an.x*ZY(vec2(.75),0.).b+an.y*XZ(.75,0.).b+an.z*XY(vec2(.75),0.).b,m=an.x*ZY(vec2(.11,.17),0.).r+an.y*XZ(.12,0.).r+an.z*XY(vec2(.11,.17),0.).r,f=an.x*ZY(vec2(.62,.85),.3).r+an.y*XZ(.66,.3).r+an.z*XY(vec2(.62,.85),.3).r; float wd=2.2+3.*h11(b1+9.),jx=along/wd+s1*7.+(m-.5)*.5,jt=smoothstep(.030+fg*.3,.0,abs(fract(jx)-.5)*step(.35,h21(vec2(floor(jx+.5),b1)))+.0)*(1.-an.y),lb=smoothstep(.10,.0,min(fy,1.-fy)*1.35)*(1.-an.y),blk=h21(vec2(floor(jx+.5),b1+5.));
+  alb=desat(alb,.75)*(.62+.42*m+.34*f)*(.78+.44*g)*mix(.86,1.12,blk*.7+.3*s1)*mix(vec3(1.04,.99,.94),vec3(.96,1.,1.04),s1); alb*=1.-.50*jt; alb*=1.-.22*lb; float run=nq(vec2(along,vP.y),vec2(Qx.x*.75-Qx.z*.66,Qx.y),vec2(Qy.x*.75-Qy.z*.66,Qy.y),vec2(.42,.021),vec2(0.)).r; alb*=mix(1.,.66,smoothstep(.52,.78,run)*(1.-an.y)); alb=mix(alb,vec3(.17,.17,.115)*(.6+.8*g),smoothstep(.50,.74,f*.45+m*.35+.32*(N.y-.25))*.55); alb=mix(alb,vec3(.16,.135,.095)*(.6+.8*f),smoothstep(.70,.95,N.y)*.55); alb*=mix(1.,.6,uWet);
+  if(hi){ bh=(m*1.3+f*.9+g*.25+blk*.5)*(1.-smoothstep(.12,.9,fg))-jt*.5-lb*.45; bk=.085*(1.-smoothstep(.15,1.2,fg)); }
+  return alb;
+}
 #endif
 
 // ---- rooms behind glass ----
@@ -1171,6 +1195,9 @@ void main(){
   float close=1.-smoothstep(.008,.05,fw),bh=0.,bk=0.;      // bh, bk: height and depth of the relief a material asks for; it is applied once, after the branches
   float ao=1.;                                             // share of the light from all round that a material's own hollows let through
   float sunv=-1.;                                          // share of the sun that arrives here, if the material has worked it out already
+#ifdef P_RICH
+  Qx=dFdx(vP); Qy=dFdy(vP);
+#endif
 #ifdef P_BASE
   float rb=length(fwidth(reflect(-V,N)));                  // how far the reflected ray turns from one pixel to the next: gloss is never drawn sharper than that
   float fuzz=0.;                                           // fibres that stand off the cloth and catch the light along its edge
@@ -1284,10 +1311,10 @@ void main(){
     vec2 p=vP.xz; vec4 n0=texture(uNoise,p*.045),n1=texture(uNoise,mat2(.8,.6,-.6,.8)*p*.23+.4),nb=texture(uNoise,p*.0137+.4),w1=texture(uWear,p/12.); float g=texture(uNoise,p*.67).b,l=n0.r,q=n1.r,ck=0.,seal=0.,oil=0.,cut=0.; vec3 a; bool block=abs(p.x)<88.&&abs(p.y)<6.&&vP.y<3.;
     // Where in the grid of streets this is: s runs along the roadway, t across it from its middle, hw is half its width, go the way to the next crossing, e the way past the kerb (negative on the
     // road). The middles of the lanes lie w apart, the first one o from the middle; ln is the way to the nearest, li tells the lanes apart. fd: size of the pixel along and across
-    bool isl=p.x>-478.&&p.x<1908.&&vP.y<2.,deck=!isl&&vP.y>3.&&abs(p.y+760.)<10.; float ai=floor((p.x+528.)/176.),zi=floor((p.y+38.)/76.),ax=p.x+440.-176.*ai,sz=p.y-76.*zi,bt=(p.x-432.96-.185263*p.y)*.98327,ha=ai==0.?13.:ai==9.?11.:8.,hs=zi==13.||zi==5.||zi==-10.||zi==-12.?9.:6.;
-    bool bw=isl&&abs(bt)<7.&&p.y>-912.&&p.y<988.,av=isl&&abs(ax)<ha,st=isl&&!av&&!bw&&abs(sz)<hs,road=av||bw||st;
+    bool isl=p.x>-478.&&p.x<1908.&&vP.y<2.,deck=!isl&&vP.y>3.&&abs(p.y+760.)<10.&&p.x>-1985.,way=id==2&&par>.9; float ai=floor((p.x+528.)/176.),zi=floor((p.y+38.)/76.),ax=p.x+440.-176.*ai,sz=p.y-76.*zi,bt=(p.x-432.96-.185263*p.y)*.98327,ha=ai==0.?13.:ai==9.?11.:8.,hs=zi==13.||zi==5.||zi==-10.||zi==-12.?9.:6.;
+    bool bw=isl&&abs(bt)<7.&&p.y>-912.&&p.y<988.,av=isl&&abs(ax)<ha,st=isl&&!av&&!bw&&abs(sz)<hs,road=av||bw||st||way;
     float s=av||bw?p.y:p.x,t=av?ax:bw?bt:st||deck?sz:99.,hw=av?ha:bw?7.:st?hs:10.,w=av?3.5:hs>7.&&!bw?3.3:3.6,o=av?(ha>8.?3.1:0.):hw>6.?1.9:1.8,lm=(abs(t)-o)/w,li=o>0.?(floor(lm+.5)+.5)*sign(t):floor(t/w+.5),ln=abs(fract(lm+.5)-.5)*w,go=st?abs(ax)-ha:abs(sz)-hs,e=road&&go>0.&&!(av&&bw)?abs(t)-hw:-9.;
-    vec2 blk=av?vec2(ai,floor((p.y+38.)/152.)):bw?vec2(77.,floor((p.y+38.)/152.)):st?vec2(floor((p.x+440.)/176.)+31.,zi):floor(p/90.)+200.,fd=(av||bw?fp.yx:fp.xy)+.003; vec4 lw=texture(uNoise,vec2(s*.013,li*.217+.6)); float age=block?1.:h21(blk);
+    vec2 blk=av?vec2(ai,floor((p.y+38.)/152.)):bw?vec2(77.,floor((p.y+38.)/152.)):st?vec2(floor((p.x+440.)/176.)+31.,zi):floor(p/90.)+200.,fd=(av||bw?fp.yx:fp.xy)+.003; if(way){ s=uv.y; t=uv.x; hw=4.6; w=4.4; o=2.2; lm=(abs(t)-o)/w; li=(floor(lm+.5)+.5)*sign(t); ln=abs(fract(lm+.5)-.5)*w; go=99.; blk=vec2(floor(s/137.)+500.,3.); fd=vec2(length(fwidth(uv.x))+.002,fg+.003); } vec4 lw=texture(uNoise,vec2(s*.013,li*.217+.6)); float age=block?1.:h21(blk);
     if(block){                                     // the skate block keeps its own well-worn street
       vec4 w2=texture(uWear,mat2(.8,.6,-.6,.8)*p/17.+.37); a=vec3(.092,.0925,.094)*(.72+.38*l+.24*q);
       vec2 cs=vec2(11.,5.2),pc=floor((p+vec2(3.,.8))/cs),pf=(fract((p+vec2(3.,.8))/cs)-.5)*cs; float hp=h21(pc); if(hp>.60){ vec2 h=vec2(.6+4.*h21(pc+3.),.45+1.6*h21(pc+5.)),c=pf-(h22(pc+8.)-.5)*(cs-h*2.)*.9+(q-.5)*.03; cut=inside(c,-h,h,fd); seal=inside(c,-h-.022,h+.022,fd)-inside(c,-h+.022,h-.022,fd); a=mix(a,mix(vec3(.056,.057,.060),vec3(.136,.134,.127),step(.86,hp))*(.78+.40*l),cut*.92); w1*=1.-cut; w2*=1.-cut*.8; }  // utility cuts
@@ -1315,6 +1342,7 @@ void main(){
     float gut=smoothstep(-1.2,-.05,e+(q-.5)*.9),dust=smoothstep(-.62,-.12,e+(q-.5)*.5+(n1.b-.5)*.12)*(1.-uWet); a*=1.-.34*gut; a=mix(a,vec3(.112,.100,.082)*(.6+.8*l),dust*.42); vec4 lf=litter(p,smoothstep(-.8,-.15,e+(q-.5)*.6)*smoothstep(.46,.66,lw.x*.6+n0.g*.4)*.62,fg); a=mix(a,lf.rgb,lf.a);      // what lies along the kerb
     if(id==19){ vec4 nw=texture(uNoise,p*.31+.3); float wn=.30+.22*trk+.16*(ns(p*.17)-.5),k=smoothstep(wn-.05,wn+.07,(1.-g)*.45+nw.b*.35+nw.r*.42)*(1.-.85*ck);      // worn off the tops of the stones, most where the wheels run
        a=mix(a,desat(alb,.82)*(.55+.30*q+.16*g)*(.90+.20*n1.b),mix(k*.90,.72*(1.-.35*trk),smoothstep(.05,.3,fg))); rough=.75; }
+    if(way&&par>.96){ vec4 nw=texture(uNoise,p*.31+.3); float y=max(bar(t,-.15,.055,fd.x),bar(t,.15,.055,fd.x)),wh=bar(abs(t),4.18,.055,fd.x),k=smoothstep(.22,.40,(1.-g)*.45+nw.b*.35+nw.r*.42)*(1.-.8*ck); a=mix(a,(y>wh?vec3(.46,.27,.035):vec3(.47,.46,.42))*(.62+.30*q+.16*g),max(y,wh)*mix(k*.9,.62,smoothstep(.05,.3,fg))); }      // the mountain road brings its own: s and t are known here, so its lines cost no triangles
     alb=a; if(vP.y<3.&&p.y>-7.) wet=puddle(p); film=pools(p); if(film.x>0.){ float r=smoothstep(-.75,-.25,e+(q-.5)*.7)*smoothstep(.35,.85,uWet)*step(-8.,e); film.y=max(film.y,r); film.z=max(film.z,r*.4); }      // rain runs off along the kerb
     if(hi&&fg<.05) { bh=(g*.55*(1.-smoothstep(.002,.007,fg))+n1.b*.55*(1.-smoothstep(.003,.0085,min(fp.x,fp.y))))*(1.-seal)+l*.3-ck*.6+seal*.3-cut*.35; bk=.0042*(1.-smoothstep(.01,.05,fg)); };
   } else if(id==3){                                // sidewalk flags: a brushed middle in a border smoothed with the trowel, joints, gum, stains, a hairline crack here and a new flag there
@@ -1362,7 +1390,8 @@ void main(){
     vec4 wv=river(p,kw,amp); vec2 g=wv.xy; if(fg<.08){ vec4 e=waveLay(p,vec2(-.24,.971),4.1,.72,.5); g+=e.xy*(1.-smoothstep(.03,.08,fg))*.62*kw.x*amp; } if(uRain>.05&&fg<.12) g+=dropRings(p,.9,1.1)*.10*uRain;      // close by short ripples show that run across the wind
     N=normalize(vec3(-g.x,1.,-g.y)); N=normalize(N+V*max(.03-dot(N,V),0.)); float nv=max(dot(N,V),.001),F=.02+.98*pow(1.-max(nv,.05),5.); F*=1./(1.+wv.z*7.); vec3 R=reflect(-V,N); R.y=abs(R.y)+.01+wv.z*.6; R=normalize(R);
     float top=smoothstep(-.10,.24,wv.w/max(amp,.3)); vec3 body=mix(alb,vec3(.066,.075,.062),.66)*(uPal[8].rgb*.60+uSunCol*sh*.24*max(uSun.y,0.))*mix(.80,1.22,top)+uSunCol*sh*vec3(.007,.015,.010)*(top*top*pow(max(dot(-V.xz,normalize(uSun.xz+1e-4)),0.),3.));      // silt: the river is grey-green and lit from inside, most of all through the crests towards the sun
-     vec3 c=body*(1.-F)+envOpen(R,clamp(.12+wv.z*2.,0.,.6))*F;
+     if(vP.x<-1985.){ float dp=1.-exp(-max(uv.x,0.)*1.1); body=mix(vec3(.066,.055,.040)*(uPal[8].rgb*.55+uSunCol*sh*max(uSun.y,0.)*.8),body*vec3(.62,.72,.66),dp); }      // the lake is clear: near the shore one sees its bed
+     vec3 c=body*(1.-F)+(vP.x<-1985.?envHills(R,clamp(.12+wv.z*2.,0.,.6)):envOpen(R,clamp(.12+wv.z*2.,0.,.6)))*F;
     vec3 H=normalize(V+uSun); float a2=clamp(.0009+wv.z*1.1,.0009,.25); float ch=max(dot(N,H),1e-3),tn=(1.-ch*ch)/(ch*ch),D=exp(-tn/a2)/(PI*a2*ch*ch*ch*ch); c+=uSunCol*sh*min(D*.06,14.)*(.02+.98*pow(1.-max(dot(V,H),0.),5.))*max(uSun.y*2.,.12)/max(nv,.08);      // slopes inside the pixel widen the highlight, so the glitter path never sparkles
     float fn=nsl(p*.11+uTime*vec2(.011,-.007),0.)*.6+nsl(p*.031-uTime*vec2(.004,.006),0.)*.4,lace=1.-5.*abs(nsl(p*.19+(fn-.5)*.35+uTime*vec2(.004,-.003),0.)-.5),edge=smoothstep(7.,.2,shore+(fn-.5)*7.+sin(uTime*.6+p.y*.07)*.8),fo=edge*mix(smoothstep(.35,.95,lace),.8,smoothstep(.9,.1,shore+sin(uTime*.9+p.y*.21)*.4))*smoothstep(.02,.35,lace+edge*.5); fo=max(fo,smoothstep(.27,.40,wv.w+.16*(fn-.5))*.55*smoothstep(.7,1.,amp)*smoothstep(.05,.5,lace)*(1.-smoothstep(.2,1.2,fg))); c=mix(c,vec3(.62,.66,.68)*(uPal[8].rgb*.55+uSunCol*sh*.35),fo*.75);
     vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,clamp(.12+wv.z*2.,0.,.7),0.,dl,sl); c+=sl*.5+dl*alb*.3; oC=out_(c,F*(1.-fo)*(1.-hazeAmt(vP))*step(.5,float(hi))); return;
@@ -1372,11 +1401,25 @@ void main(){
     alb=desat(alb,.46)*vec3(1.,1.01,.88)*(.52+.34*l+.24*q)*(.74+.52*g)*mix(vec3(.90,1.02,.86),vec3(1.22,1.03,.76),smoothstep(.30,.72,ns(p*.037+.6))); alb*=(.72+.56*tu)*mix(1.,.30+1.05*max(b,b2)+.40*min(b,b2),bl);
     float dry=smoothstep(.62,.80,ns(p*.05+.13)+.20*(q-.5)+.10*(tu-.5)); alb=mix(alb,vec3(.150,.118,.075)*(.62+.45*q+.35*g),dry*.72);
     vec4 lf=litter(p,.03+.42*smoothstep(.42,.70,n0.a*.6+n1.a*.4),fg); alb*=1.-.35*lf.a*(1.-lf.a); alb=mix(alb,lf.rgb*.92,lf.a); rough=.92; wrap=.25; if(hi) { bh=((max(b,b2)+g)*bl*.5+tu*.6)*(1.-lf.a)+q*.4; bk=.016*bl+.005; }; alb*=mix(1.,mix(.72,.88,uNight),uWet)*(1.+.8*uNight);
-  } else if(id==26){                               // rock: weathered beds that tilt a little, broken by joints, with stains running down and lichen on the ledges
-    vec3 an=pow(abs(N),vec3(6.)); an/=an.x+an.y+an.z; vec2 h=vec2(ns(vP.xz*.013),ns(vP.zy*.017+.4))-.5; float bed=vP.y+dot(vP.xz,vec2(.07,-.05))+h.x*3.5+h.y*1.5,along=vP.x*.75-vP.z*.66,b1=floor(bed/1.35+.35*h.y),s1=h11(b1*1.7+3.),fy=fract(bed/1.35+.35*h.y);
-    float g=an.x*texture(uNoise,vP.zy*.75).b+an.y*texture(uNoise,vP.xz*.75).b+an.z*texture(uNoise,vP.xy*.75).b,m=an.x*ns(vP.zy*vec2(.11,.17))+an.y*ns(vP.xz*.12)+an.z*ns(vP.xy*vec2(.11,.17)),f=an.x*ns(vP.zy*vec2(.62,.85)+.3)+an.y*ns(vP.xz*.66+.3)+an.z*ns(vP.xy*vec2(.62,.85)+.3); float wd=2.2+3.*h11(b1+9.),jx=along/wd+s1*7.+(m-.5)*.5,jt=smoothstep(.030+fg*.3,.0,abs(fract(jx)-.5)*step(.35,h21(vec2(floor(jx+.5),b1)))+.0)*(1.-an.y),lb=smoothstep(.10,.0,min(fy,1.-fy)*1.35)*(1.-an.y),blk=h21(vec2(floor(jx+.5),b1+5.));
-    alb=desat(alb,.75)*(.62+.42*m+.34*f)*(.78+.44*g)*mix(.86,1.12,blk*.7+.3*s1)*mix(vec3(1.04,.99,.94),vec3(.96,1.,1.04),s1); alb*=1.-.50*jt; alb*=1.-.22*lb; float run=ns(vec2(along*.42,vP.y*.021)); alb*=mix(1.,.66,smoothstep(.52,.78,run)*(1.-an.y)); alb=mix(alb,vec3(.17,.17,.115)*(.6+.8*g),smoothstep(.50,.74,f*.45+m*.35+.32*(N.y-.25))*.55); alb=mix(alb,vec3(.16,.135,.095)*(.6+.8*f),smoothstep(.70,.95,N.y)*.55); alb*=mix(1.,.6,uWet); rough=mix(.90,.45,uWet*.8);
-    if(hi) { bh=(m*1.3+f*.9+g*.25+blk*.5)*(1.-smoothstep(.12,.9,fg))-jt*.5-lb*.45; bk=.085*(1.-smoothstep(.15,1.2,fg)); };
+  } else if(id==26){ alb=rock(alb,N,fg,bh,bk); rough=mix(.90,.45,uWet*.8);
+  } else if(id==33){                               // the ground of the hills. vC: how many leaves lie there, how much of it is bare rock, -, how bright it is; uv: metres to the edge of the asphalt and of the nearest track. Above 10 the second says that one looks at the roof of the wood from afar, and vC is its colour
+    vec2 p=vP.xz,X=Qx.xz,Y=Qy.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,tu=ns(p*.71+.2),peb=ns(p*1.15+.1),roof=smoothstep(16.,24.,uv.y),h=0.; vec3 a=vec3(0.); wrap=.25; rough=.92; bk=.012;
+    if(roof<1.){
+      float bl=1.-smoothstep(.006,.03,fg),b=.5,b2=.5,tone=.70+.55*vC.a,eR=uv.x+(q-.5)*.9+(tu-.5)*.4,eD=uv.y+(q-.5)*.8+(tu-.5)*.5; if(bl>0.){ mat2 M=mat2(.8,.6,-.6,.8); b=nq(p,X,Y,vec2(.92,.23),vec2(0.)).b; b2=nq(M*p,M*X,M*Y,vec2(.27,.85),vec2(.4)).b; }
+      float lv=smoothstep(.30,.62,vC.r+(l-.5)*.35+(q-.5)*.5),rk=smoothstep(.36,.60,vC.g+(q-.5)*.42+(tu-.5)*.30);
+      vec3 gr=mix(vec3(.112,.108,.046),vec3(.150,.122,.058),smoothstep(.35,.70,nq(p,X,Y,vec2(.037),vec2(.6)).r))*(.52+.34*l+.24*q)*(.74+.52*g)*(.72+.56*tu)*mix(1.,.30+1.05*max(b,b2)+.40*min(b,b2),bl)*1.35;      // grass in the fall: straw between green tufts
+      vec3 fl=mix(vec3(.040,.027,.018),vec3(.070,.046,.026),q)*(.65+.7*g);
+      if(lv>0.){ const mat2 M2=mat2(.6,.8,-.8,.6); vec4 c1=carpet(p*.93,X*.93,Y*.93),c2=carpet(M2*p*.81+.37,M2*X*.81,M2*Y*.81),lf=mix(c1,c2,smoothstep(.42,.58,ns(p*.083+.2))); float moss=smoothstep(.56,.72,ns(p*.045+.7)*.7+q*.3); lf.rgb*=mix(vec3(1.),vec3(.62,.72,.60),moss*.5); fl=mix(fl,lf.rgb*(.55+.45*tu)*mix(.80,1.15,l),lf.a*(.93-.35*moss)); fl=mix(fl,vec3(.052,.066,.020)*(.6+.8*g),moss*(1.-lf.a*.6)*.8); }      // last year's leaves lie dark and damp under this year's, moss where they are gone
+      vec4 lg=litter(p,.10+.45*lv,fg); gr=mix(gr,lg.rgb*.92,lg.a);
+      a=mix(gr,fl,lv)*tone; h=mix((max(b,b2)+g)*bl*.5+tu*.6+q*.4,g*.5+tu*.5+q*.5,lv);
+      if(rk>0.){ float rh=0.,rb=0.; vec3 r=rock(vec3(.142,.134,.121)*(.8+.4*vC.a),N,fg,rh,rb); a=mix(a,r,rk); h=mix(h,rh,rk); bk=mix(bk,rb,rk); }
+      float gv=smoothstep(1.75,.95,eR),dr=smoothstep(.30,-.25,eD),rut=0.; if(uv.y<0.){ float t=-uv.y; rut=exp(-pow((t-1.72)/.30,2.)); dr*=1.-.62*smoothstep(2.05,2.45,t+(tu-.5)*.3); }      // on the fire road two ruts and a strip of grass between them
+      if(gv>0.){ vec3 c=mix(vec3(.150,.134,.110),vec3(.215,.198,.170),peb)*(.55+.9*g)*(.8+.4*l); a=mix(a,c,gv*(1.-.35*lv*tu)); h=mix(h,g*.8+peb*.6,gv); }
+      if(dr>0.){ vec3 c=mix(vec3(.118,.086,.056),vec3(.172,.134,.094),peb*.6+.4*l)*(.62+.76*g)*(1.-.34*rut)*(.85+.3*q); vec4 lt=litter(p+1.3,.10+.22*vC.r*(1.-rut),fg); c=mix(c,lt.rgb,lt.a); a=mix(a,c,dr); h=mix(h,g*.6+peb*.5-.5*rut,dr); }
+      float by=vP.y+(q-.5)*.35-47.,sh=smoothstep(1.05,.55,by)*step(length((p-vec2(-2430.,235.))*vec2(.8,1.)),150.),ws=smoothstep(.42,.12,by); if(sh>0.){ vec3 c=mix(vec3(.170,.142,.104),vec3(.112,.104,.094),smoothstep(.45,.62,peb))*(.65+.7*g)*mix(1.,.46,ws); a=mix(a,c,sh); rough=mix(rough,.42,ws*sh); h=mix(h,peb,sh); }      // sand and pebbles, dark where the water has just been
+    }
+    if(roof>0.){ const mat2 M3=mat2(.819,.574,-.574,.819); float c=nq(p,X,Y,vec2(.0183),vec2(.4)).r*.5+nq(M3*p,M3*X,M3*Y,vec2(.0241),vec2(.1)).g*.5,cr=smoothstep(.28,.70,c); vec3 r=pow(vC.rgb,vec3(2.2))*(.26+.90*cr)*(.72+.5*vC.a)*mix(vec3(1.08,.94,.84),vec3(.92,1.05,1.),nq(M3*p,M3*X,M3*Y,vec2(.0047),vec2(.3)).r)*mix(.14,1.,smoothstep(19.,30.,uv.y)); a=mix(a,r,roof); h=mix(h,c*3.2*(1.-smoothstep(3.,14.,fg)),roof); bk=mix(bk,1.,roof); wrap=mix(wrap,.40,roof); }
+    alb=a*mix(1.,mix(.66,.86,uNight),uWet)*(1.+.5*uNight); if(hi) bh=h; else bk=0.;
   }
 #endif
 
@@ -1549,7 +1592,7 @@ void main(){ int id=vId&255; if(id==13){ vec2 g=vec2(vUV.x+vUV.y,vUV.x-vUV.y)/.0
 )GLSL";
 
 static const char *VS_FULL = R"GLSL(
-out vec2 q; void main(){ q=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(q*2.-1.,.99999,1.); }
+out vec2 q; void main(){ q=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(q*2.-1.,1.,1.); }
 )GLSL";
 
 static const char *FS_SKY = R"GLSL(
@@ -1970,6 +2013,7 @@ static Fam famOf(uint8_t m) {
     case M_SCREEN:
     case M_GRASS:
     case M_ROCK:
+    case M_LAND:
       return FM_RICH;
     case M_SIGN:
     case M_LEAF:
@@ -2184,6 +2228,18 @@ static Cooked cook(const Mesh &m, float grain, bool lod = true) {
       }
       c.first[l] = f;
       c.n[l] = (uint32_t)o.i.size() - f;
+    }
+    // A family whose last level leaves nothing out does not need it twice. Only as a whole, or the ranges of neighbours would no longer join into one call
+    for (size_t e = o.ch.size(); e;) {
+      size_t a = e - 1;
+      while (a && o.ch[a - 1].fam == o.ch[e - 1].fam) a--;
+      const uint32_t f = o.ch[a].first[l], n = o.ch[e - 1].first[l] + o.ch[e - 1].n[l] - f, g = o.ch[a].first[l - 1];
+      if (f + n < o.i.size()) break;  // only what lies at the end can be taken away
+      if (n && n == o.ch[e - 1].first[l - 1] + o.ch[e - 1].n[l - 1] - g && !memcmp(&o.i[f], &o.i[g], n * 4)) {
+        o.i.resize(f);
+        for (size_t k = a; k < e; k++) o.ch[k].first[l] = o.ch[k].first[l - 1];
+      }
+      e = a;
     }
   }
   return o;
@@ -2683,7 +2739,7 @@ struct Renderer {
   float exposure = .94f, scale = 1;
   std::vector<Puddle> pud;
   vec4 rip[8];
-  const float nearZ = .16f, farZ = 6000;
+  const float nearZ = .16f, farZ = 9600;  // as far as the last ridge behind the hills
   FrameU fr;
   std::vector<PartV> parts;
   struct Inst {
@@ -2737,7 +2793,7 @@ struct Renderer {
 
   static Prog material(int f, const char *defs) {
     static const char *fam[FM_N] = {"P_BASE", "P_GROUND", "P_WALL", "P_RICH", "P_CUT", "P_PANE"};
-    return makeProg(fam[f], VS_SCENE, FS_SCENE, std::string("#define COLOUR\n#define ") + fam[f] + "\n" + (f == FM_CUT || f == FM_BASE ? BURN_GLSL : "") + (f == FM_CUT ? LEAF_GLSL : "") + defs);
+    return makeProg(fam[f], VS_SCENE, FS_SCENE, std::string("#define COLOUR\n#define ") + fam[f] + "\n" + (f == FM_CUT || f == FM_BASE ? BURN_GLSL : "") + (f == FM_CUT || f == FM_RICH ? LEAF_GLSL : "") + defs);
   }
   static void depthArray(GLuint &t, GLuint *fb, int n, bool cmp) {
     if (t) glDeleteFramebuffers(n, fb), glDeleteTextures(1, &t);
@@ -3927,7 +3983,8 @@ struct Renderer {
     }
   }
 
-  void render(const View &v, vec3 focus, GLuint outFb, int outW, int outH) {
+  // ground: how high the land lies below the eye
+  void render(const View &v, vec3 focus, float ground, GLuint outFb, int outW, int outH) {
     clockStart();
     mat4 P = mPersp(v.fov, (float)W / H, nearZ, farZ);
     vec3 fwd = norm(v.at - v.eye), upv = v.up;
@@ -3951,7 +4008,7 @@ struct Renderer {
       Casc &k = cs[c];
       float g = SNAP[c];
       vec3 a = c == 0 ? focus : v.eye + flat(fwd) * (c == 1 ? 16.f : c == 2 ? 40.f : 0.f);
-      if (c) a = {floorf(a.x / g + .5f) * g, c == 1 ? floorf(a.y / 6) * 6 : 0.f, floorf(a.z / g + .5f) * g};
+      if (c) a = {floorf(a.x / g + .5f) * g, c == 1 ? floorf(a.y / 6) * 6 : ground > 45 ? floorf(ground / g + .5f) * g : 0.f, floorf(a.z / g + .5f) * g};  // up in the hills the wide ones go along
       k.age++;
       bool moved = len(a - k.at) > .01f, far = len(a - k.at) > R[c] * .4f;
       if (c) {
@@ -4101,7 +4158,7 @@ struct Renderer {
     all = statics;
     all.push_back(&dyn);
     for (auto &q : fades)
-      if (!q.rest) all.erase(std::find(all.begin(), all.end(), q.m));
+      if (auto at = std::find(all.begin(), all.end(), q.m); at != all.end()) all.erase(at);
     {  // the nearest first, so that what lies behind them is dropped before it gets a colour
       auto gap = [&](const GpuMesh *m) {
         const vec3 d{std::max(0.f, fabsf(m->c.x - v.eye.x) - m->h.x), std::max(0.f, fabsf(m->c.y - v.eye.y) - m->h.y), std::max(0.f, fabsf(m->c.z - v.eye.z) - m->h.z)};
@@ -4155,10 +4212,14 @@ struct Renderer {
     if (!fades.empty()) {
       static const GLbitfield some[] = {0, 1, 9, 11, 15};
       glEnable(GL_SAMPLE_MASK);
-      for (auto &q : fades) {
+      std::sort(fades.begin(), fades.end(), [](const Fade &a, const Fade &b) { return a.rest != b.rest ? a.rest < b.rest : a.k < b.k; });
+      for (size_t i = 0; i < fades.size();) {
+        const Fade q = fades[i];
+        std::vector<const GpuMesh *> same;  // those that change together share their calls
+        for (; i < fades.size() && fades[i].k == q.k && fades[i].rest == q.rest; i++) same.push_back(fades[i].m);
         const GLbitfield b = some[(int)(q.k * 4 + .5f)];
         glSampleMaski(0, q.rest ? 15 & ~b : b);
-        see(view, {q.m}, v.eye, px, 0, 1e9f, &veil);
+        see(view, same, v.eye, px, 0, 1e9f, &veil);
         opaque(scene, VP, v.eye, fw, fh, {});
       }
       glDisable(GL_SAMPLE_MASK);
@@ -4220,7 +4281,7 @@ struct Renderer {
     glDisable(GL_DEPTH_TEST);
     auto tri = [] { glDrawArrays(GL_TRIANGLES, 0, 3); };
     glBindVertexArray(emptyVao);
-    const bool river = v.eye.x < -150 || v.eye.x > 1500 || v.eye.y > 25 || len(vec2{v.eye.x - 655, v.eye.z + 1010}) < 170;  // the last one: the pond
+    const bool river = v.eye.x < -1985 ? len(vec2{v.eye.x + 2430, v.eye.z - 235}) < 480 : v.eye.x < -150 || v.eye.x > 1500 || v.eye.y > 25 || len(vec2{v.eye.x - 655, v.eye.z + 1010}) < 170;  // the lake in the hills, the rivers, the pond
     const float th = tanf(v.fov * .5f);
     const vec3 rt = norm(cross(fwd, upv)), rgt = rt * (th * W / H), top = cross(rt, fwd) * th;
     auto rays = [&](Prog &p) {
@@ -4695,7 +4756,7 @@ static UI ui;
 static const int AV_N = 14, ST_LO = 33, ST_HI = 60;  // avenues 12..1 (index 0..13), streets by their number
 static const float AV_P = 176, ST_P = 76, AV_X0 = -440, CURB = .14f, WALK_AV = 5, WALK_ST = 5.5f;
 static const float WATER_Y = -2.2f, SHORE_W = -478, SHORE_E = 1908, NJ_SHORE = -1270, NJ_TOP = -1375, NJ_Y = 40, NJ_LOW = 2, RIVERBED = -9;
-static const float MAP_X0 = -1860, MAP_X1 = 1990, MAP_Z0 = -1410, MAP_Z1 = 1120;  // the player is turned back here
+static const float MAP_X0 = -3510, MAP_X1 = 1990, MAP_Z0 = -1410, MAP_Z1 = 1120, TOWN_X0 = -1866;  // the player is turned back here; the west end of Palisade Heights
 enum Av { A12, A11, A10, A9, A8, A7, A6, A5, AMAD, APARK, ALEX, A3, A2, A1 };
 static const char *AV_NAME[AV_N] = {"12 AV", "11 AV",      "10 AV",   "9 AV",         "8 AV", "7 AV", "AV OF THE AMERICAS",
                                     "5 AV",  "MADISON AV", "PARK AV", "LEXINGTON AV", "3 AV", "2 AV", "1 AV"};
@@ -5070,7 +5131,555 @@ static const NjLand &njLand() {
   static const NjLand l;
   return l;
 }
+// ---- the hills in the west ---------------------------------------------------
+// Knuckle Mountain and the long ridge it belongs to begin behind the town. hillBase() is the bare land as a formula, good for any place, so that the horizon can go on where the net ends.
+// Hills is the net of heights over all that can be reached, with roads and trails cut into it: whatever walks or rolls there stands on its triangles, and the same triangles are drawn.
+static const vec2 LAKE{-2430, 235};
+static const float LAKE_Y = 47, HILL_X = -1985;  // the level of Lake Wannago; west of HILL_X the land is no longer flat
+static float lakeEdge(float x, float z) {        // 0 in the middle of the lake, 1 at its shore, more outside
+  const float dx = (x - LAKE.x) / 1.25f, dz = z - LAKE.y, r = sqrtf(dx * dx + dz * dz);
+  if (r > 640) return r / 107;
+  const float a = atan2f(dz, x - LAKE.x);
+  return r / (88 + 20 * sinf(2 * a + .6f) + 9 * sinf(5 * a + 2) + 6 * sinf(9 * a));
+}
+// The backs of the hills: x, z, height above the plateau, half their width at the foot. A line of them ends where the width is 0.
+struct Back {
+  float x, z, h, w;
+};
+static const Back BACKS[] = {
+    // the long ridge of Knuckle Mountain, from the far south to the far north
+    {-3900, 5400, 150, 900}, {-3640, 3900, 190, 900}, {-3500, 2700, 140, 760}, {-3420, 1750, 165, 720}, {-3180, 1120, 116, 640}, {-3010, 640, 168, 680}, {-2960, 330, 112, 560}, {-2985, 60, 146, 620},
+    {-3008, -130, 208, 700}, {-3000, -300, 236, 760}, {-2965, -480, 214, 740}, {-2915, -700, 164, 660}, {-2840, -960, 134, 600}, {-2690, -1330, 104, 540}, {-2560, -1900, 140, 600}, {-2380, -2700, 176, 640},
+    {-2300, -3700, 130, 640}, {-2140, -5300, 165, 700}, {0, 0, 0, 0},
+    // spurs towards the town: north of the lake, round it in the south, and at the northern border
+    {-2985, -140, 146, 560}, {-2720, -120, 98, 460}, {-2510, -120, 52, 350}, {-2330, -150, 26, 280}, {0, 0, 0, 0},
+    {-3010, 640, 156, 600}, {-2760, 740, 116, 500}, {-2540, 690, 74, 410}, {-2330, 730, 40, 340}, {-2170, 840, 20, 280}, {0, 0, 0, 0},
+    {-2860, -900, 126, 540}, {-2600, -960, 88, 460}, {-2390, -1090, 58, 390}, {-2200, -1330, 42, 340}, {-2050, -1900, 60, 380}, {0, 0, 0, 0},
+    {-2960, -520, 164, 600}, {-2740, -560, 112, 460}, {-2560, -480, 68, 370}, {-2400, -370, 36, 290}, {0, 0, 0, 0},
+    // what a glacier has left: it holds the lake
+    {-2360, 520, 20, 260}, {-2215, 330, 13, 210}, {-2215, 160, 12, 200}, {-2300, 0, 18, 240}, {0, 0, 0, 0},
+    // ridge behind ridge beyond the map
+    {-4700, 5600, 190, 760}, {-4560, 3300, 150, 700}, {-4420, 1500, 205, 760}, {-4350, 200, 160, 700}, {-4200, -900, 215, 760}, {-4030, -2300, 170, 700}, {-3900, -3900, 215, 760}, {-3700, -5600, 160, 700}, {0, 0, 0, 0},
+    {-5700, 5800, 260, 860}, {-5600, 3000, 300, 900}, {-5420, 700, 245, 860}, {-5300, -1300, 320, 900}, {-5050, -3300, 260, 860}, {-4900, -5600, 300, 900}, {0, 0, 0, 0},
+    {-6700, 5800, 360, 900}, {-6600, 2000, 330, 900}, {-6400, -1500, 400, 950}, {-6100, -5600, 350, 900}, {0, 0, 0, 0}};
+struct HillBody {
+  float h, crest;
+};  // height above the plateau, and how far down from the back of its hill a place lies, 0 .. 1 at the foot
+static HillBody hillBody(float x, float z) {
+  const int N = (int)(sizeof BACKS / sizeof *BACKS);
+  const float far_ = std::min(1.f, smooth(-3500, -4200, x) + smooth(1300, 2200, z) + smooth(-1600, -2500, z)), W = 150 + 420 * far_;  // the lines wander, far out more so
+  const float X = x + W * (landNoise(z * .0017f + 3, x * .0017f) - .5f) + 60 * (landNoise(z * .0063f + 8, x * .0063f) - .5f), Z = z + W * (landNoise(x * .0017f + 9, z * .0017f) - .5f) + 60 * (landNoise(x * .0063f, z * .0063f + 5) - .5f);
+  float sum = 0, crest = 1;
+  for (int i = 0; i + 1 < N; i++) {
+    const Back &a = BACKS[i], &b = BACKS[i + 1];
+    if (a.w <= 0 || b.w <= 0) continue;
+    const float ex = b.x - a.x, ez = b.z - a.z, t = sat(((X - a.x) * ex + (Z - a.z) * ez) / (ex * ex + ez * ez)), s = t * t * (3 - 2 * t), w = lerp(a.w, b.w, s), dx = X - a.x - ex * t, dz = Z - a.z - ez * t, d2 = (dx * dx + dz * dz) / (w * w);
+    if (d2 >= 1) continue;
+    const float d = sqrtf(d2 + .0036f) - .06f, k = 1 - d * sqrtf(d), h = lerp(a.h, b.h, s) * k * (.45f + .55f * k * k);  // broad above, hollow towards the foot
+    const float in = i && BACKS[i - 1].w > 0 ? .5f + .5f * smooth(0, .3f, t) : 1, out = i + 2 < N && BACKS[i + 2].w > 0 ? .5f + .5f * smooth(1, .7f, t) : 1;  // where two pieces of a line meet each counts for half
+    sum += h * h * h * h * in * out;
+    crest = std::min(crest, d);
+  }
+  float h = sqrtf(sqrtf(sum)) * (.78f + .34f * landNoise(X * .0023f + 20, Z * .0023f)) + 24 * landNoise(X * .0034f + .7f, Z * .0034f);
+  // Lake Wannago lies in a hollow: a shore all round, open towards the town, steep where it reaches the foot of the mountain
+  if (const float q = lakeEdge(x, z); q < 4) {
+    const float o = std::max(0.f, q - 1), L = LAKE_Y - NJ_Y + 8, bowl = L + (q < 1 ? -6 * powf(1 - q * q, .7f) : 5 * o + 34 * o * o), m = std::max(h, L + 5 * o - 40 * std::max(0.f, o - .42f)), c = 14, t = sat(.5f + .5f * (m - bowl) / c);
+    h = q < 1 ? bowl : lerp(m, bowl, t) - c * t * (1 - t);
+  }
+  return {h, crest};
+}
+// Ravines: water has cut stripes down the slopes, broad ones first and finer ones into their sides. Every cell of a grid has stripes of its own across the fall of the land; where cells overlap
+// they join and fork. g: the slope so far, metres a metre; f: cells to a metre; a: depth
+static float gully(float x, float z, float f, float a, vec2 &g) {
+  const float L = len(g), u = x * f, v = z * f;
+  if (L < .07f || a <= 0) return 0;
+  const vec2 n{-g.y / L, g.x / L};
+  const int i0 = (int)floorf(u) - 1, j0 = (int)floorf(v) - 1;
+  float c = 0, s = 0, W = 1e-6f;
+  for (int j = j0; j < j0 + 4; j++)
+    for (int i = i0; i < i0 + 4; i++) {
+      uint32_t q = (uint32_t)i * 374761393u + (uint32_t)j * 668265263u + 97u;
+      q = (q ^ (q >> 13)) * 1274126177u, q ^= q >> 16;
+      const float dx = u - i - (q & 255) / 255.f, dz = v - j - (q >> 8 & 255) / 255.f, r2 = dx * dx + dz * dz;
+      if (r2 >= 2.25f) continue;
+      const float w0 = 1 - r2 / 2.25f, w = w0 * w0 * w0, ph = (dx * n.x + dz * n.y) * 4.6f;
+      c += w * cosf(ph), s += w * sinf(ph), W += w;
+    }
+  c /= W, s /= W;
+  const float m = std::max(.45f, sqrtf(c * c + s * s)), k = a * smooth(.07f, .38f, L);
+  g = g + n * (-s / m * 4.6f * f * k * .7f);
+  return c / m * k;
+}
+static float ravines(float x, float z, HillBody b, vec2 g) {  // g: the slope of the body there
+  const float k = smooth(14, 100, b.h), k1 = k * smooth(.02f, .30f, b.crest), k2 = k * smooth(0, .16f, b.crest);
+  b.h += gully(x, z, 1 / 290.f, 19 * k1, g);
+  b.h += gully(x + 700, z, 1 / 130.f, 8 * k2, g);
+  b.h += gully(x, z + 900, 1 / 60.f, 2.8f * k2, g);
+  return b.h + gully(x + 300, z + 200, 1 / 29.f, k, g);
+}
+static float hillFine(float x, float z, float h) {  // what is too small for the wide net, and the height above the sea
+  const float e = smooth(HILL_X, -2230, x);
+  if (e <= 0) return NJ_Y;
+  h += 1.5f * (landNoise(x * .055f, z * .055f) - .5f) + .6f * (landNoise(x * .14f, z * .14f) - .5f);
+  // the Knuckle: a knob of bare rock on the ridge, sheer towards the town, a slope at its back
+  if (const float kx = x + 3010, kz = z + 316, r = kx * kx + kz * kz; r < 40000) {
+    const float d = sqrtf(kx * kx * (kx > 0 ? 1.35f : .55f) + kz * kz) + 26 * (landNoise(x * .031f, z * .031f) - .5f) + 9 * (landNoise(x * .09f, z * .09f) - .5f);
+    h += 17 * smooth(84, 44, d) + 19 * smooth(46, 24, d);
+  }
+  float y = NJ_Y + e * std::max(h - 8, -1.5f + 3 * landNoise(x * .01f, z * .01f));
+  if (const float q = lakeEdge(x, z); q < 1.25f) {  // no ravine runs on into the lake
+    const float o = std::max(0.f, q - 1);
+    y = lerp(LAKE_Y + (q < 1 ? -6 * powf(1 - q * q, .7f) : 5 * o + 34 * o * o) + .5f * smooth(1, 1.1f, q) * (landNoise(x * .12f, z * .12f) - .5f), y, smooth(1.02f, 1.25f, q));
+  }
+  return y;
+}
+static float hillBase(float x, float z) {
+  const float E = 8;
+  const HillBody b = hillBody(x, z);
+  return hillFine(x, z, ravines(x, z, b, {(hillBody(x + E, z).h - hillBody(x - E, z).h) / (2 * E), (hillBody(x, z + E).h - hillBody(x, z - E).h) / (2 * E)}));
+}
+// Roads, trails and level places. A line is a curve with a point every three metres, the height of its middle, how far it leans to the side in bends, and half its width at each point.
+enum HillKind : uint8_t { HK_ROAD, HK_GRAVEL, HK_TRAIL };
+struct HillLine {
+  const char *name;
+  HillKind kind;
+  std::vector<vec3> p;
+  std::vector<float> d, lean, hw;  // d: way from its beginning. lean: how much higher the left side is than the middle, metres a metre
+  float at(float s, vec3 &q, vec3 &dir) const {  // the point s metres along, and which way it goes there; returns its grade
+    size_t i = std::min(p.size() - 2, (size_t)std::max(0.f, s / 3));
+    while (i + 2 < p.size() && d[i + 1] < s) i++;
+    while (i && d[i] > s) i--;
+    const vec3 e = p[i + 1] - p[i];
+    const float L = std::max(.01f, d[i + 1] - d[i]);
+    q = p[i] + e * sat((s - d[i]) / L), dir = norm(flat(e));
+    return e.y / L;
+  }
+  std::vector<vec3> part;  // a circle round every sixteen pieces, middle and radius: whole stretches of a road need no look
+  void divide() {
+    part.clear();
+    for (size_t a = 0; a + 1 < p.size(); a += 16) {
+      const size_t b = std::min(p.size() - 1, a + 16);
+      const vec3 c = (p[a] + p[b]) * .5f;
+      float r = 0;
+      for (size_t i = a; i <= b; i++) r = std::max(r, len(flat(p[i] - c)));
+      part.push_back({c.x, c.z, r});
+    }
+  }
+  float nearest(vec2 q, float *off = nullptr) const {  // how far along the point nearest to q lies, and how far q is off, positive to the right
+    float best = 1e18f, s = 0;
+    for (size_t i = 0; i + 1 < p.size(); i++) {
+      if (i % 16 == 0 && i / 16 < part.size())
+        if (const float D = std::max(0.f, len(vec2{q.x - part[i / 16].x, q.y - part[i / 16].y}) - part[i / 16].z); D * D >= best) {
+          i += 15;
+          continue;
+        }
+      const float ex = p[i + 1].x - p[i].x, ez = p[i + 1].z - p[i].z, L2 = std::max(1e-6f, ex * ex + ez * ez), t = sat(((q.x - p[i].x) * ex + (q.y - p[i].z) * ez) / L2), dx = q.x - p[i].x - ex * t, dz = q.y - p[i].z - ez * t, D = dx * dx + dz * dz;
+      if (D >= best) continue;
+      best = D, s = lerp(d[i], d[i + 1], t);
+      if (off) *off = sqrtf(D) * sgn(ex * dz - ez * dx);
+    }
+    return s;
+  }
+};
+enum HillRoad { HR_UP, HR_LAKE, HR_TOWN, HR_LANDING, HR_LOT, HR_FIRE, HR_SHORE, HR_FALLS, HR_RIM, HR_HOGBACK, HR_COP, HR_HAWK, HR_TOP, HR_N };  // LOT, SHORE: where one parks below the top and at the lake
+static const float LOT_Y = 331, SHORE_Y = 50;
+static const vec2 ROAD_UP[] = {{-1958, -760}, {-1996, -760}, {-2018, -763}, {-2038, -771}, {-2056, -783}, {-2071, -800}, {-2081, -819}, {-2088, -840}, {-2096, -861}, {-2103, -881},
+    {-2111, -902}, {-2118, -923}, {-2134, -936}, {-2156, -932}, {-2176, -924}, {-2197, -920}, {-2219, -919}, {-2241, -916}, {-2261, -908}, {-2279, -895}, {-2297, -882}, {-2314, -868},
+    {-2331, -854}, {-2345, -837}, {-2358, -819}, {-2370, -801}, {-2378, -780}, {-2380, -759}, {-2384, -737}, {-2391, -716}, {-2400, -696}, {-2408, -675}, {-2404, -655}, {-2390, -638},
+    {-2387, -617}, {-2403, -603}, {-2425, -603}, {-2447, -604}, {-2469, -606}, {-2489, -613}, {-2510, -614}, {-2522, -596}, {-2512, -577}, {-2491, -571}, {-2469, -570}, {-2448, -565},
+    {-2437, -547}, {-2443, -527}, {-2451, -507}, {-2449, -485}, {-2447, -463}, {-2453, -442}, {-2462, -422}, {-2459, -401}, {-2453, -380}, {-2464, -363}, {-2476, -345}, {-2471, -324},
+    {-2467, -302}, {-2461, -282}, {-2447, -264}, {-2445, -243}, {-2459, -227}, {-2471, -210}, {-2472, -188}, {-2480, -168}, {-2495, -152}, {-2508, -134}, {-2519, -115}, {-2531, -97},
+    {-2548, -83}, {-2563, -67}, {-2571, -46}, {-2586, -31}, {-2600, -34}, {-2621, -41}, {-2642, -43}, {-2663, -48}, {-2683, -54}, {-2705, -54}, {-2727, -53}, {-2748, -47}, {-2764, -33},
+    {-2767, -11}, {-2774, 9}, {-2782, 29}, {-2785, 50}, {-2800, 66}, {-2813, 83}, {-2809, 103}, {-2798, 122}, {-2804, 143}, {-2824, 148}, {-2846, 143}, {-2865, 151}, {-2881, 166},
+    {-2902, 172}, {-2922, 163}, {-2941, 152}, {-2958, 140}, {-2975, 125}, {-2993, 113}, {-3013, 105}, {-3033, 111}, {-3054, 114}, {-3067, 98}, {-3059, 78}, {-3038, 75}, {-3017, 78},
+    {-2995, 78}, {-2973, 81}, {-2945, 80}, {-2927, 69}, {-2922, 47}, {-2915, 27}, {-2900, 12}, {-2881, 1}, {-2860, -5}, {-2841, -16}, {-2831, -35}, {-2831, -57}, {-2826, -77}, {-2809, -92},
+    {-2792, -106}, {-2781, -125}, {-2777, -146}, {-2771, -167}, {-2759, -186}, {-2747, -205}, {-2732, -220}, {-2720, -237}, {-2724, -259}, {-2741, -271}, {-2761, -279}, {-2774, -297},
+    {-2782, -317}, {-2794, -335}, {-2801, -356}, {-2797, -377}, {-2795, -398}, {-2803, -419}, {-2811, -439}, {-2823, -457}, {-2827, -478}, {-2822, -499}, {-2831, -519}, {-2844, -536},
+    {-2858, -551}, {-2878, -562}, {-2895, -575}, {-2916, -583}, {-2936, -591}, {-2957, -594}, {-2979, -598}, {-3000, -597}, {-3021, -593}, {-3041, -586}, {-3059, -574}, {-3075, -561},
+    {-3081, -539}, {-3093, -521}, {-3114, -515}, {-3132, -506}, {-3139, -485}, {-3152, -468}, {-3164, -451}, {-3167, -429}, {-3171, -407}, {-3170, -386}, {-3159, -367}, {-3145, -350},
+    {-3145, -329}, {-3153, -308}, {-3147, -288}, {-3134, -271}, {-3121, -252}, {-3111, -233}, {-3094, -221}, {-3073, -215}, {-3052, -208}, {-3030, -202}, {-3009, -199}, {-2987, -199},
+    {-2965, -198}, {-2943, -198}, {-2921, -202}, {-2910, -220}, {-2901, -240}, {-2893, -260}, {-2899, -280}, {-2916, -294}, {-2928, -311}, {-2919, -330}, {-2904, -347}, {-2905, -368},
+    {-2910, -389}, {-2915, -410}, {-2924, -430}, {-2946, -446}, {-2966, -444}};
+static const vec2 ROAD_LAKE[] = {{-2103, -881}, {-2132, -872}, {-2141, -849}, {-2142, -826}, {-2143, -802}, {-2144, -778}, {-2146, -754}, {-2147, -730}, {-2148, -706}, {-2150, -682},
+    {-2151, -658}, {-2152, -634}, {-2154, -610}, {-2155, -586}, {-2156, -562}, {-2158, -538}, {-2159, -514}, {-2160, -490}, {-2161, -466}, {-2163, -442}, {-2164, -418}, {-2165, -394},
+    {-2167, -370}, {-2168, -346}, {-2168, -322}, {-2167, -298}, {-2165, -274}, {-2164, -250}, {-2163, -226}, {-2161, -202}, {-2160, -178}, {-2160, -154}, {-2160, -130}, {-2160, -107},
+    {-2161, -83}, {-2163, -59}, {-2164, -35}, {-2165, -11}, {-2167, 13}, {-2168, 37}, {-2169, 61}, {-2171, 85}, {-2173, 109}, {-2177, 133}, {-2181, 156}, {-2185, 180}, {-2186, 196}};
+static const vec2 ROAD_TOWN[] = {{-2186, 196}, {-2162, 182}, {-2155, 163}, {-2142, 149}, {-2130, 134}, {-2123, 115}, {-2114, 97}, {-2105, 80}, {-2094, 63}, {-2083, 46}, {-2072, 30},
+    {-2061, 12}, {-2049, -3}, {-2030, -10}, {-2014, 1}, {-2006, 19}, {-1996, 40}, {-1958, 40}};
+static const vec2 ROAD_LANDING[] = {{-2186, 196}, {-2198, 214}, {-2212, 215}, {-2222, 206}, {-2226, 193}, {-2234, 182}, {-2247, 178}, {-2259, 186}, {-2262, 199}, {-2259, 212}, {-2255, 226},
+    {-2256, 234}};
+static const vec2 FIRE_ROAD[] = {{-2258, 262}, {-2252, 277}, {-2259, 293}, {-2269, 308}, {-2280, 323}, {-2284, 340}, {-2282, 358}, {-2284, 376}, {-2288, 393}, {-2293, 410}, {-2296, 428},
+    {-2297, 446}, {-2297, 464}, {-2304, 480}, {-2320, 483}, {-2337, 476}, {-2353, 469}, {-2370, 463}, {-2388, 458}, {-2406, 456}, {-2424, 454}, {-2441, 452}, {-2459, 447}, {-2477, 445},
+    {-2494, 444}, {-2511, 438}, {-2529, 435}, {-2543, 446}, {-2541, 463}, {-2530, 477}, {-2519, 491}, {-2506, 503}, {-2505, 510}, {-2509, 516}, {-2517, 521}, {-2534, 523}, {-2550, 531},
+    {-2567, 535}, {-2584, 529}, {-2598, 518}, {-2615, 514}, {-2633, 518}, {-2650, 515}, {-2657, 500}, {-2652, 483}, {-2644, 467}, {-2641, 449}, {-2646, 432}, {-2651, 415}, {-2664, 404},
+    {-2682, 400}, {-2698, 391}, {-2715, 390}, {-2732, 386}, {-2743, 372}, {-2759, 364}, {-2777, 362}, {-2795, 360}, {-2812, 355}, {-2830, 353}, {-2848, 354}, {-2866, 353}, {-2883, 350},
+    {-2901, 347}, {-2919, 344}, {-2936, 338}, {-2960, 330}, {-2978, 331}, {-2993, 341}, {-3007, 352}, {-3024, 354}, {-3038, 343}, {-3055, 337}, {-3073, 337}, {-3090, 333}, {-3108, 329},
+    {-3126, 327}, {-3143, 324}, {-3161, 319}, {-3179, 316}, {-3196, 315}, {-3214, 311}, {-3230, 303}, {-3236, 287}, {-3225, 273}, {-3218, 257}, {-3220, 239}, {-3231, 226}, {-3247, 218},
+    {-3255, 202}, {-3260, 185}, {-3275, 177}, {-3293, 179}, {-3308, 171}, {-3306, 154}, {-3297, 138}, {-3298, 121}, {-3307, 105}, {-3315, 89}, {-3330, 81}, {-3348, 83}, {-3366, 85},
+    {-3383, 80}, {-3398, 72}, {-3415, 66}, {-3433, 63}, {-3450, 46}, {-3462, 34}, {-3459, 17}, {-3455, 0}, {-3462, -16}, {-3473, -31}, {-3479, -47}, {-3478, -65}, {-3474, -83},
+    {-3471, -100}, {-3462, -116}, {-3454, -131}, {-3462, -146}, {-3473, -160}, {-3477, -177}, {-3477, -195}, {-3472, -212}, {-3459, -224}, {-3447, -237}, {-3450, -253}, {-3461, -267},
+    {-3472, -282}, {-3479, -298}, {-3479, -316}, {-3474, -334}, {-3473, -352}, {-3476, -369}, {-3479, -387}, {-3477, -405}, {-3472, -422}, {-3471, -440}, {-3473, -458}, {-3475, -476},
+    {-3476, -494}, {-3476, -512}, {-3475, -530}, {-3471, -547}, {-3463, -563}, {-3455, -579}, {-3447, -596}, {-3443, -613}, {-3441, -631}, {-3439, -649}, {-3427, -661}, {-3410, -666},
+    {-3393, -671}, {-3380, -682}, {-3372, -698}, {-3361, -712}, {-3352, -728}, {-3346, -745}, {-3343, -762}, {-3344, -780}, {-3347, -798}, {-3340, -813}, {-3325, -824}, {-3309, -830},
+    {-3291, -826}, {-3274, -820}, {-3257, -822}, {-3244, -834}, {-3230, -846}, {-3217, -858}, {-3204, -870}, {-3193, -884}, {-3180, -900}, {-3166, -911}, {-3158, -926}, {-3153, -943},
+    {-3148, -960}, {-3153, -977}, {-3159, -994}, {-3159, -1012}, {-3151, -1027}, {-3136, -1037}, {-3119, -1044}, {-3101, -1047}, {-3085, -1042}, {-3071, -1030}, {-3056, -1019},
+    {-3039, -1015}, {-3021, -1015}, {-3003, -1012}, {-2985, -1012}, {-2968, -1016}, {-2959, -1031}, {-2957, -1049}, {-2945, -1062}, {-2930, -1071}, {-2921, -1086}, {-2919, -1104},
+    {-2920, -1122}, {-2915, -1138}, {-2899, -1146}, {-2881, -1150}, {-2865, -1144}, {-2865, -1127}, {-2873, -1111}, {-2873, -1094}, {-2864, -1078}, {-2853, -1064}, {-2843, -1049},
+    {-2830, -1030}, {-2820, -1015}, {-2809, -1001}, {-2799, -986}, {-2789, -971}, {-2778, -957}, {-2762, -949}, {-2744, -949}, {-2727, -953}, {-2709, -955}, {-2692, -961}, {-2679, -973},
+    {-2665, -985}, {-2650, -994}, {-2633, -999}, {-2617, -1008}, {-2613, -1025}, {-2619, -1042}, {-2618, -1059}, {-2611, -1075}, {-2596, -1084}, {-2578, -1081}, {-2564, -1070},
+    {-2558, -1053}, {-2554, -1035}, {-2552, -1018}, {-2542, -1004}, {-2524, -1007}, {-2510, -1017}, {-2497, -1030}, {-2487, -1045}, {-2479, -1061}, {-2471, -1077}, {-2460, -1091},
+    {-2449, -1105}, {-2439, -1121}, {-2431, -1137}, {-2424, -1153}, {-2418, -1170}, {-2413, -1188}, {-2412, -1205}, {-2403, -1220}, {-2386, -1226}, {-2369, -1232}, {-2352, -1238},
+    {-2335, -1243}, {-2318, -1249}, {-2301, -1255}, {-2284, -1260}, {-2266, -1264}, {-2248, -1265}, {-2230, -1263}, {-2213, -1259}, {-2201, -1247}, {-2199, -1229}, {-2199, -1211},
+    {-2200, -1193}, {-2202, -1175}, {-2206, -1157}, {-2209, -1140}, {-2208, -1122}, {-2205, -1104}, {-2201, -1087}, {-2198, -1069}, {-2198, -1051}, {-2198, -1033}, {-2201, -1015},
+    {-2205, -997}, {-2207, -980}, {-2211, -962}, {-2219, -946}, {-2226, -930}, {-2219, -919}};
+static const vec2 TRAIL_FALLS[] = {{-2292, 166}, {-2305, 167}, {-2318, 169}, {-2331, 171}, {-2344, 172}, {-2357, 173}, {-2370, 174}, {-2379, 167}, {-2384, 155}, {-2390, 144}, {-2400, 128},
+    {-2412, 125}, {-2423, 130}, {-2436, 133}, {-2449, 135}, {-2462, 136}, {-2475, 138}, {-2488, 138}, {-2501, 137}, {-2514, 137}, {-2527, 136}, {-2540, 136}, {-2553, 135}, {-2566, 134},
+    {-2572, 140}};
+static const vec2 TRAIL_RIM[] = {{-2392, 118}, {-2395, 127}, {-2385, 133}, {-2380, 145}, {-2375, 157}, {-2365, 163}, {-2352, 159}, {-2345, 149}, {-2347, 137}, {-2347, 124}, {-2347, 111},
+    {-2347, 98}, {-2347, 85}, {-2346, 72}, {-2345, 59}, {-2343, 46}, {-2341, 33}, {-2341, 20}, {-2346, 8}, {-2352, -3}, {-2360, -14}, {-2370, -22}, {-2380, -30}, {-2389, -39}, {-2398, -49},
+    {-2407, -59}, {-2415, -69}, {-2423, -79}, {-2429, -90}, {-2435, -102}, {-2440, -114}, {-2443, -127}, {-2444, -139}, {-2454, -144}, {-2463, -134}, {-2472, -124}, {-2482, -116},
+    {-2490, -107}, {-2498, -96}, {-2507, -87}, {-2519, -81}, {-2531, -76}, {-2543, -71}, {-2555, -66}, {-2566, -70}, {-2577, -70}, {-2584, -59}, {-2596, -58}, {-2604, -54}};
+static const vec2 TRAIL_HOGBACK[] = {{-2640, -72}, {-2642, -85}, {-2642, -98}, {-2640, -111}, {-2637, -123}, {-2635, -136}, {-2633, -149}, {-2629, -161}, {-2623, -173}, {-2616, -184},
+    {-2621, -194}, {-2634, -194}, {-2647, -193}, {-2660, -191}, {-2672, -188}, {-2685, -185}, {-2698, -182}, {-2710, -179}, {-2722, -173}, {-2733, -166}, {-2743, -158}, {-2750, -147},
+    {-2756, -135}, {-2758, -123}, {-2768, -118}, {-2780, -117}, {-2790, -109}, {-2802, -104}, {-2814, -99}, {-2826, -94}, {-2836, -86}, {-2846, -78}, {-2857, -71}, {-2863, -61},
+    {-2869, -50}, {-2881, -47}, {-2894, -47}, {-2907, -46}, {-2920, -45}, {-2933, -43}, {-2944, -49}, {-2939, -60}, {-2929, -67}, {-2919, -76}, {-2909, -84}, {-2900, -93}, {-2891, -103},
+    {-2883, -114}, {-2877, -125}, {-2881, -136}, {-2892, -142}, {-2903, -150}, {-2912, -159}, {-2924, -165}, {-2925, -176}, {-2914, -183}, {-2904, -191}, {-2892, -197}, {-2886, -207},
+    {-2888, -220}, {-2886, -233}, {-2882, -245}, {-2879, -258}, {-2880, -271}, {-2890, -274}, {-2900, -265}, {-2908, -252}};
+static const vec2 TRAIL_COP[] = {{-2965, 346}, {-2965, 359}, {-2965, 372}, {-2965, 385}, {-2965, 398}, {-2966, 411}, {-2970, 423}, {-2975, 435}, {-2981, 447}, {-2986, 459}, {-2991, 471},
+    {-2997, 482}, {-3002, 494}, {-3008, 506}, {-3014, 517}, {-3021, 528}, {-3029, 538}, {-3037, 549}, {-3045, 559}, {-3045, 571}, {-3037, 581}, {-3030, 592}, {-3022, 602}, {-3015, 613},
+    {-3008, 624}, {-3001, 635}, {-2996, 650}, {-2991, 662}, {-2984, 673}, {-2975, 682}, {-2966, 692}, {-2956, 700}, {-2946, 708}, {-2935, 716}, {-2924, 722}, {-2912, 728}, {-2900, 733},
+    {-2888, 738}, {-2876, 743}, {-2864, 746}, {-2851, 748}, {-2838, 750}, {-2825, 751}, {-2812, 753}, {-2799, 754}, {-2786, 755}, {-2773, 754}, {-2760, 754}, {-2747, 754}, {-2734, 752},
+    {-2722, 749}, {-2710, 744}, {-2698, 739}, {-2690, 735}, {-2678, 730}, {-2665, 727}, {-2652, 726}, {-2639, 725}, {-2627, 722}, {-2615, 717}, {-2603, 712}, {-2591, 707}, {-2579, 702},
+    {-2567, 697}, {-2555, 692}, {-2542, 689}, {-2534, 681}, {-2532, 668}, {-2528, 656}, {-2520, 645}, {-2510, 637}, {-2499, 631}, {-2487, 625}, {-2476, 618}, {-2465, 611}, {-2456, 602},
+    {-2449, 591}, {-2442, 580}, {-2436, 569}, {-2430, 557}, {-2424, 546}, {-2418, 534}, {-2410, 524}, {-2401, 514}, {-2392, 512}};
+static const vec2 TRAIL_HAWK[] = {{-2975, -456}, {-2983, -462}, {-2996, -462}, {-3009, -461}, {-3022, -461}, {-3032, -454}, {-3042, -448}, {-3045, -458}, {-3035, -466}, {-3025, -474},
+    {-3014, -482}, {-3003, -488}, {-2991, -492}, {-2978, -496}, {-2966, -498}, {-2953, -499}, {-2940, -500}, {-2927, -501}, {-2918, -492}, {-2908, -488}, {-2898, -497}, {-2888, -505},
+    {-2877, -512}, {-2874, -524}, {-2881, -535}, {-2888, -546}, {-2896, -556}, {-2904, -566}, {-2913, -576}, {-2923, -584}, {-2933, -592}, {-2943, -600}, {-2953, -608}, {-2964, -615},
+    {-2976, -620}, {-2988, -625}, {-2994, -635}, {-3002, -642}, {-3014, -638}, {-3027, -635}, {-3040, -634}, {-3053, -633}, {-3066, -632}, {-3079, -633}, {-3092, -633}, {-3105, -633},
+    {-3118, -632}, {-3128, -638}, {-3120, -646}, {-3108, -642}, {-3100, -649}, {-3095, -660}, {-3083, -665}, {-3071, -670}, {-3059, -675}, {-3047, -680}, {-3036, -687}, {-3025, -694},
+    {-3016, -704}, {-3008, -714}, {-2999, -723}, {-2990, -732}, {-2980, -741}, {-2970, -749}, {-2959, -756}, {-2948, -764}, {-2938, -771}, {-2927, -778}, {-2916, -786}, {-2906, -793},
+    {-2900, -800}, {-2893, -811}, {-2889, -823}, {-2884, -835}, {-2879, -847}, {-2874, -859}, {-2869, -871}, {-2864, -883}, {-2859, -896}, {-2854, -908}, {-2850, -920}, {-2847, -933},
+    {-2845, -945}, {-2844, -958}, {-2843, -971}, {-2841, -984}, {-2840, -997}, {-2839, -1010}, {-2832, -1014}};
+static const vec2 TRAIL_TOP[] = {{-3002, -418}, {-3006, -404}, {-3003, -388}, {-2994, -374}, {-2990, -360}, {-2997, -346}, {-3006, -334}, {-3012, -320}, {-3011, -304}};
+struct Hills {
+  static constexpr float X0 = -3560, X1 = -1960, Z0 = -1500, Z1 = 1220, LOW = 20, SHELF = 1.7f;  // SHELF: how far the level ground goes on beside a road
+  static const int NX = 801, NZ = 1361;                                                          // a point every two metres
+  std::vector<uint16_t> h;                                                                       // steps of 1/160 m above LOW
+  std::vector<int8_t> road, dirt;                                                                // how far it is to the edge of the nearest asphalt, and of the nearest track of earth: 1/16 m, below 0 on it
+  std::vector<uint8_t> cell;                                                                     // squares of four metres: 1 if they are drawn with all their points, for something finer than the land has shaped them
+  std::vector<HillLine> line;
+  static float code(float v) { return clampf(v * 16, -127, 127); }
+  float node(int i, int j) const { return LOW + h[(size_t)j * NX + i] * (1 / 160.f); }
+  // Between the points: two flat triangles to a square, cut from the north-west to the south-east, as they are drawn.
+  template <class F>
+  static float tri(float x, float z, F &&at) {
+    const float u = clampf((x - X0) * .5f, 0, NX - 1.001f), v = clampf((z - Z0) * .5f, 0, NZ - 1.001f);
+    const int i = (int)u, j = (int)v;
+    const float s = u - i, t = v - j, a = at(i, j), d = at(i + 1, j + 1);
+    return s > t ? a + (at(i + 1, j) - a) * s + (d - at(i + 1, j)) * t : a + (d - at(i, j + 1)) * s + (at(i, j + 1) - a) * t;
+  }
+  float y(float x, float z) const {
+    return tri(x, z, [&](int i, int j) { return node(i, j); });
+  }
+  float toRoad(float x, float z) const {
+    return tri(x, z, [&](int i, int j) { return road[(size_t)j * NX + i] / 16.f; });
+  }
+  float toDirt(float x, float z) const {
+    return tri(x, z, [&](int i, int j) { return dirt[(size_t)j * NX + i] / 16.f; });
+  }
+  bool fine(int i, int j) const { return i < 0 || j < 0 || i >= NX - 1 || j >= NZ - 1 ? false : cell[(size_t)(j >> 1) * (NX >> 1) + (i >> 1)]; }  // i, j: a corner of the square
+
+ private:
+  template <class F>
+  static void rows(int n, F &&fn) {
+    const int k = std::max(1, std::min(4, (int)std::thread::hardware_concurrency()));
+    std::atomic<int> at{0};
+    std::vector<std::thread> v;
+    for (int i = 0; i < k; i++)
+      v.emplace_back([&] {
+        for (int a; (a = at.fetch_add(16)) < n;)
+          for (int j = a; j < std::min(n, a + 16); j++) fn(j);
+      });
+    for (auto &t : v) t.join();
+  }
+  static std::vector<vec3> curve(const vec2 *q, int n) {  // a smooth curve that passes close by the points and through both ends
+    std::vector<vec3> r{{q[0].x, 0, q[0].y}};
+    auto P = [&](int i) { return i < 0 ? q[0] * 2 - q[1] : i >= n ? q[n - 1] * 2 - q[n - 2] : q[i]; };
+    float left = 3;
+    vec2 last = q[0];
+    for (int i = 0; i + 1 < n; i++) {
+      const vec2 a = P(i - 1), b = P(i), c = P(i + 1), d = P(i + 2);
+      for (int k = 1; k <= 32; k++) {
+        const float t = k / 32.f, u = 1 - t, t2 = t * t, t3 = t2 * t;
+        const vec2 w = (a * (u * u * u) + b * (3 * t3 - 6 * t2 + 4) + c * (-3 * t3 + 3 * t2 + 3 * t + 1) + d * t3) * (1 / 6.f);
+        left -= len(w - last), last = w;
+        if (left <= 0) r.push_back({w.x, 0, w.y}), left += 3;
+      }
+    }
+    const vec3 e{q[n - 1].x, 0, q[n - 1].y};
+    if (len(r.back() - e) < 1.5f) r.back() = e;
+    else r.push_back(e);
+    return r;
+  }
+  // The heights along a line: the land, evened out, never steeper than most. a, b: the heights its ends must have, or 0. on: the roads and places it leaves or comes to, whose surface it keeps while it is on them.
+  template <class F>
+  static void grade(HillLine &l, F &&land, float hw, int even, float most, float a, float b, const std::vector<const HillLine *> &on_ = {}) {
+    const int n = (int)l.p.size();
+    l.d.assign(n, 0), l.lean.assign(n, 0), l.hw.assign(n, hw);
+    for (int i = 1; i < n; i++) l.d[i] = l.d[i - 1] + len(flat(l.p[i] - l.p[i - 1]));
+    std::vector<float> y(n), up, dn;
+    std::vector<char> pin(n, 0);
+    for (int i = 0; i < n; i++) {
+      const vec3 e = norm(flat(l.p[std::min(n - 1, i + 1)] - l.p[std::max(0, i - 1)]));
+      y[i] = (land(l.p[i].x, l.p[i].z) * 2 + land(l.p[i].x - e.z * hw, l.p[i].z + e.x * hw) + land(l.p[i].x + e.z * hw, l.p[i].z - e.x * hw)) * .25f;
+    }
+    if (a > 0) y[0] = a, pin[0] = 1;
+    if (b > 0) y[n - 1] = b, pin[n - 1] = 1;
+    for (int i = 0; i < n; i++)
+      if (l.p[i].x > HILL_X - 6) y[i] = NJ_Y, pin[i] = 1;  // the town is flat, and there the hills have no say
+    for (const HillLine *on : on_)
+      for (int e = 0; e < 2; e++)
+        for (int k = 0; k < n / 2; k++) {  // from either end, as long as it lies on the other one
+          const int i = e ? n - 1 - k : k;
+          float off;
+          const float s = on->nearest({l.p[i].x, l.p[i].z}, &off);
+          if (fabsf(off) > on->hw[0] + SHELF + hw + 1) break;
+          vec3 q, dir;
+          on->at(s, q, dir);
+          const size_t m = std::min(on->lean.size() - 1, (size_t)(s / 3));
+          y[i] = q.y - on->lean[m] * clampf(off, -on->hw[0] - SHELF, on->hw[0] + SHELF), pin[i] = 1;
+        }
+    for (int j = 0; j < n; j++)  // nowhere farther from a height that is given than the grade allows
+      if (pin[j])
+        for (int i = 0; i < n; i++)
+          if (const float D = most * fabsf(l.d[i] - l.d[j]); !pin[i]) y[i] = clampf(y[i], y[j] - D, y[j] + D);
+    up = dn = y;
+    for (int i = 1; i < n; i++) up[i] = std::max(up[i], up[i - 1] - most * (l.d[i] - l.d[i - 1])), dn[i] = std::min(dn[i], dn[i - 1] + most * (l.d[i] - l.d[i - 1]));
+    for (int i = n - 2; i >= 0; i--) up[i] = std::max(up[i], up[i + 1] - most * (l.d[i + 1] - l.d[i])), dn[i] = std::min(dn[i], dn[i + 1] + most * (l.d[i + 1] - l.d[i]));
+    std::vector<float> want = y;
+    for (int i = 0; i < n; i++)
+      if (!pin[i]) y[i] = (up[i] + dn[i]) * .5f;
+    for (int pass = 0; pass < 3; pass++) {
+      const std::vector<float> w = y;
+      for (int i = 0; i < n; i++) {
+        float s = 0;
+        const int k = std::min(even, std::min(pin[0] ? even : i, pin[n - 1] ? even : n - 1 - i));  // beyond an end whose height is given it is thought to go on level, towards the others it is evened out less and less
+        for (int j = -k; j <= k; j++) s += w[std::max(0, std::min(n - 1, i + j))];
+        y[i] = s / (2 * k + 1);
+      }
+    }
+    // what the pinned points miss now is spread over the way to them
+    for (int i = 0; i < n; i++) {
+      float s = 0, w = 0, near = 1e9f;
+      for (int e = 0; e < 2; e++)
+        for (int j = i; e ? j >= 0 : j < n; e ? j-- : j++) {
+          const float D = fabsf(l.d[j] - l.d[i]);
+          if (D > 3.f * even * 3) break;
+          if (!pin[j]) continue;
+          const float q = smooth(3.f * even * 3, 0, D), q2 = q / (D + .3f);
+          s += (want[j] - y[j]) * q2, w += q2, near = std::min(near, D);
+          break;
+        }
+      l.p[i].y = y[i] + (w > 0 ? s / w * smooth(3.f * even * 3, 0, near) : 0);
+    }
+    if (l.kind == HK_TRAIL) return;
+    std::vector<float> turn(n, 0);  // to the right, radians a metre
+    for (int i = 2; i + 2 < n; i++) {
+      const vec3 u = norm(flat(l.p[i] - l.p[i - 2])), v = norm(flat(l.p[i + 2] - l.p[i]));
+      turn[i] = atan2f(u.x * v.z - u.z * v.x, dot(u, v)) / std::max(1.f, (l.d[i + 2] - l.d[i - 2]) * .5f);
+    }
+    for (int i = 0; i < n; i++) {
+      float s = 0;
+      for (int j = -4; j <= 4; j++) s += turn[std::max(0, std::min(n - 1, i + j))] / 9;
+      const float end = std::min(smooth(6, 30, l.d[i]), smooth(6, 30, l.d[n - 1] - l.d[i]));
+      l.lean[i] = (l.kind == HK_ROAD ? clampf(s * 2.4f, -.065f, .065f) : clampf(s * 1.6f, -.04f, .04f)) * end * smooth(HILL_X - 6, HILL_X - 26, l.p[i].x);
+      l.hw[i] = hw + hw * .26f * smooth(.020f, .046f, fabsf(s)) * end;  // hairpins are wider
+    }
+  }
+
+ public:
+  Hills();
+};
+static const Hills &hills() {
+  static const Hills h;
+  return h;
+}
+Hills::Hills() {
+  auto idx = [](int i, int j) { return (size_t)j * NX + i; };
+  std::vector<float> g((size_t)NX * NZ);
+  {  // the shape every eight metres: the bodies of the hills, and from their slopes the ravines
+    const int CX = (NX - 1) / 4 + 5, CZ = (NZ - 1) / 4 + 5;
+    std::vector<HillBody> b((size_t)CX * CZ);
+    std::vector<float> c(b.size());
+    auto cx = [](int i) { return X0 + (i - 2) * 8.f; };
+    auto cz = [](int j) { return Z0 + (j - 2) * 8.f; };
+    rows(CZ, [&](int j) {
+      for (int i = 0; i < CX; i++) b[(size_t)j * CX + i] = hillBody(cx(i), cz(j));
+    });
+    rows(CZ, [&](int j) {
+      for (int i = 0; i < CX; i++) {
+        const int l = std::max(0, i - 1), r = std::min(CX - 1, i + 1), u = std::max(0, j - 1), d = std::min(CZ - 1, j + 1);
+        c[(size_t)j * CX + i] = ravines(cx(i), cz(j), b[(size_t)j * CX + i], {(b[(size_t)j * CX + r].h - b[(size_t)j * CX + l].h) / (8.f * (r - l)), (b[(size_t)d * CX + i].h - b[(size_t)u * CX + i].h) / (8.f * (d - u))});
+      }
+    });
+    auto shape = [&](int i, int j) {  // between them a smooth surface through all of them
+      static const float K[4][4] = {{0, 1, 0, 0}, {-.0703125f, .8671875f, .2265625f, -.0234375f}, {-.0625f, .5625f, .5625f, -.0625f}, {-.0234375f, .2265625f, .8671875f, -.0703125f}};
+      const float *kx = K[i & 3], *kz = K[j & 3], *q = &c[(size_t)((j >> 2) + 1) * CX + (i >> 2) + 1];
+      float s = 0;
+      for (int e = 0; e < 4; e++, q += CX) s += kz[e] * (kx[0] * q[0] + kx[1] * q[1] + kx[2] * q[2] + kx[3] * q[3]);
+      return s;
+    };
+    cell.assign((size_t)(NX >> 1) * (NZ >> 1), 0);
+    rows((NZ + 1) / 2, [&](int J) {  // the land every four metres
+      for (int i = 0; i < NX; i += 2) g[idx(i, 2 * J)] = hillFine(X0 + i * 2.f, Z0 + J * 4.f, shape(i, 2 * J));
+    });
+    rows(NZ >> 1, [&](int J) {  // the other points lie on its triangles, or are worked out as well where there are rocks and shores
+      for (int I = 0; I < NX >> 1; I++) {
+        const float x = X0 + I * 4 + 2, z = Z0 + J * 4 + 2, q = lakeEdge(x, z);
+        cell[(size_t)J * (NX >> 1) + I] = (q > .90f && q < 1.20f) || len(vec2{x + 3010, z + 316}) < 96;
+      }
+    });
+    rows(NZ, [&](int j) {
+      for (int i = j & 1 ? 0 : 1; i < NX; i += j & 1 ? 1 : 2) {
+        bool f = false;
+        for (int e = 0; e < 4 && !f; e++) {  // it belongs to a fine square on any side
+          const int a = i - (e & 1), b_ = j - (e >> 1);
+          f = a >= 0 && b_ >= 0 && fine(a, b_);
+        }
+        g[idx(i, j)] = f ? hillFine(X0 + i * 2.f, Z0 + j * 2.f, shape(i, j)) : 1e9f;
+      }
+    });
+    rows(NZ, [&](int j) {
+      for (int i = 0; i < NX; i++) {
+        float &v = g[idx(i, j)];
+        if (v < 1e8f) continue;
+        v = !(j & 1) ? (g[idx(i - 1, j)] + g[idx(i + 1, j)]) * .5f : !(i & 1) ? (g[idx(i, j - 1)] + g[idx(i, j + 1)]) * .5f : (g[idx(i - 1, j - 1)] + g[idx(i + 1, j + 1)]) * .5f;
+      }
+    });
+  }
+  auto land = [&](float x, float z) { return tri(x, z, [&](int i, int j) { return g[idx(i, j)]; }); };
+  auto lay = [&](const char *name, HillKind kind, const vec2 *q, int n, float hw, int even, float most, float a, float b, const std::vector<const HillLine *> &on) {
+    HillLine l{name, kind, curve(q, n), {}, {}, {}};
+    grade(l, land, hw, even, most, a, b, on);
+    line.push_back(std::move(l));
+  };
+  // Cuts lines into the land: their own width and the shelf beside it as they lie, then banks no steeper than cut and fill allow. keep: what lies on a road already stays as it is.
+  std::vector<float> near_(g.size()), nearY(g.size()), nearE(g.size()), lo(g.size()), hi(g.size()), W(g.size()), S(g.size()), least(g.size());
+  std::vector<int> hit, all;
+  std::fill(near_.begin(), near_.end(), 1e9f), std::fill(least.begin(), least.end(), 1e9f);
+  road.assign(g.size(), 127), dirt.assign(g.size(), 127);
+  auto carve = [&](int from, int to, float shelf, float cut, float fill, float reach, std::vector<int8_t> &edge, bool keep) {
+    all.clear();
+    for (int l = from; l < to; l++) {
+      const HillLine &q = line[l];
+      hit.clear();
+      for (size_t k = 0; k + 1 < q.p.size(); k++) {
+        const vec3 p = q.p[k], e = q.p[k + 1] - p;
+        const float L2 = std::max(1e-4f, e.x * e.x + e.z * e.z), L = sqrtf(L2), w0 = q.hw[k], w1 = q.hw[k + 1], R = std::max(w0, w1) + shelf + reach;
+        const int i0 = std::max(0, (int)((std::min(p.x, p.x + e.x) - R - X0) * .5f)), i1 = std::min(NX - 1, (int)((std::max(p.x, p.x + e.x) + R - X0) * .5f) + 1);
+        const int j0 = std::max(0, (int)((std::min(p.z, p.z + e.z) - R - Z0) * .5f)), j1 = std::min(NZ - 1, (int)((std::max(p.z, p.z + e.z) + R - Z0) * .5f) + 1);
+        for (int j = j0; j <= j1; j++)
+          for (int i = i0; i <= i1; i++) {
+            const float x = X0 + i * 2 - p.x, z = Z0 + j * 2 - p.z, t = sat((x * e.x + z * e.z) / L2), dx = x - e.x * t, dz = z - e.z * t, d = sqrtf(dx * dx + dz * dz);
+            const size_t o = idx(i, j);
+            if (d > R || d >= near_[o]) continue;
+            if (near_[o] > 1e8f) hit.push_back((int)o);
+            const float hw = lerp(w0, w1, t), side = (e.x * dz - e.z * dx) / L;
+            near_[o] = d, nearE[o] = d - hw, nearY[o] = p.y + e.y * t - lerp(q.lean[k], q.lean[k + 1], t) * clampf(side, -hw - shelf, hw + shelf);
+          }
+      }
+      for (int o : hit) {
+        const float d = nearE[o], v = std::max(0.f, d - shelf);
+        if (least[o] > 1e8f) all.push_back(o), lo[o] = -1e9f, hi[o] = 1e9f, W[o] = S[o] = 0;
+        lo[o] = std::max(lo[o], nearY[o] - fill * v), hi[o] = std::min(hi[o], nearY[o] + cut * v);
+        if (d < shelf) {
+          const float w = 1 / powf(std::max(0.f, d + 9) + .3f, 6);  // where two of them meet the nearer one counts for more
+          W[o] += w, S[o] += w * nearY[o];
+        }
+        least[o] = std::min(least[o], d);
+        near_[o] = 1e9f;
+      }
+    }
+    for (int o : all) {
+      const float d = least[o], was = g[o];
+      least[o] = 1e9f;
+      if (d < 7.9f) edge[o] = (int8_t)std::min<float>(edge[o], code(d));
+      if (keep && road[o] < 16 * SHELF) continue;
+      const float c = 1.2f, u = std::max(lo[o], was), a = sat(1 - fabsf(lo[o] - was) / c), v = u + a * a * c * .25f, b = sat(1 - fabsf(hi[o] - v) / c);  // the edges of the banks are worn round
+      const float y = W[o] > 0 ? S[o] / W[o] : lo[o] > hi[o] ? (lo[o] + hi[o]) * .5f : std::min(hi[o], v) - b * b * c * .25f;
+      if (d > shelf && fabsf(y - was) < .02f) continue;
+      g[o] = y;
+      const int i = o % NX, j = o / NX;
+      for (int e = 0; e < 4; e++)
+        if (const int a_ = i - (e & 1), b_ = j - (e >> 1); a_ >= 0 && b_ >= 0 && a_ < NX - 1 && b_ < NZ - 1) cell[(size_t)(b_ >> 1) * (NX >> 1) + (a_ >> 1)] = 1;
+    }
+  };
+#define TAB(t) t, (int)(sizeof t / sizeof *t)
+  auto level = [&](const char *name, HillKind kind, vec2 a, vec2 b, float y, float hw) {  // a place to park: as wide as a line can be, with round ends
+    const int n = std::max(2, (int)(len(b - a) / 3) + 1);
+    HillLine l{name, kind, {}, {}, std::vector<float>(n, 0.f), std::vector<float>(n, hw)};
+    for (int i = 0; i < n; i++) {
+      const vec2 q = a + (b - a) * ((float)i / (n - 1));
+      l.p.push_back({q.x, y, q.y}), l.d.push_back(len(q - a));
+    }
+    line.push_back(std::move(l));
+  };
+  level("KNUCKLE MOUNTAIN RD", HK_ROAD, {-2966, -442}, {-3002, -430}, LOT_Y, 14), level("BOAT LANDING", HK_GRAVEL, {-2256, 236}, {-2262, 258}, SHORE_Y, 11);
+  const HillLine lot = line[0], shore = line[1];
+  line.clear();
+  lay("KNUCKLE MOUNTAIN RD", HK_ROAD, TAB(ROAD_UP), 4.5f, 9, .125f, NJ_Y, LOT_Y, {&lot});
+  lay("LAKE RD", HK_ROAD, TAB(ROAD_LAKE), 4.3f, 8, .09f, 0, 0, {&line[HR_UP]});
+  const float yw = line[HR_LAKE].p.back().y;
+  lay("LAKE RD", HK_ROAD, TAB(ROAD_TOWN), 4.3f, 7, .10f, yw, NJ_Y, {});
+  lay("BOAT LANDING", HK_ROAD, TAB(ROAD_LANDING), 3.8f, 4, .13f, yw, SHORE_Y, {&shore});
+  line.push_back(lot);
+  carve(HR_UP, HR_FIRE, SHELF, 1.15f, .62f, 26, road, false);
+  lay("FIRE ROAD 9", HK_GRAVEL, TAB(FIRE_ROAD), 2.6f, 5, .17f, SHORE_Y, 0, {&shore, &line[HR_UP]});
+  line.push_back(shore);
+  lay("FALLS TRAIL", HK_TRAIL, TAB(TRAIL_FALLS), 1.1f, 2, .30f, 0, 0, {});
+  lay("CARDIAC TRAIL", HK_TRAIL, TAB(TRAIL_RIM), 1.0f, 2, .36f, 0, 0, {});
+  lay("HOGBACK TRAIL", HK_TRAIL, TAB(TRAIL_HOGBACK), 1.1f, 1, .42f, 0, 0, {});
+  lay("SLEEPING COP TRAIL", HK_TRAIL, TAB(TRAIL_COP), 1.1f, 2, .32f, 0, 0, {});
+  lay("HAWK TRAIL", HK_TRAIL, TAB(TRAIL_HAWK), 1.1f, 1, .42f, 0, 0, {});
+  lay("SUMMIT PATH", HK_TRAIL, TAB(TRAIL_TOP), 1.3f, 1, .48f, LOT_Y, 0, {&lot});
+  carve(HR_FIRE, HR_FALLS, .7f, 1.2f, .75f, 18, dirt, true);
+  carve(HR_FALLS, HR_N, .3f, 1.3f, .9f, 9, dirt, true);
+  for (HillLine &l : line) l.divide();
+#undef TAB
+  h.resize(g.size());
+  rows(NZ, [&](int j) {
+    for (int i = 0; i < NX; i++) h[idx(i, j)] = (uint16_t)clampf(((X0 + i * 2 > HILL_X - 2 ? NJ_Y : g[idx(i, j)]) - LOW) * 160 + .5f, 0, 65535);  // the town begins at HILL_X, and it is flat
+  });
+}
+// Places from which one looks out over the trees: those in front of them have been cut. Where, which way one looks, and how far down the slope.
+struct Vista {
+  vec2 p, out;
+  float far;
+};
+static const Vista VISTAS[] = {{{-2952, -436}, {1, 0}, 120}, {{-2602, -30}, {.18f, .98f}, 150}, {{-2296, 236}, {-1, 0}, 30}};
+struct HillSpot {
+  float wood, rock, steep, tone;  // how dense the trees stand and how much bare rock there is, 0 .. 1; metres down a metre; brighter or darker than its neighbours, 0 .. 1
+};
+static HillSpot hillSpot(float x, float z) {
+  const Hills &H = hills();
+  const float E = 3, y = H.y(x, z), gx = (H.y(x + E, z) - H.y(x - E, z)) / (2 * E), gz = (H.y(x, z + E) - H.y(x, z - E)) / (2 * E);
+  HillSpot o;
+  o.steep = sqrtf(gx * gx + gz * gz);
+  const float m = landNoise(x * .021f, z * .021f + 7), n = landNoise(x * .0062f + 4, z * .0062f) + .16f * (m - .5f) + .12f * smooth(-2300, -2020, x), f = landNoise(x * .11f, z * .11f), knob = len(vec2{x + 3010, z + 316});
+  o.tone = sat(.25f + .5f * f + .5f * (landNoise(x * .37f, z * .37f) - .5f));
+  o.rock = std::max(smooth(.62f, .98f, o.steep + .34f * (f - .5f) + .16f * smooth(280, 350, y)), smooth(74, 52, knob + 16 * (f - .5f)));
+  float k = smooth(.74f, .61f, n) * (.70f + .45f * m) * smooth(1.08f, 1.30f, lakeEdge(x, z)) * lerp(1.f, .16f, smooth(285, 352, y)) * smooth(1.25f, .85f, o.steep) * smooth(HILL_X + 4, HILL_X - 24, x) * (1 - .6f * o.rock);
+  k *= smooth(1.4f, 4.2f, H.toRoad(x, z)) * smooth(.3f, 2.1f, H.toDirt(x, z));
+  for (const Vista &v : VISTAS) {
+    const vec2 e = vec2{x, z} - v.p;
+    const float along = dot(e, v.out), side = fabsf(e.x * v.out.y - e.y * v.out.x);
+    if (along > -8) k *= std::max(smooth(20 + along * .5f, 34 + along * .6f, side), smooth(v.far * .7f, v.far, along));
+  }
+  o.wood = sat(k);
+  return o;
+}
 static float njY(float x, float z) {
+  if (x < HILL_X) return hills().y(x, z);
   if (x > NJ_SHORE) return onFill(x, z) ? NJ_LOW : RIVERBED;
   if (x > -1308) return NJ_LOW;
   if (x > NjLand::CX0) return njLand().cliffY(x, z);
@@ -5089,14 +5698,14 @@ static float terrainY(float x, float z) {
   if (x >= SHORE_W && x <= SHORE_E) return inPark(x, z) ? parkHill(x, z) : 0;
   return x > SHORE_E ? RIVERBED : njY(x, z);
 }
-static inline bool terrainFlat(float x, float z) { return x >= SHORE_W && x <= SHORE_E ? !inPark(x, z) : x < NjLand::CX0 && !inPit(x, z); }
+static inline bool terrainFlat(float x, float z) { return x >= SHORE_W && x <= SHORE_E ? !inPark(x, z) : x < NjLand::CX0 && x > HILL_X && !inPit(x, z); }
 static vec3 terrainN(float x, float z) {
   if (terrainFlat(x, z)) return {0, 1, 0};
   const float e = .4f;
   return norm(vec3{terrainY(x - e, z) - terrainY(x + e, z), 2 * e, terrainY(x, z - e) - terrainY(x, z + e)});
 }
 static inline float waterY(float x, float z) {
-  return inRiver(x) ? WATER_Y : len(vec2{x, z} - POND) < POND_R + 6 && inPark(x, z) ? POND_Y : -1e9f;
+  return inRiver(x) ? WATER_Y : x < HILL_X ? (lakeEdge(x, z) < 1.12f ? LAKE_Y : -1e9f) : len(vec2{x, z} - POND) < POND_R + 6 && inPark(x, z) ? POND_Y : -1e9f;
 }  // surface height, or far below when there is none
 
 // ---- blocks ----------------------------------------------------------------
@@ -5125,9 +5734,9 @@ enum Special {
   BK_PARK,
   BK_HELMSLEY
 };
-enum District { DS_HELLS, DS_THEATER, DS_GARMENT, DS_MIDTOWN, DS_EAST, DS_TURTLE, DS_UPPER, DS_PIERS, DS_PARK, DS_JERSEY, DS_BRIDGE, DS_RIVER };
+enum District { DS_HELLS, DS_THEATER, DS_GARMENT, DS_MIDTOWN, DS_EAST, DS_TURTLE, DS_UPPER, DS_PIERS, DS_PARK, DS_JERSEY, DS_BRIDGE, DS_RIVER, DS_HILLS, DS_LAKE };
 static const char *DS_NAME[] = {"HELL'S KITCHEN", "THEATER DISTRICT", "GARMENT DISTRICT",     "MIDTOWN",       "MIDTOWN EAST", "TURTLE BAY", "UPPER SIDE",
-                                "HUDSON PIERS",   "CENTRAL PARK",     "PALISADE HEIGHTS, NJ", "HUDSON BRIDGE", "HUDSON RIVER"};
+                                "HUDSON PIERS",   "CENTRAL PARK",     "PALISADE HEIGHTS, NJ", "HUDSON BRIDGE", "HUDSON RIVER", "KNUCKLE MOUNTAIN", "LAKE WANNAGO"};
 typedef std::vector<vec2> Poly;  // convex, counter-clockwise seen from above with x right and z down the page (interior on the left of each edge in x,-z)
 struct Block {
   int id, i, n;
@@ -5190,6 +5799,7 @@ static int specialAt(int i, int n) {
   return BK_CITY;
 }
 static int districtAt(vec3 p) {
+  if (p.x < HILL_X) return lakeEdge(p.x, p.z) < 1.9f && p.y < LAKE_Y + 30 ? DS_LAKE : DS_HILLS;
   if (p.x < NJ_SHORE || onFill(p.x, p.z)) return DS_JERSEY;
   if (fabsf(p.z - BR_Z) < 16 && p.x < BR_X0 && p.y > 4) return DS_BRIDGE;
   if (p.x < SHORE_W || p.x > SHORE_E) return p.x < SHORE_W && p.y > -1 ? DS_PIERS : DS_RIVER;
@@ -5204,7 +5814,7 @@ static int districtAt(vec3 p) {
 }
 
 // ---- roads, lanes and signals ----------------------------------------------
-enum RoadKind { RK_AVENUE, RK_STREET, RK_BROADWAY, RK_BRIDGE, RK_JERSEY };
+enum RoadKind { RK_AVENUE, RK_STREET, RK_BROADWAY, RK_BRIDGE, RK_JERSEY, RK_HILL, RK_TRACK };  // TRACK: a road of earth; it can be driven, but the traffic keeps off it
 struct Road {
   const char *name;
   RoadKind kind;
@@ -5238,7 +5848,7 @@ struct RoadMap {
   int grid[AV_N][ST_HI + 1], join = -1;  // join: where the ramps meet the bridge
   std::vector<std::vector<int>> bin;
   static constexpr float BIN = 48;
-  static const int BX = 82, BZ = 54;  // lanes hashed by where they pass
+  static const int BX = 116, BZ = 54;  // lanes hashed by where they pass
 
   static void seal(Lane &l) {
     l.d.assign(l.p.size(), 0);
@@ -5384,6 +5994,8 @@ struct RoadMap {
           for (int z = 0; z < n; z++) fine.push_back(t[m] + e * ((float)z / n));
         }
         fine.push_back(t.back());
+        if (k == RK_HILL || k == RK_TRACK)
+          for (vec3 &q : fine) q.y = hills().y(q.x, q.z);  // it leans in bends
         l.p = fine;
         vec3 d = norm(flat(t.back() - t[t.size() - 2]));
         l.phase = fabsf(d.z) >= fabsf(d.x) ? 0 : 1;
@@ -5701,6 +6313,45 @@ struct RoadMap {
       }
       int seq[5] = {top, e[0], e[1], e[2], end};
       for (int k = 0; k < 4; k++) addRoad("EAST RIVER DR", RK_STREET, {node[seq[k]].p, node[seq[k + 1]].p}, EDR_HW, two, two, 17.f, seq[k], seq[k + 1]);
+    }
+    // the roads of the hills, in pieces of some 250 metres: up the mountain, along the lake, down to its shore, and the fire road round it all
+    {
+      const auto &hl = hills().line;
+      auto way = [&](int l, float s0, float s1, int a, int b, float lane_, float spd, const std::vector<vec3> &head = {}, const std::vector<vec3> &tail = {}) {
+        std::vector<vec3> p = head;
+        float s = s0;
+        for (vec3 q, d; s < s1 - 3; s += 6) hl[l].at(s, q, d), p.push_back(q);
+        p.insert(p.end(), tail.begin(), tail.end());
+        p.front() = node[a].p, p.back() = node[b].p;
+        float L = 0;
+        for (size_t i = 1; i < p.size(); i++) L += len(p[i] - p[i - 1]);
+        const int n = std::max(1, (int)lroundf(L / 250));
+        std::vector<vec3> q{p[0]};
+        float at = 0;
+        int from = a, k = 1;
+        for (size_t i = 1; i < p.size(); i++) {
+          at += len(p[i] - p[i - 1]);
+          q.push_back(p[i]);
+          const bool end = i + 1 == p.size();
+          if (!end && (k >= n || at < L * k / n)) continue;
+          const int to = end ? b : addNode(p[i], 2, 2, false);
+          addRoad(hl[l].name, l == HR_FIRE ? RK_TRACK : RK_HILL, q, hl[l].hw[0], {lane_}, {lane_}, spd, from, to);
+          q = {p[i]}, from = to, k++;
+        }
+      };
+      auto at = [&](vec3 p, float r) { return addNode(p, r, r, false); };
+      const HillLine &up = hl[HR_UP], &lk = hl[HR_LAKE], &fr = hl[HR_FIRE];
+      const float sj = up.nearest({lk.p[0].x, lk.p[0].z}), sf = up.nearest({fr.p.back().x, fr.p.back().z}), end = up.d.back() - 6;
+      vec3 pj, pf, pt, dir;
+      up.at(sj, pj, dir), up.at(sf, pf, dir), up.at(end, pt, dir);
+      const int J = at(pj, 7), F = at(pf, 7), T = at(pt, 6), K = at(lk.p.back(), 7), D = at(hl[HR_LANDING].p.back(), 6);
+      const vec3 plaza = node[nj[2][2]].p, maple = node[nj[2][7]].p;
+      way(HR_UP, 0, sj, nj[2][2], J, 2.2f, 15, {plaza, {-1800, NJ_Y, BR_Z}, {-1900, NJ_Y, BR_Z}});
+      way(HR_UP, sj, sf, J, F, 2.2f, 15), way(HR_UP, sf, end, F, T, 2.2f, 14);
+      way(HR_LAKE, 0, lk.d.back(), J, K, 2.1f, 14);
+      way(HR_TOWN, 0, hl[HR_TOWN].d.back(), K, nj[2][7], 2.1f, 13, {}, {{-1900, NJ_Y, maple.z}, {-1800, NJ_Y, maple.z}, maple});
+      way(HR_LANDING, 0, hl[HR_LANDING].d.back(), K, D, 1.9f, 9);
+      way(HR_FIRE, 0, fr.d.back(), D, F, 1.1f, 9);
     }
     connect();
     bin.assign(BX * BZ, {});
@@ -26976,6 +27627,7 @@ struct Kit {
       }
     }
     street_(t, {-1960, Y, BR_Z}, {NJ_AV[2] - HW, Y, BR_Z}, 8, {NJ_AV[2]}, fine);
+    street_(t, {-1960, Y, NJ_ST[7]}, {NJ_AV[2] - HW, Y, NJ_ST[7]}, HW, {NJ_AV[2]}, fine);  // Maple Street goes on to the lake
     street_(t, {NJ_AV[0] + HW, Y, BR_Z}, {BR_X2 + 1, Y, BR_Z}, BR_HW, {}, false);
     street_(t, {NJ_AV[0] + HW, Y, NJ_ST[8]}, {xe, Y, NJ_ST[8]}, HW, {}, false);
     street_(t, {NJ_AV[0] + HW, Y, NJ_ST[4]}, {xe, Y, NJ_ST[4]}, 5, {}, false);
@@ -27015,8 +27667,10 @@ struct Kit {
                      k == 0   ? ZN
                      : k == 2 ? BR_Z + 8
                      : k == 1 ? NJ_ST[1]
+                     : k == 7 ? NJ_ST[7] + HW
                               : NJ_ST[k],
                      k == 1   ? BR_Z - 8
+                     : k == 6 ? NJ_ST[7] - HW
                      : k == 8 ? ZS
                               : NJ_ST[k + 1]}});
       bk.push_back({3,
@@ -27641,14 +28295,14 @@ struct Kit {
     m.quad({a.x, b.y, a.z}, {a.x, b.y, b.z}, r0, r0);
     m.quad({b.x, b.y, b.z}, {b.x, b.y, a.z}, r1, r1);
   }
-  // The Jersey side ends at a highway noise wall: concrete panels between posts that step with the ground, creeper and paint on some of them. The two roads
-  // that meet it are closed off.
+  // In the north and in the south the Jersey side ends at a highway noise wall: concrete panels between posts that step with the ground, creeper and paint on some of them. In the west
+  // the hills begin.
   void noiseWall(const Rect &t, bool fine) {
-    const float X = MAP_X0 - 6, Z0 = MAP_Z0 - 4, Z1 = MAP_Z1 + 4;
+    const float X = Hills::X1, Z0 = MAP_Z0 - 4, Z1 = MAP_Z1 + 4;
     struct Run {
       vec2 a, b;
     };
-    for (Run q : {Run{{X, Z1}, {X, Z0}}, Run{{X, Z0}, {NJ_SHORE, Z0}}, Run{{NJ_SHORE, Z1}, {X, Z1}}}) {
+    for (Run q : {Run{{X, Z0}, {NJ_SHORE, Z0}}, Run{{NJ_SHORE, Z1}, {X, Z1}}}) {
       vec2 d = norm(q.b - q.a);
       float L = len(q.b - q.a);
       int n = (int)roundf(L / 5);
@@ -27675,22 +28329,232 @@ struct Kit {
           decal(m, {.8f, std::max(ya, yb) + .7f, .13f}, {3.4f, 0, 0}, {0, 1.4f, 0}, tTags[r.i(8)]);
       }
     }
-    for (float z = Z0; z < Z1; z += 8)
-      if (t.has(X - 6, z) && fabsf(z - BR_Z) > 10) {
-        Rng r((int)(z * 5));
-        grove(X - r.r(5, 14), NJ_Y, z + r.r(0, 6), r.r(9, 15), fall(r), (int)(z * 3) & 1023, fine);
-      }
-    auto shut = [&](vec3 p, float yaw) {
-      if (!fine || !t.has(p.x, p.z)) return;
-      MB m = mb();
-      m.X = mAt(p, yaw);
-      for (float s : {-1.f, 0.f, 1.f}) prop(PR_SAWHORSE, xform(m.X, {0, 0, s * 2.7f}), yaw);
-      m.st = S(0x6a7072, M_METAL, .5f);
-      for (float s : {-1.35f, 1.35f}) m.bbox({-1.5f, 0, s - .04f}, {-1.42f, 2.6f, s + .04f});
-      board(xform(m.X, {-1.4f, 1.6f, 1.6f}), xdir(m.X, {0, 0, -3.2f}), {0, .97f, 0}, East::tClosed, .05f);
-    };
-    shut({X + 5, NJ_Y, BR_Z}, 0);
   }
+  // ---- the hills ----  the tiles west of the town, near and far, and what lies beyond the map
+  struct Highlands {
+    Kit &k;
+    Rect t;
+    const Hills &H = ::hills();
+    static constexpr float SIDE = 160;
+    static const int NX = 10, NZ = 17, N = 80;  // tiles, and points along the side of one
+
+    // ---- the land ----
+    // A point of the net as it is drawn. c: how many leaves lie on the ground, and how much of it is bare rock; from afar, where the roof of the wood hides the ground, the colour of that roof.
+    struct Pt {
+      vec3 p, n, c;
+      float road, dirt, roof, tone;
+    };
+    static Pt mid(const Pt &a, const Pt &b, float s) {
+      return {lerp(a.p, b.p, s), lerp(a.n, b.n, s), lerp(a.c, b.c, s), lerp(a.road, b.road, s), lerp(a.dirt, b.dirt, s), lerp(a.roof, b.roof, s), lerp(a.tone, b.tone, s)};
+    }
+    static float firs(float x, float z, float y) { return sat(smooth(.56f, .70f, landNoise(x * .0042f + 3, z * .0042f + 30)) * .9f + smooth(210, 320, y) * .55f); }  // share of conifers
+    static vec3 roofHue(float x, float z, float y) { return lerp(lerp(rgb(0xa85e2a), rgb(0xb4943a), landNoise(x * .009f + 40, z * .009f)), rgb(0x4c6438), firs(x, z, y)); }
+    static float roofAt(float x, float z, float w) { return smooth(.22f, .55f, w) * (6.2f + 3.2f * landNoise(x * .083f, z * .083f)); }  // from afar the wood is a body: how high it stands above the ground
+    Pt pt(int i, int j, int step, bool far_) const {
+      const int a = std::max(0, std::min(Hills::NX - 1, i)), b = std::max(0, std::min(Hills::NZ - 1, j)), l = std::max(0, a - step), r = std::min(Hills::NX - 1, a + step), u = std::max(0, b - step), d = std::min(Hills::NZ - 1, b + step);
+      const size_t q = (size_t)b * Hills::NX + a;
+      Pt o;
+      o.p = {Hills::X0 + a * 2.f, H.node(a, b), Hills::Z0 + b * 2.f};
+      o.n = norm(vec3{(H.node(l, b) - H.node(r, b)) / (2.f * (r - l)), 1, (H.node(a, u) - H.node(a, d)) / (2.f * (d - u))});
+      const HillSpot s = hillSpot(o.p.x, o.p.z);
+      o.road = H.road[q] / 16.f, o.dirt = H.dirt[q] / 16.f, o.c = {smooth(.10f, .42f, s.wood), s.rock, 0}, o.tone = s.tone, o.roof = 0;
+      if (!far_) return o;
+      const float h = roofAt(o.p.x, o.p.z, s.wood);
+      o.p.y += h, o.roof = sat(h * .25f);
+      if (h > 2) o.c = roofHue(o.p.x, o.p.z, o.p.y);
+      return o;
+    }
+    static uint32_t land(MB &m, const Pt &q) {
+      m.st = S(q.c, M_LAND, q.tone);
+      return m.vert(q.p, q.n, {q.road, q.dirt + 24 * q.roof});
+    }
+    // step: points to a side of the wide squares, 2 near (four metres), 4 far and 8 very far. Squares that something finer than the land has shaped are cut into four, and what lies next to them takes in
+    // their points, so that no crack can show. The asphalt is cut out of the same triangles: it can neither float nor sink.
+    void ground(int step, bool far_) {
+      MB m = k.mb();
+      const int i0 = (int)lroundf((t.x0 - Hills::X0) * .5f), j0 = (int)lroundf((t.z0 - Hills::Z0) * .5f), half = step / 2, W = N + 1;
+      std::vector<Pt> pts((size_t)W * W);
+      std::vector<char> have(pts.size(), 0);
+      std::vector<int> id(pts.size(), -1);
+      std::map<std::pair<int, int>, uint32_t> tar;  // corner and line -> its point in the asphalt
+      auto at = [&](int i, int j) { return (j - j0) * W + i - i0; };
+      auto P = [&](int q) -> const Pt & {
+        if (!have[q]) have[q] = 1, pts[q] = pt(i0 + q % W, j0 + q / W, far_ ? half : 1, far_);
+        return pts[q];
+      };
+      auto V = [&](int q) {
+        if (id[q] < 0) id[q] = (int)land(m, P(q));
+        return (uint32_t)id[q];
+      };
+      auto paved = [&](const Pt &q, int l, int corner) {
+        auto it = corner >= 0 ? tar.find({corner, l}) : tar.end();
+        if (it != tar.end()) return it->second;
+        float off = 0;
+        const float s = l < HR_LOT ? H.line[l].nearest({q.p.x, q.p.z}, &off) : 0;
+        const std::vector<float> &d = H.line[l].d;
+        const size_t at = l < HR_LOT ? std::min(d.size() - 1, (size_t)(std::upper_bound(d.begin(), d.end(), s) - d.begin())) : 0;
+        const bool lines = l < HR_LANDING && s > (l == HR_UP ? 8 : 15) && s < d.back() - 15;  // none where roads meet
+        m.st = S(0x474648, M_ASPHALT, .9f, 0, l >= HR_LOT ? 0 : lines ? 1.f : .92f);
+        const uint32_t v = m.vert(q.p, q.n, l < HR_LOT ? vec2{off * 4.6f / H.line[l].hw[at], s} : vec2{q.p.x, q.p.z});  // across as if it were 4.6 m wide on each side everywhere
+        if (corner >= 0) tar[{corner, l}] = v;
+        return v;
+      };
+      auto face = [&](int a, int b, int c) {
+        const int q[3] = {a, b, c};
+        const Pt *p[3] = {&P(a), &P(b), &P(c)};
+        const int on = (p[0]->road <= 0) + (p[1]->road <= 0) + (p[2]->road <= 0);
+        if (!on) return m.tri(V(a), V(b), V(c));
+        int l = 0;
+        float best = 1e9f;
+        const vec2 g{(p[0]->p.x + p[1]->p.x + p[2]->p.x) / 3, (p[0]->p.z + p[1]->p.z + p[2]->p.z) / 3};
+        for (int e = 0; e <= HR_LOT; e++) {  // whose asphalt it is
+          float off;
+          H.line[e].nearest(g, &off);
+          if (off = fabsf(off) - H.line[e].hw[0]; off < best) best = off, l = e;
+        }
+        if (on == 3) return m.tri(paved(*p[0], l, a), paved(*p[1], l, b), paved(*p[2], l, c));
+        Pt in[4], out_[4];
+        int ni = 0, no = 0, ci[4], co[4];
+        for (int e = 0; e < 3; e++) {
+          const Pt &u = *p[e], &v = *p[(e + 1) % 3];
+          if (u.road <= 0) ci[ni] = q[e], in[ni++] = u;
+          else co[no] = q[e], out_[no++] = u;
+          if ((u.road <= 0) != (v.road <= 0)) {
+            Pt x = mid(u, v, u.road / (u.road - v.road));
+            x.road = 0;
+            ci[ni] = co[no] = -1, in[ni++] = out_[no++] = x;
+          }
+        }
+        uint32_t vi[4], vo[4];
+        for (int e = 0; e < ni; e++) vi[e] = paved(in[e], l, ci[e]);
+        for (int e = 0; e < no; e++) vo[e] = co[e] >= 0 ? V(co[e]) : land(m, out_[e]);
+        for (int e = 1; e + 1 < ni; e++) m.tri(vi[0], vi[e], vi[e + 1]);
+        for (int e = 1; e + 1 < no; e++) m.tri(vo[0], vo[e], vo[e + 1]);
+      };
+      auto cut = [&](int i, int j) {  // is the wide square there cut into four?
+        if (i < 0 || j < 0 || i >= Hills::NX - 1 || j >= Hills::NZ - 1) return false;
+        if (!far_) return H.fine(i, j);
+        for (int b = 0; b <= step; b += 2)
+          for (int a = 0; a <= step; a += 2)
+            if (H.road[(size_t)(j + b) * Hills::NX + i + a] < 64) return true;
+        return false;
+      };
+      for (int j = j0; j < j0 + N; j += step)
+        for (int i = i0; i < i0 + N; i += step) {
+          if (cut(i, j)) {
+            for (int b = 0; b < step; b += half)
+              for (int a = 0; a < step; a += half) {
+                const int p = at(i + a, j + b), q = p + half, r = p + half * W, s = r + half;
+                face(p, s, q), face(p, r, s);
+              }
+            continue;
+          }
+          const bool e[4] = {cut(i, j - step), cut(i + step, j), cut(i, j + step), cut(i - step, j)};
+          const int p = at(i, j), q = p + step, r = p + step * W, s = r + step;
+          if (!(e[0] | e[1] | e[2] | e[3])) {
+            face(p, s, q), face(p, r, s);
+            continue;
+          }
+          const int rim[4][3] = {{p, p + half, q}, {q, q + half * W, s}, {r, r + half, s}, {p, p + half * W, r}};  // it goes along with a finer neighbour, and on its other sides stays straight
+          for (int b = 0; b < 4; b++)
+            if (!e[b] && !have[rim[b][1]]) pts[rim[b][1]] = mid(P(rim[b][0]), P(rim[b][2]), .5f), have[rim[b][1]] = 1;
+          for (int b = 0; b < step; b += half)
+            for (int a = 0; a < step; a += half) {
+              const int u = p + a + b * W, v = u + half * W;
+              face(u, v + half, u + half), face(u, v, v + half);
+            }
+        }
+      if (!far_) return;
+      // the rim goes down into the ground, for a neighbour that is drawn in full can lie a little lower
+      for (int e = 0; e < 4; e++)
+        for (int s = 0; s < N; s += step) {
+          const int a = e == 0 ? s : e == 1 ? N + s * W : e == 2 ? N * W + N - s : (N - s) * W, d = e == 0 ? step : e == 1 ? step * W : e == 2 ? -step : -step * W;
+          Pt u = P(a), v = P(a + d);
+          const uint32_t x = V(a), y = V(a + d);
+          u.p.y -= 2.5f + 9 * u.roof, v.p.y -= 2.5f + 9 * v.roof;
+          m.tri(x, land(m, u), y), m.tri(y, land(m, u), land(m, v));
+        }
+    }
+    void lake(float g) {
+      const float x0 = std::max(t.x0, LAKE.x - 176), x1 = std::min(t.x1, LAKE.x + 176), z0 = std::max(t.z0, LAKE.y - 136), z1 = std::min(t.z1, LAKE.y + 136);
+      MB m = k.mb();
+      m.st = S(0x24403e, M_RIVER, .05f, 0, .09f);
+      for (float x = floorf(x0 / g) * g; x < x1; x += g)
+        for (float z = floorf(z0 / g) * g; z < z1; z += g) {
+          const float a = std::max(x, x0), b = std::min(x + g, x1), c = std::max(z, z0), d = std::min(z + g, z1);
+          if (b - a < .01f || d - c < .01f) continue;
+          bool wet = false;
+          for (float u : {a, (a + b) * .5f, b})
+            for (float v : {c, (c + d) * .5f, d}) wet |= lakeEdge(u, v) < 1.10f;
+          if (!wet) continue;
+          const uint32_t v = m.vert({a, LAKE_Y, d}, {0, 1, 0}, {LAKE_Y - H.y(a, d), 1});  // how deep it is there
+          m.vert({b, LAKE_Y, d}, {0, 1, 0}, {LAKE_Y - H.y(b, d), 1}), m.vert({b, LAKE_Y, c}, {0, 1, 0}, {LAKE_Y - H.y(b, c), 1}), m.vert({a, LAKE_Y, c}, {0, 1, 0}, {LAKE_Y - H.y(a, c), 1});
+          m.tri(v, v + 1, v + 2), m.tri(v, v + 2, v + 3);
+        }
+    }
+    // What one walks and drives on there.
+    static int surface(float x, float z) {
+      const Hills &H = ::hills();
+      if (H.toRoad(x, z) < 0) return SF_ASPHALT;
+      if (H.toDirt(x, z) < 0) return SF_DIRT;
+      const float gx = H.y(x + 1.5f, z) - H.y(x - 1.5f, z), gz = H.y(x, z + 1.5f) - H.y(x, z - 1.5f);
+      return gx * gx + gz * gz > 6.4f ? SF_CONCRETE : lakeEdge(x, z) < 1.05f ? SF_DIRT : SF_GRASS;  // bare rock, shore, and all that grows
+    }
+    void near_() {
+      ground(2, false);
+      lake(8);
+    }
+    void far_() {
+      ground(4, true);
+      lake(16);
+    }
+    // Several tiles in one, as one sees them from the city: a few calls for the whole mountain.
+    void massif() {
+      const Rect all = t;
+      for (float x = all.x0; x < all.x1 - 1; x += SIDE)
+        for (float z = all.z0; z < all.z1 - 1; z += SIDE) {
+          t = {x, x + SIDE, z, z + SIDE};
+          ground(8, true);
+          lake(32);
+        }
+    }
+
+    // ---- beyond the map ----
+    // Ridge behind ridge in the haze: one tile of them, its squares about g wide.
+    static void ridge(Kit &k, const Rect &t, float g) {
+      MB m = k.mb();
+      const int nx = std::max(1, (int)lroundf((t.x1 - t.x0) / g)), nz = std::max(1, (int)lroundf((t.z1 - t.z0) / g)), W = nx + 1;
+      const float gx = (t.x1 - t.x0) / nx, gz = (t.z1 - t.z0) / nz;
+      auto roof = [](float x, float z) { return smooth(.80f, .66f, landNoise(x * .0062f + 4, z * .0062f)) * smooth(HILL_X, HILL_X - 60, x); };
+      std::vector<float> y((size_t)(nx + 3) * (nz + 3));
+      auto Y = [&](int i, int j) -> float & { return y[(size_t)(j + 1) * (nx + 3) + i + 1]; };
+      for (int j = -1; j <= nz + 1; j++)
+        for (int i = -1; i <= nx + 1; i++) Y(i, j) = hillBase(t.x0 + i * gx, t.z0 + j * gz) + 7.5f * roof(t.x0 + i * gx, t.z0 + j * gz);
+      auto P = [&](int i, int j) {
+        const float x = t.x0 + i * gx, z = t.z0 + j * gz;
+        Pt q;
+        q.p = {x, Y(i, j), z}, q.n = norm(vec3{(Y(i - 1, j) - Y(i + 1, j)) / (2 * gx), 1, (Y(i, j - 1) - Y(i, j + 1)) / (2 * gz)});
+        q.road = q.dirt = 8, q.roof = roof(x, z), q.tone = landNoise(x * .021f, z * .021f), q.c = q.roof > .5f ? roofHue(x, z, q.p.y) : vec3{.2f, 0, 0};
+        return q;
+      };
+      const uint32_t v = (uint32_t)m.out->v.size();
+      for (int j = 0; j <= nz; j++)
+        for (int i = 0; i <= nx; i++) land(m, P(i, j));
+      for (int j = 0; j < nz; j++)
+        for (int i = 0; i < nx; i++) {
+          const uint32_t a = v + j * W + i;
+          m.tri(a, a + W + 1, a + 1), m.tri(a, a + W, a + W + 1);
+        }
+      for (int e = 0; e < 4; e++)  // its neighbours have squares of another size: the rim goes down behind theirs
+        for (int s = 0; s < (e & 1 ? nz : nx); s++) {
+          const int i0 = e & 1 ? (e == 1 ? nx : 0) : s, j0 = e & 1 ? s : e == 2 ? nz : 0, i1 = e & 1 ? i0 : s + 1, j1 = e & 1 ? s + 1 : j0;
+          Pt a = P(i0, j0), b = P(i1, j1);
+          a.p.y -= g * .4f, b.p.y -= g * .4f;
+          const uint32_t x = v + j0 * W + i0, z = v + j1 * W + i1, c = land(m, a), d = land(m, b);
+          m.tri(x, c, z), m.tri(z, c, d);
+        }
+    }
+  };
   void horizon() {
     MB m = mb();
     m.st = S(0x62723e, M_GRASS, .95f);
@@ -27701,9 +28565,8 @@ struct Kit {
           m.quad({x, y, f}, {e, y, f}, {e, y, z}, {x, y, z});
         }
     };
-    q(-3400, -1960, -3000, 3000, NJ_Y);
-    q(-1960, -1378, -3000, -1500, NJ_Y);
-    q(-1960, -1378, 1200, 3000, NJ_Y);
+    q(-1960, -1378, -6060, -1500, NJ_Y);
+    q(-1960, -1378, 1200, 5780, NJ_Y);
     m.st = S(0x687a40, M_GRASS, .95f);
     q(-1378, NJ_SHORE, -3000, -1500, NJ_LOW);
     q(-1378, NJ_SHORE, 1200, 3000, NJ_LOW);
@@ -27716,65 +28579,39 @@ struct Kit {
         m.st = S(rgb(0x5a6a34) * r.r(.8f, 1.2f), M_GRASS, .95f);
         m.quad({x, 18, z + 26}, {x + 40, 2, z + 26}, {x + 40, 2, z}, {x, 18, z});
       }
-    for (int i = 0; i < 150; i++) {
-      float x = r.r(-2700, -1990), z = r.r(-2400, 2400), h = r.r(8, 13), w = r.r(14, 30), d = r.r(12, 24);
-      if (r.chance(.12f)) h = r.r(24, 62);
-      m.st = S(rgb(r.chance(.5f) ? 0x8a7a68 : 0x9a5a48) * r.r(.7f, 1.2f), M_FACADE, .9f, 0, r.i(8) / 8.f);
-      m.bbox({x, NJ_Y, z}, {x + w, NJ_Y + h, z + d}, 4);
-    }
-    // the next towns: streets of gabled houses that thin out to the west, trees between them, and a wooded ridge behind
-    for (int k = 0; k < 8; k++) {
-      float x = -1996 - k * 92.f;
-      m.st = S(0x4c4c4e, M_ASPHALT, .95f);
-      m.bbox({x - 4.5f, NJ_Y - 1, -2200}, {x + 4.5f, NJ_Y + .35f, 2200}, 4);
-      for (float z = -2190; z < 2190; z += 14.5f)
-        for (float s : {-1.f, 1.f}) {
-          if (!r.chance(.80f - k * .07f)) {
-            if (r.chance(.4f)) {
-              float h = r.r(7, 13);
-              m.crown({x + s * r.r(12, 40), NJ_Y + h * .55f, z}, {h * .5f, h * .5f, h * .5f}, rgb(fall(r)) * .8f, z);
-            }
-            continue;
+    // the next towns on the plateau, north and south: streets of gabled houses that thin out, trees between them, here and there a block of flats
+    for (int s = 0; s < 2; s++)
+      for (int k = 0; k < 5; k++) {
+        const float x = -1440 - k * 104.f;
+        auto at = [&](float d) { return s ? 1250 + d : -1560 - d; };
+        m.st = S(0x4c4c4e, M_ASPHALT, .95f);
+        m.bbox({x - 4.5f, NJ_Y - 1, std::min(at(0), at(3400))}, {x + 4.5f, NJ_Y + .5f, std::max(at(0), at(3400))}, 4);
+        for (float d = 6; d < 3400; d += 14.5f)
+          for (float e : {-1.f, 1.f}) {
+            const bool tree = !r.chance(.78f - d * .00016f);
+            if (tree) {
+              if (const float h = r.r(8, 14); r.chance(.55f)) m.crown({x + e * r.r(12, 42), NJ_Y + h * .55f, at(d)}, {h * .5f, h * .5f, h * .5f}, rgb(fall(r)) * .8f, d);
+            } else
+              gabled(m, r, {x + e * r.r(14, 17), NJ_Y, at(d)});
           }
-          gabled(m, r, {x + s * r.r(14, 17), NJ_Y, z});
+        for (int i = 0; i < 7; i++) {
+          const float d = r.r(200, 3300), h = r.r(18, 58), w = r.r(14, 26);
+          m.st = S(rgb(r.chance(.5f) ? 0x8a7a68 : 0x9a5a48) * r.r(.7f, 1.2f), M_FACADE, .9f, 0, r.i(8) / 8.f);
+          m.bbox({x + 34, NJ_Y, at(d)}, {x + 34 + w, NJ_Y + h, at(d) + r.r(14, 24)}, 4);
         }
-    }
-    const int RN = 60, RM = 5;
-    auto hill = [](int i, int j) {
-      float z = -3000 + 6000.f * i / RN, u = (float)j / RM;
-      return vec3{-2700 - 680 * u, NJ_Y - 1 + sinf(u * 2.5f) * (46 + 62 * landNoise(z * .0021f, 5.5f) + 16 * landNoise(z * .013f, 1.7f)), z};
-    };
-    const uint32_t v0 = (uint32_t)m.out->v.size();
-    for (int i = 0; i <= RN; i++)
-      for (int j = 0; j <= RM; j++) {
-        m.st = S(rgb(0x5c5a34) * r.r(.7f, 1.2f), M_GRASS, .95f);
-        vec3 q = hill(i, j);
-        m.vert(q, {.35f, .94f, 0}, {q.x, q.z});
       }
-    for (int i = 0; i < RN; i++)
-      for (int j = 0; j < RM; j++) {
-        uint32_t a = v0 + i * (RM + 1) + j, b = a + RM + 1;
-        m.tri(a, a + 1, b + 1);
-        m.tri(a, b + 1, b);
-      }
-    for (int i = 0; i < 1200; i++) {
-      int a = r.i(RN), b = i < 300 ? 0 : r.i(RM - 1);
-      vec3 q = lerp(lerp(hill(a, b), hill(a + 1, b), r.f()), lerp(hill(a, b + 1), hill(a + 1, b + 1), r.f()), r.f());
-      float h = r.r(12, 24);
-      m.crown(q + vec3{0, h * .3f, 0}, {h, h * .6f, h * 1.2f}, rgb(fall(r)) * .62f, q.z);
-    }
-    for (int i = 0; i < 520; i++) {
-      float x = r.r(-1950, -1330), z = (i & 1 ? 1 : -1) * r.r(1210, 2300) - (i & 1 ? 0 : 300), h = r.r(9, 16);
+    for (int i = 0; i < 700; i++) {
+      const float d = r.r(0, 3600), z = i & 1 ? 1215 + d : -1510 - d, h = r.r(9, 16), x = r.r(-1950, -1330);
       m.crown({x, (x > -1375 ? 12 : NJ_Y) + h * .5f, z}, {h * .55f, h * .55f, h * .55f}, rgb(fall(r)) * .8f, x);
     }
-    // refinery to the south-west: tanks, columns, striped stacks
+    // a refinery to the south: tanks, columns, striped stacks
     for (int i = 0; i < 26; i++) {
-      float x = r.r(-2300, -2020), z = r.r(850, 1500), k = r.r(12, 26);
+      float x = r.r(-1930, -1480), z = r.r(1950, 2500), k = r.r(12, 26);
       m.st = S(rgb(0xd8d4c4) * r.r(.8f, 1.05f), M_PLAIN, .6f);
       m.cyl({x, NJ_Y, z}, {x, NJ_Y + r.r(9, 15), z}, k, k, 14);
     }
     for (int i = 0; i < 16; i++) {
-      float x = r.r(-2200, -2020), z = r.r(900, 1300), h = r.r(26, 70);
+      float x = r.r(-1900, -1520), z = r.r(1960, 2380), h = r.r(26, 70);
       m.st = S(0x8a9294, M_METAL, .5f);
       m.cyl({x, NJ_Y, z}, {x, NJ_Y + h, z}, 2.6f, 2.0f, 8);
       if (i % 4 == 0)
@@ -28279,7 +29116,7 @@ struct Kit {
 // ---- the loaded city ---------------------------------------------------------
 static void paintBikes();
 static void paintPlaces();
-enum TileKind { TK_BLOCK, TK_SHORE, TK_EAST, TK_PARK, TK_EDGE_N, TK_EDGE_S, TK_BRIDGE, TK_JERSEY, TK_WATER };
+enum TileKind { TK_BLOCK, TK_SHORE, TK_EAST, TK_PARK, TK_EDGE_N, TK_EDGE_S, TK_BRIDGE, TK_JERSEY, TK_WATER, TK_HILL, TK_RIDGE, TK_MASSIF };
 struct Tile {
   enum State { EMPTY, QUEUED, BUILT, LIVE };
   int id = 0;
@@ -28290,6 +29127,8 @@ struct Tile {
   GpuMesh mesh, glass, far;
   Kit *kit = nullptr;
   Cooked cm, cg;
+  std::atomic<int> farState{EMPTY};  // of what is seen from afar in the hills: it comes and goes as well, see World::Massif
+  Cooked cf;
   size_t sent[2] = {};  // bytes of them that are with the graphics card already
   int sol0 = 0, nsol = 0, rail0 = 0, nrail = 0, prop0 = 0, nprop = 0, lot0 = 0, nlot = 0;
   std::vector<Emitter> emit;
@@ -28297,6 +29136,7 @@ struct Tile {
   vec4 fountain{0, 0, 0, 0};
   float d = 0, swap = -9;
   bool going = false;  // swap: when its near and far looks last changed places; going: on the way back to the far one
+  float share = 1;     // in the hills: how much of the picture its massif has left to it
   float dist(vec3 p) const {
     float dx = std::max({x0 - p.x, 0.f, p.x - x1}), dz = std::max({z0 - p.z, 0.f, p.z - z1});
     return sqrtf(dx * dx + dz * dz);
@@ -28341,7 +29181,7 @@ struct Slots {
 
 struct World {
   static constexpr float GC = 8, PAD = 1.3f, NEAR_R = 150, DROP_R = 230, SWAP = .7f;
-  static const int GX = 512, GZ = 340;  // collision cells; NEAR_R: tiles closer than this are built in full, and dropped beyond DROP_R; SWAP: seconds in which
+  static const int GX = 704, GZ = 344;  // collision cells from (EX, EZ) on; NEAR_R: tiles closer than this are built in full, and dropped beyond DROP_R; SWAP: seconds in which
                                         // one look melts into the other
   std::vector<Solid> sol;
   std::vector<Rail> rails;
@@ -28361,8 +29201,9 @@ struct World {
   int live = 0;  // version changes whenever the loaded set does
 
   // ---- queries. Indices into sol, rails and props stay valid while their tile is loaded ----
-  static int cx(float x) { return std::max(0, std::min(GX - 1, (int)floorf((x + 2060) / GC))); }
-  static int cz(float z) { return std::max(0, std::min(GZ - 1, (int)floorf((z + 1480) / GC))); }
+  static constexpr float EX = -3584, EZ = -1504;
+  static int cx(float x) { return std::max(0, std::min(GX - 1, (int)floorf((x - EX) / GC))); }
+  static int cz(float z) { return std::max(0, std::min(GZ - 1, (int)floorf((z - EZ) / GC))); }
   // Calls fn(index, solid) for every solid whose footprint may come within r of (x, z); fn returns true to stop.
   template <class F>
   void near(float x, float z, float r, F &&fn) const {
@@ -28408,7 +29249,7 @@ struct World {
   }
   // The highest surface at (x, z) that is not above yMax; the land itself when nothing stands there.
   Ground ground(float x, float z, float yMax) const {
-    Ground g{terrainY(x, z), terrainN(x, z), inPark(x, z) ? Kit::parkSurf(x, z) : terrainFlat(x, z) ? SF_ASPHALT : SF_DIRT, -1};
+    Ground g{terrainY(x, z), terrainN(x, z), inPark(x, z) ? Kit::parkSurf(x, z) : x < HILL_X ? Kit::Highlands::surface(x, z) : terrainFlat(x, z) ? SF_ASPHALT : SF_DIRT, -1};
     for (int i : cell[cz(z) * GX + cx(x)]) {
       const Solid &s = sol[i];
       float u, v;
@@ -28452,7 +29293,7 @@ struct World {
     stamp++;
     float hx = fabsf(d.x) > 1e-6f ? GC / fabsf(d.x) : 1e9f, hz = fabsf(d.z) > 1e-6f ? GC / fabsf(d.z) : 1e9f;
     int a = cx(o.x), b = cz(o.z);
-    float gx = (o.x + 2060) / GC, gz = (o.z + 1480) / GC, tx = d.x > 0 ? (floorf(gx) + 1 - gx) * hx : (gx - floorf(gx)) * hx,
+    float gx = (o.x - EX) / GC, gz = (o.z - EZ) / GC, tx = d.x > 0 ? (floorf(gx) + 1 - gx) * hx : (gx - floorf(gx)) * hx,
           tz = d.z > 0 ? (floorf(gz) + 1 - gz) * hz : (gz - floorf(gz)) * hz, t = 0;
     for (int guard = 0; guard < 1200; guard++) {
       for (int i : cell[b * GX + a])
@@ -28582,7 +29423,29 @@ struct World {
     for (int j = 0; j < 20; j++)
       for (int i = 0; i < 4; i++) addTile(TK_JERSEY, i, j, -1960 + 175.f * i, -1960 + 175.f * (i + 1), -1500 + 135.f * j, -1500 + 135.f * (j + 1));
     addTile(TK_WATER, 0, 0, MAP_X0 - 1500, MAP_X1 + 1500, MAP_Z0 - 1500, MAP_Z1 + 1500);
+    typedef Kit::Highlands HL;
+    for (int j = 0; j < HL::NZ; j++)
+      for (int i = 0; i < HL::NX; i++) addTile(TK_HILL, i, j, Hills::X0 + HL::SIDE * i, Hills::X0 + HL::SIDE * (i + 1), Hills::Z0 + HL::SIDE * j, Hills::Z0 + HL::SIDE * (j + 1));
+    for (int j = 0; j < 4; j++)
+      for (int i = 0; i < 2; i++) {
+        const int a = i * 5, b = j * 4, c = j == 3 ? HL::NZ : b + 4;
+        const size_t first = tile.size() - (size_t)(HL::NX * HL::NZ + massif.size());
+        Massif g;
+        for (int v = b; v < c; v++)
+          for (int u = a; u < a + 5; u++) g.part.push_back(tile[first + (size_t)(v * HL::NX + u)].get());
+        addTile(TK_MASSIF, i, j, Hills::X0 + HL::SIDE * a, Hills::X0 + HL::SIDE * (a + 5), Hills::Z0 + HL::SIDE * b, Hills::Z0 + HL::SIDE * c);
+        g.t = tile.back().get();
+        massif.push_back(std::move(g));
+      }
+    static const float RX[] = {-7400, -5480, -4520, -4040, Hills::X0, Hills::X1}, RZ[] = {-6060, -3900, -2460, -1980, Hills::Z0, -140, Hills::Z1, 1700, 2180, 3620, 5780};
+    for (int i = 0; i < 5; i++)
+      for (int j = 0; j < 10; j++)
+        if (i < 4 || j < 4 || j > 5) {  // all round the hills one can reach; the farther out the coarser
+          const int e = std::max(3 - i, std::max(3 - j, j - 6));
+          addTile(TK_RIDGE, e < 0 ? 0 : e, 0, RX[i], RX[i + 1], RZ[j], RZ[j + 1]);
+        }
   }
+  static bool distant(TileKind k) { return k == TK_WATER || k == TK_RIDGE || k == TK_MASSIF; }  // only ever seen from afar
   static void buildNear(const Tile &t, Kit &k) {
     switch (t.kind) {
       case TK_BLOCK:
@@ -28606,6 +29469,9 @@ struct World {
         break;
       case TK_JERSEY:
         k.jerseyNear(t.x0, t.x1, t.z0, t.z1);
+        break;
+      case TK_HILL:
+        Kit::Highlands{k, {t.x0, t.x1, t.z0, t.z1}}.near_();
         break;
       default:
         break;
@@ -28637,6 +29503,17 @@ struct World {
       case TK_JERSEY:
         k.jerseyFar(t.x0, t.x1, t.z0, t.z1);
         break;
+      case TK_HILL:
+        Kit::Highlands{k, {t.x0, t.x1, t.z0, t.z1}}.far_();
+        break;
+      case TK_MASSIF:
+        Kit::Highlands{k, {t.x0, t.x1, t.z0, t.z1}}.massif();
+        break;
+      case TK_RIDGE: {
+        static const float g[] = {40, 60, 96, 160};
+        Kit::Highlands::ridge(k, {t.x0, t.x1, t.z0, t.z1}, g[std::min(3, t.a)]);
+        break;
+      }
       case TK_WATER:
         k.waterFar();
         break;
@@ -28778,25 +29655,79 @@ struct World {
       if (t->state == Tile::LIVE) emit.insert(emit.end(), t->emit.begin(), t->emit.end());
   }
 
+  // ---- the hills from afar ----
+  // Eight massifs, each of them a single mesh as long as he is far away. When he comes near, the workers build their tiles as they look from some hundred metres, and when the last one is
+  // there they take its place; when he has gone they are dropped again. So the city pays nothing for the hills but a few calls.
+  struct Massif {
+    Tile *t;
+    std::vector<Tile *> part;
+    bool open = false;
+    float swap = -9;
+    float share() const { return open ? sat((gTime - swap) / SWAP) : 1 - sat((gTime - swap) / SWAP); }  // how much of the picture the tiles have
+  };
+  static constexpr float OPEN_R = 650, SHUT_R = 850;
+  std::vector<Massif> massif;
+  bool approach(vec3 p, vec3 q, bool block, size_t &room) {  // true once all that is wanted is there
+    bool all = true;
+    for (Massif &g : massif) {
+      const float d = std::min(g.t->dist(p), g.t->dist(q));
+      if (d < (g.open ? SHUT_R : OPEN_R) || hold) {
+        size_t there = 0;
+        for (Tile *t : g.part) {
+          if (t->farState == Tile::EMPTY) {
+            std::lock_guard<std::mutex> l(mx);
+            if (!block && jobs.size() > (size_t)workers) continue;  // what he stands on comes first
+            t->farState = Tile::QUEUED;
+            jobs.push_back({t, true});
+          } else if (t->farState == Tile::BUILT && (block || room)) {
+            const size_t n = t->cf.v.size() * sizeof(GVtx) + t->cf.i.size() * 4;
+            t->far.commit(t->cf);
+            t->cf = Cooked();
+            t->farState = Tile::LIVE;
+            room -= std::min(room, n);
+          }
+          there += t->farState == Tile::LIVE;
+        }
+        if (there < g.part.size()) all = false;
+        else if (!g.open) g.open = true, g.swap = block ? -9 : gTime - SWAP * g.share(), version++;
+      } else if (g.open)
+        g.open = false, g.swap = block ? -9 : gTime, version++;
+      else if (gTime - g.swap >= SWAP)
+        for (Tile *t : g.part)
+          if (const int s = t->farState; s == Tile::LIVE || s == Tile::BUILT) t->far.free(), t->cf = Cooked(), t->farState = Tile::EMPTY;
+    }
+    return all;
+  }
+
   // ---- workers ----
   bool hold = false;
   std::vector<std::thread> pool;
   std::mutex mx;
   std::condition_variable cv;
-  std::deque<Tile *> jobs;
+  struct Job {
+    Tile *t;
+    bool far;  // only how it looks from afar
+  };
+  std::deque<Job> jobs;
   bool stop = false;
   int workers = 1;
   void run() {
     for (;;) {
-      Tile *t;
+      Job j;
       {
         std::unique_lock<std::mutex> l(mx);
         cv.wait(l, [&] { return stop || !jobs.empty(); });
         if (stop) return;
-        t = jobs.front();
+        j = jobs.front();
         jobs.pop_front();
       }
-      prepare(*t);
+      if (j.far) {
+        Kit k;
+        buildFar(*j.t, k);
+        j.t->cf = cook(k.mesh, 960);
+        j.t->farState = Tile::BUILT;
+      } else
+        prepare(*j.t);
     }
   }
   void shut() {
@@ -28852,9 +29783,11 @@ struct World {
     for (int a = 0; a < n; a += PART) {
       std::vector<Cooked> far(std::min(PART, n - a));
       parallel((int)far.size(), [&](int i) {
+        const TileKind kind = tile[a + i]->kind;
+        if (kind == TK_HILL) return;  // when he comes near
         Kit k;
         buildFar(*tile[a + i], k);
-        far[i] = cook(k.mesh, 128);
+        far[i] = cook(k.mesh, kind == TK_RIDGE || kind == TK_MASSIF ? 960 : 128);
       });
       for (size_t i = 0; i < far.size(); i++)
         if (!far[i].i.empty()) tile[a + i]->far.commit(far[i]);
@@ -28870,7 +29803,7 @@ struct World {
       int busy = 0;
       vec3 q = p + v * 1.6f;
       for (auto &t : tile) {
-        if (t->kind == TK_WATER) continue;
+        if (distant(t->kind)) continue;
         t->d = std::min(t->dist(p), t->dist(q));
         int s = t->state;
         if (s == Tile::QUEUED) busy++;
@@ -28889,10 +29822,11 @@ struct World {
       std::sort(want.begin(), want.end(), [](Tile *a, Tile *b) { return a->d < b->d; });
       {
         std::lock_guard<std::mutex> l(mx);
+        size_t at = 0;
         for (Tile *t : want) {
           if (!block && busy >= workers + 1) break;
           t->state = Tile::QUEUED;
-          jobs.push_back(t);
+          jobs.insert(jobs.begin() + at++, {t, false});
           busy++;
         }
       }
@@ -28915,8 +29849,11 @@ struct World {
         if (!block) t->swap = gTime;
         done++;
       }
+      const bool hills_ = approach(p, q, block, room);
+      cv.notify_all();
+      gap |= block && !hills_;
       for (auto &t : tile)
-        if (t->state != Tile::LIVE && t->kind != TK_WATER) gap |= block ? t->d < NEAR_R : t->d < 1;
+        if (t->state != Tile::LIVE && !distant(t->kind)) gap |= block ? t->d < NEAR_R : t->d < 1;
       if (!gap) return;
       std::this_thread::sleep_for(std::chrono::milliseconds(1));  // the ground under the player must exist before the next step
     }
@@ -28926,17 +29863,25 @@ struct World {
     R.statics.clear();
     R.glassy.clear();
     R.fades.clear();
+    for (const Massif &g : massif) {
+      const float k = g.share();
+      if (k < 1) R.statics.push_back(&g.t->far);
+      if (k > 0 && k < 1) R.fades.push_back({&g.t->far, k, true});
+      for (Tile *t : g.part) t->share = k;
+    }
     for (auto &t : tile) {
-      if (t->state == Tile::LIVE) {
-        R.statics.push_back(&t->mesh);
-        if (float k = (gTime - t->swap) / SWAP; k < 1 && t->far.n) {
-          k = t->going ? 1 - sat(k) : sat(k);
-          R.fades.push_back({&t->mesh, k, false});
-          R.fades.push_back({&t->far, k, true});
-        }
-        if (t->glass.n) R.glassy.push_back(&t->glass);
-      } else if (t->far.n)
-        R.statics.push_back(&t->far);
+      if (t->kind == TK_MASSIF) continue;
+      const bool live = t->state == Tile::LIVE;
+      const GpuMesh *now = live ? &t->mesh : &t->far;
+      if (!now->n || (!live && t->share <= 0)) continue;
+      R.statics.push_back(now);
+      if (t->share > 0 && t->share < 1) R.fades.push_back({now, t->share, false});
+      else if (float k = (gTime - t->swap) / SWAP; live && k < 1 && t->far.n) {
+        k = t->going ? 1 - sat(k) : sat(k);
+        R.fades.push_back({&t->mesh, k, false});
+        R.fades.push_back({&t->far, k, true});
+      }
+      if (live && t->glass.n) R.glassy.push_back(&t->glass);
       if (t->state != Tile::LIVE) continue;
       if (gEnv.lamps())
         for (auto &l : t->lights)
@@ -52471,7 +53416,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
 // Is every tile under a point built, so that a wheel finds the road there? Beyond the loaded city there are no decks, kerbs or walls.
 static bool tileReady(vec3 p) {
   for (auto &t : W.tile)
-    if (t->kind != TK_WATER && t->state != Tile::LIVE && p.x >= t->x0 && p.x <= t->x1 && p.z >= t->z0 && p.z <= t->z1) return false;
+    if (!World::distant(t->kind) && t->state != Tile::LIVE && p.x >= t->x0 && p.x <= t->x1 && p.z >= t->z0 && p.z <= t->z1) return false;
   return true;
 }
 // Can things appear or vanish at p without the player noticing? near: never closer than this.
@@ -53409,7 +54354,7 @@ struct WalkNet {
   std::vector<Node> node;
   std::vector<Link> link;
   static constexpr float CELL = 40;
-  static const int CX = 100, CZ = 66;
+  static const int CX = 140, CZ = 66;
   std::vector<std::vector<int>> cell;
   struct Corner {
     int n;
@@ -69629,8 +70574,10 @@ inline void Traffic::survey() {
   hi.assign(n, 0);
   stops.assign(n, {});
   for (int i = 0; i < n; i++)
-    if (!gMap.lane[i].link)
+    if (!gMap.lane[i].link) {
+      geo[i].shut = gMap.road[gMap.lane[i].road].kind == RK_TRACK;
       for (int k : gMap.lane[i].next) geo[k].from = i;
+    }
   for (int i = 0; i < n; i++) {
     const Lane &l = gMap.lane[i];
     Geo &g = geo[i];
@@ -69903,7 +70850,7 @@ inline float Traffic::density(int id) const {
   };
   float day = .30f + .42f * smooth(5.5f, 7.5f, h) * smooth(24.5f, 20, h) + .28f * peak(8.6f, 2.4f) + .34f * peak(17.6f, 3.2f);
   if (ds == DS_THEATER) day = std::max(day, .85f * smooth(17, 19, h) + .9f * smooth(1.8f, .3f, h));
-  static const float per[] = {4.0f, 5.4f, 5.2f, 5.2f, 5.0f, 4.2f, 4.0f, 3.7f, 0, 2.0f, 3.0f, 0};
+  static const float per[] = {4.0f, 5.4f, 5.2f, 5.2f, 5.0f, 4.2f, 4.0f, 3.7f, 0, 2.0f, 3.0f, 0, .55f, .55f};
   float k = per[ds];
   if (q.kind == RK_STREET) k *= stHW(33) < q.hw ? .85f : ds == DS_HELLS || ds == DS_TURTLE ? .55f : .72f;
   if (q.kind == RK_BROADWAY) k *= 1.05f;
@@ -69920,7 +70867,7 @@ inline int Traffic::kindFor(int id) {
   static const float city[] = {45, 17, 5, .7f, 1.8f, 7, 1.6f, 1.7f, 6.5f, 3.4f, 0, 1.4f, 1.0f, 1.4f, 2.6f},
                      hell[] = {33, 22, 9, .5f, 4, 9, .8f, 1.7f, 9, 5, 0, 1.4f, 2.0f, 1.0f, 1.6f},
                      nj[] = {3, 36, 17, 1.2f, 6, 18, .8f, 1.6f, 9, 6, 0, 1.4f, 2.2f, .6f, 0};
-  const float *t = q.kind == RK_JERSEY ? nj : ds == DS_HELLS || ds == DS_PIERS || ds == DS_BRIDGE || ds == DS_TURTLE ? hell : city;
+  const float *t = q.kind == RK_JERSEY || q.kind == RK_HILL ? nj : ds == DS_HELLS || ds == DS_PIERS || ds == DS_BRIDGE || ds == DS_TURTLE ? hell : city;
   float w[VK_N], sum = 0;
   for (int k = 0; k < VK_N; k++) w[k] = t[k];
   if (l.right < 0 && (q.kind == RK_AVENUE || q.hw > 8) && !fast && ds != DS_JERSEY) w[VK_BUS] = night ? 3 : 11;
@@ -81592,7 +82539,9 @@ struct Game {
     ink.init();
     R.makeNoise();
     show(.1f);
+    std::thread land([] { hills(); });  // takes a moment, and the map asks for it
     R.init(show);
+    land.join();
     ui.init();
     show(.55f);
     W.init(show);
@@ -81660,7 +82609,7 @@ struct Game {
       R.halo(v.at, {1, 1, 1}, 1);
       R.parts.assign(3, PartV());
       R.moving.assign(1, &m);
-      R.render(v, v.at, fb, pw, ph);
+      R.render(v, v.at, 0, fb, pw, ph);
     }
     ui.begin(pw, ph);
     ui.rect(0, 0, 1, 1, {0, 0, 0, 1});
@@ -82038,7 +82987,7 @@ struct Game {
     harbor.draw(b, v);
     missions.draw(b, s, v);
     fx.emitQuads(v);
-    R.render(v, s.pos + vec3{0, .8f, 0}, fb, pw, ph);
+    R.render(v, s.pos + vec3{0, .8f, 0}, terrainY(v.eye.x, v.eye.z), fb, pw, ph);
     if (!plain) front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);
   }
   bool plain = false;  // the picture without anything written on it, for the tests
