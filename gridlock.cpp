@@ -1430,7 +1430,7 @@ void main(){
     else if(fk==7){ rough=.40; spec=.05; wrap=0.; alb*=.86+.30*nsl(q*5.+.3,lp+2.3); }                                     // leather
     else if(fk==8){ vec2 u=abs(fract(q/.0062)-.5)*2.; float nr=1.-smoothstep(.0012,.0034,px); h+=nr*.30*max(u.x,u.y); alb*=1.+nr*.30*(max(u.x,u.y)-.667); }      // waffle knit
     v=min(v,1.); alb*=1.-fb.w*v; ao=1.-.45*v; if(hi){ bh=h*d; bk=1.; }
-  } else if(id==16){ emi=alb*(em*mix(1.,2.6,uNight)+1.5*uGain)*mix(1.,.42,uPal[16].w);             // neon, lamps; by day pale beside the sun
+  } else if(id==16){ emi=alb*(em*mix(1.,2.6,uNight)+1.5*uGain)*mix(1.,.30,uPal[16].w);             // neon, lamps; by day pale beside the sun
   } else if(id==17){                               // car paint under clear coat. Some colours carry flakes, all carry dust near the sills and streaks where the rain ran down
     vec3 b=vB; float sat_=max(alb.r,max(alb.g,alb.b)),fl=(vId>>24&1)!=0?step(sat_,.62):0.; clear=1.; rough=max(rough,.42); alb=desat(alb,.92)*(.58+.06*ns(vP.xz*.5));
     float dust=smoothstep(.85,.22,b.y)*(.45+.55*ns(b.xy*vec2(.7,1.3)+b.z)),run=smoothstep(.50,.95,ns(vec2(b.x*2.1+b.z*1.7,b.y*.16+.3)))*smoothstep(.55,.25,abs(N.y)); dust=max(dust,run*.30)*mix(.45,1.,smoothstep(.02,.22,lum(alb))); alb=mix(alb,vec3(.13,.115,.10),dust*.42); clear=1.-dust*.62;
@@ -1493,7 +1493,7 @@ void main(){
   if(rough<(hi?.86:.62)||metal>.3) c+=ENV(R,rough)*Fe*(mix(.55,1.,metal)*(1.-rough*.55)*mix(.3,1.,ao));
 #ifdef P_BASE
   if(clear>0.){ float Fc=pow(1.-nv,5.),gr=mix(.05,.20,uNight),e=420.,g=5.; vec3 r=R;
-    if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.15+.85*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min(b*4.,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
+    if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.15+.85*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min((b-.05)*4.+.03,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
     else Fc=.04+.96*Fc;
     c=mix(c,ENV(r,gr),Fc*clear); c+=(uSunCol*pow(max(dot(R,uSun),0.),e)*g*sn+ls)*clear; }
   if(fuzz>0.) c+=dcol*(amb+uSunCol*(sn*.20))*(fuzz*pow(1.-nv,3.));
@@ -1547,11 +1547,12 @@ float dens(vec2 p){ vec2 w=vec2(texture(uNoise,p*.7+.31).g,texture(uNoise,p*.7+.
 void main(){ vec4 f=uIVP*vec4(q*2.-1.,1.,1.); vec3 d=normalize(f.xyz/f.w-uCam); vec3 c=skyCol(d); float s=dot(d,uSky.xyz),mu=max(s,0.),ms=max(dot(d,uMoon.xyz),0.);
   if(uSky.w>.01&&d.y>0.){ vec3 a=abs(d); vec3 k=a.x>a.y&&a.x>a.z?vec3(d.yz/a.x,sign(d.x)):a.y>a.z?vec3(d.xz/a.y,sign(d.y)*2.):vec3(d.xy/a.z,sign(d.z)*3.); vec2 g=k.xy*95.,gi=floor(g); vec2 h=h22(gi+k.z*37.); float m=h21(gi+k.z*11.); float r=length(fract(g)-.2-.6*h),w=max((fwidth(g.x)+fwidth(g.y))*.55,.03); if(w<.8) c+=vec3(.85,.92,1.)*uSky.w*step(.95,m)*pow((m-.95)*20.,3.)*smoothstep(w,0.,r)*.30*smoothstep(.06,.55,d.y)*(.75+.25*sin(uTime*(2.+m*5.)+m*90.)); }      // stars, few of them over a lit city
   if(uMoon.w>.001){ float md=smoothstep(.99990,.99994,ms); vec3 mx=normalize(cross(uMoon.xyz,vec3(0,1,0))),my=cross(mx,uMoon.xyz); vec2 mp=vec2(dot(d,mx),dot(d,my))*70.; float mr=.72+.5*(nsl(mp*.11+.2,1.)-.5)-.35*smoothstep(.5,.62,nsl(mp*.05+.6,1.)); c+=uMoon.w*(vec3(1.,.96,.88)*md*mr*1.6+vec3(.20,.24,.34)*(pow(ms,900.)*.30+pow(ms,60.)*.05)); }
-  if(d.y>.004){ vec2 p=d.xz/(d.y+.11); vec2 e=normalize(uSky.xz+1e-5);
+  float cl=0.; if(d.y>.004){ vec2 p=d.xz/(d.y+.11); vec2 e=normalize(uSky.xz+1e-5);
     float ci=texture(uNoise,vec2(dot(p,vec2(.8,.6))*.012,dot(p,vec2(-.6,.8))*.060)+uTime*.0002).r; c=mix(c,uPal[12].rgb*.74+uPal[14].rgb*.53*mu*mu,smoothstep(.52,.80,ci)*.34*smoothstep(.05,.3,d.y));                          // high streaks
-    vec2 u=p*.046+vec2(uTime*.0006,.17); float n=dens(u)+uCloud*.32,n2=dens(u+e*.011)+uCloud*.32; float cl=smoothstep(.515,.625,n)*smoothstep(.015,.13,d.y); float lit=clamp(.5+(n-n2)*5.5,0.,1.)*mix(1.,.62,smoothstep(.60,.80,n))*(1.-.55*uCloud);       // fair-weather heaps, lit from the sun side
+    vec2 u=p*.046+vec2(uTime*.0006,.17); float n=dens(u)+uCloud*.32,n2=dens(u+e*.011)+uCloud*.32; cl=smoothstep(.515,.625,n)*smoothstep(.015,.13,d.y); float lit=clamp(.5+(n-n2)*5.5,0.,1.)*mix(1.,.62,smoothstep(.60,.80,n))*(1.-.55*uCloud);       // fair-weather heaps, lit from the sun side
     vec3 cc=mix(uPal[13].rgb,uPal[12].rgb,lit)+uPal[14].rgb*pow(mu,6.)*(1.-.6*cl)*(1.-uCloud)+uMoon.w*vec3(.10,.12,.17)*pow(ms,24.)*(1.-cl*.7); c=mix(c,mix(cc,hazeCol(d),smoothstep(.22,.03,d.y)*.7),cl*.90); }
-  c+=uPal[15].rgb*smoothstep(.99955,.99985,s)*(1.-uCloud); if(d.y<0.) c=mix(c,hazeCol(d),smoothstep(0.,-.03,d.y)); o=vec4(mix(c,hazeCol(d),uFog.w*exp(-max(d.y,0.)*5.)),0.); }
+  if(s>.99){ float a=degrees(sqrt(max(2.-2.*s,0.))),g=max(1.-a*.125,0.); c+=uPal[15].rgb*((1.-uCloud)*(1.-.94*cl)*mix(vec3(9.,6.5,3.),vec3(26.),smoothstep(0.,.35,uSky.y))*(smoothstep(.56,.46,a)*sqrt(max(1.-a*a*2.6,.25))+g*g*(.018+.15*g*g*g*g))); }      // the sun: small and far brighter than anything round it, so that the glare is the lens's doing, duller at its rim, and an orange coal when it is low
+  if(d.y<0.) c=mix(c,hazeCol(d),smoothstep(0.,-.03,d.y)); o=vec4(mix(c,hazeCol(d),uFog.w*exp(-max(d.y,0.)*5.)),0.); }
 )GLSL";
 
 static const char *VS_PART = R"GLSL(
@@ -2507,13 +2508,13 @@ static const SkyKey SKY[] = {{-18,
                                {0, 0, 0}}},
                              {0,
                               1.12f,
-                              {{1.32f, .53f, .20f},
-                               {.40f, .31f, .42f},
-                               {.74f, .39f, .37f},
-                               {.19f, .24f, .46f},
-                               {.050f, .105f, .29f},
-                               {1.3f, .44f, .13f},
-                               {.86f, .41f, .23f},
+                              {{1.18f, .39f, .10f},
+                               {.38f, .29f, .40f},
+                               {.62f, .32f, .31f},
+                               {.18f, .22f, .44f},
+                               {.050f, .100f, .28f},
+                               {1.5f, .44f, .09f},
+                               {.76f, .32f, .15f},
                                {.29f, .27f, .36f},
                                {.40f, .40f, .52f},
                                {.19f, .16f, .16f},
@@ -2525,13 +2526,13 @@ static const SkyKey SKY[] = {{-18,
                                {1.15f, .44f, .14f}}},
                              {6,
                               .99f,
-                              {{1.42f, .82f, .42f},
-                               {.50f, .44f, .52f},
-                               {.78f, .56f, .44f},
-                               {.22f, .33f, .60f},
-                               {.062f, .145f, .38f},
-                               {1.1f, .58f, .24f},
-                               {.92f, .60f, .37f},
+                              {{1.14f, .52f, .18f},
+                               {.45f, .39f, .48f},
+                               {.62f, .43f, .36f},
+                               {.20f, .30f, .57f},
+                               {.060f, .140f, .37f},
+                               {1.35f, .54f, .15f},
+                               {.78f, .45f, .23f},
                                {.38f, .40f, .50f},
                                {.56f, .58f, .70f},
                                {.27f, .22f, .195f},
@@ -2543,13 +2544,13 @@ static const SkyKey SKY[] = {{-18,
                                {2.35f, 1.22f, .55f}}},
                              {15,
                               .94f,
-                              {{1.36f, .88f, .49f},
-                               {.52f, .50f, .60f},
-                               {.78f, .60f, .45f},
-                               {.23f, .37f, .65f},
-                               {.068f, .168f, .43f},
-                               {1.0f, .58f, .25f},
-                               {.92f, .65f, .42f},
+                              {{1.12f, .74f, .43f},
+                               {.50f, .50f, .62f},
+                               {.47f, .48f, .54f},
+                               {.21f, .36f, .66f},
+                               {.064f, .165f, .44f},
+                               {.95f, .57f, .27f},
+                               {.78f, .59f, .42f},
                                {.40f, .45f, .58f},
                                {.62f, .67f, .79f},
                                {.30f, .25f, .215f},
@@ -2561,13 +2562,13 @@ static const SkyKey SKY[] = {{-18,
                                {2.75f, 1.72f, .95f}}},
                              {30,
                               .94f,
-                              {{1.30f, .88f, .50f},
-                               {.52f, .53f, .64f},
-                               {.78f, .60f, .44f},
-                               {.23f, .38f, .66f},
-                               {.070f, .175f, .44f},
-                               {1.0f, .58f, .25f},
-                               {.90f, .65f, .43f},
+                              {{.94f, .86f, .74f},
+                               {.54f, .60f, .74f},
+                               {.36f, .47f, .69f},
+                               {.23f, .39f, .70f},
+                               {.068f, .180f, .47f},
+                               {.60f, .49f, .34f},
+                               {.74f, .66f, .56f},
                                {.40f, .46f, .60f},
                                {.64f, .70f, .82f},
                                {.31f, .26f, .22f},
@@ -32176,6 +32177,79 @@ static const VehSpec VEH[VK_N] = {
     {"BMX", VC_BICYCLE,       {.80f, .40f, .30f}, .52f, .25f, .05f, .48f, -.46f, 0, 92, 1.1f, 13.5f, 1.05f, .85f, .75f, .85f, 0,
      1,     {-.18f, .78f, 0}, {-.1f, 0, -.65f},   300}};
 
+// How a car drives, on top of its VehSpec. What stands here is an honest family car; feelOf() says of every kind only what is different about it.
+struct Feel {
+  float front = 1.02f, rear = 1.08f;       // grip of the tyres at each end
+  float bite = 13.5f, left = .76f;         // how soon they grip when they are turned across the road, and what is left of it once they slide
+  float lean = .92f, nose = 1.15f;         // share of the cornering force that rolls the body, and how much further than it must it goes down at the nose or the tail
+  float bump = .30f, rebound = .46f;       // dampers, 1: the car never swings back
+  float barF = .16f, barR = .16f;          // anti-roll bars, against the springs. A stiffer one in front lets the nose run wide, a stiffer one behind the tail
+  float turn = 1, hand = 1, tame = 1;      // how quickly the wheel is turned, how willingly the handbrake throws the tail round, how much the car catches its own slides
+  float spin = .94f;                       // wheelspin the engine may cause
+  int gears = 4;
+  float red = 5600, pull = 1;              // red line, extra pull for the heavy ones
+  float peak = .6f, low = .28f, high = .12f;  // where between a stand and the red line it pulls hardest, and what it has lost at either end
+  float shift = .20f, coast = .045f;       // seconds between two gears, engine brake
+  float down = .0007f;                     // the air pressing it on the road
+};
+static Feel feelOf(int kind) {
+  Feel f;
+  switch (kind) {
+    case VK_CAB:  // two hundred thousand miles on it: soft, lazy, leans like a boat and runs out of breath
+      f.rear = 1.10f, f.nose = 1.5f, f.bump = .16f, f.rebound = .24f, f.barF = .07f, f.barR = .04f, f.turn = .85f;
+      f.red = 5400, f.peak = .48f, f.low = .16f, f.high = .30f, f.shift = .28f;
+      break;
+    case VK_SEDAN:  // the same car, looked after
+      f.bump = .26f, f.rebound = .40f, f.barF = .12f, f.barR = .09f;
+      f.peak = .54f, f.low = .20f, f.high = .20f, f.shift = .22f;
+      break;
+    case VK_COMPACT:  // light, pulled by its front wheels, wants to be wrung out. Lift in a bend and it tucks its nose in
+      f.front = 1.02f, f.rear = 1.04f, f.lean = .88f, f.bump = .28f, f.barF = .10f, f.barR = .26f, f.turn = 1.25f, f.hand = 1.15f, f.spin = 1.0f;
+      f.gears = 5, f.red = 6400, f.pull = 1.15f, f.peak = .76f, f.low = .62f, f.high = .06f, f.shift = .18f, f.coast = .07f;
+      break;
+    case VK_SPORT:  // stiff, direct, sticks until it does not, and howls all the way to the red line
+      f.front = 1.06f, f.rear = 1.10f, f.bite = 17, f.left = .70f, f.lean = .45f, f.bump = .42f, f.rebound = .62f, f.barF = .22f, f.barR = .20f, f.nose = 1, f.turn = 1.45f, f.hand = 1.05f, f.spin = .985f;
+      f.gears = 6, f.red = 8000, f.peak = .76f, f.low = .46f, f.high = .05f, f.shift = .09f, f.coast = .075f, f.down = .0016f;
+      break;
+    case VK_MUSCLE:  // more engine than tyre: the tail comes round when he asks for it, and it can be held there
+      f.front = 1.05f, f.rear = 1.00f, f.bite = 11.5f, f.left = .84f, f.lean = .88f, f.nose = 1.7f, f.bump = .24f, f.rebound = .38f, f.barF = .16f, f.barR = .06f, f.turn = 1.15f, f.hand = 1.20f, f.tame = .72f, f.spin = 1.35f;
+      f.red = 6200, f.peak = .44f, f.low = .04f, f.high = .32f, f.shift = .20f, f.coast = .06f;
+      break;
+    case VK_SUV:  // high, heavy, driven on all four, at home on grass
+      f.front = .98f, f.lean = 1, f.nose = 1.3f, f.bump = .22f, f.rebound = .32f, f.barF = .09f, f.barR = .07f, f.turn = .85f, f.hand = .85f, f.spin = .93f;
+      f.gears = 5, f.red = 5400, f.peak = .46f, f.low = .12f, f.high = .30f, f.shift = .26f;
+      break;
+    case VK_LIMO:  // glides: soft, long, slow to answer
+      f.front = .96f, f.lean = .95f, f.nose = 2, f.bump = .15f, f.rebound = .22f, f.barF = .10f, f.barR = .08f, f.turn = .75f, f.hand = .70f, f.spin = .93f;
+      f.gears = 5, f.peak = .50f, f.low = .10f, f.high = .24f, f.shift = .32f, f.coast = .03f;
+      break;
+    case VK_POLICE:  // the cab's body on the chassis it should have had
+      f.front = 1.05f, f.rear = 1.09f, f.lean = .74f, f.nose = 1.1f, f.bump = .36f, f.rebound = .54f, f.barF = .20f, f.barR = .15f, f.turn = 1.2f, f.hand = 1.10f, f.spin = .97f;
+      f.gears = 5, f.red = 6000, f.peak = .58f, f.low = .14f, f.high = .14f, f.shift = .14f, f.coast = .055f;
+      break;
+    case VK_VAN:  // tall and empty behind
+      f.front = .97f, f.rear = 1.06f, f.lean = 1, f.bump = .24f, f.rebound = .36f, f.barF = .10f, f.barR = .03f, f.turn = .85f, f.hand = .80f, f.spin = .95f;
+      f.gears = 5, f.red = 4800, f.pull = 1.3f, f.peak = .44f, f.low = .12f, f.high = .34f, f.shift = .28f;
+      break;
+    case VK_TRUCK:  // a diesel: everything at the bottom, and a pause between the gears that one can count
+      f.front = .95f, f.rear = 1.12f, f.lean = .95f, f.bump = .26f, f.rebound = .40f, f.barF = .14f, f.barR = .10f, f.turn = .7f, f.hand = .50f, f.spin = .92f;
+      f.gears = 5, f.red = 3400, f.pull = 1.8f, f.peak = .40f, f.low = .10f, f.high = .42f, f.shift = .46f, f.coast = .07f;
+      break;
+    case VK_BUS:
+      f.front = .95f, f.rear = 1.14f, f.lean = .95f, f.bump = .22f, f.rebound = .34f, f.barF = .12f, f.barR = .10f, f.turn = .62f, f.hand = .40f, f.spin = .92f;
+      f.gears = 5, f.red = 2700, f.pull = 2.25f, f.peak = .42f, f.low = .08f, f.high = .40f, f.shift = .40f, f.coast = .07f;
+      break;
+  }
+  return f;
+}
+static const struct Feels {
+  Feel f[VK_SPORTBIKE];
+  Feels() {
+    for (int k = 0; k < VK_SPORTBIKE; k++) f[k] = feelOf(k);
+  }
+  const Feel &operator[](int k) const { return f[k]; }
+} FEEL;
+
 // ---- the soft body: LX x LY x LZ nodes spread over the body box; d is how far each has moved, in the body frame ----
 struct Dent {
   vec3 d[LN];
@@ -32218,7 +32292,7 @@ static vec3 latticeAt(const VehSpec &s, const vec3 *d, vec3 p) {  // displacemen
 // use this, so a bent axle looks and steers alike.
 static const float SUSP_REST = .42f;
 static float suspTravel(int kind) {
-  static const float t[VK_N] = {.25f, .23f, .20f, .13f, .20f, .29f, .27f, .20f, .27f, .29f, .30f, .13f, .13f, .11f, .06f};
+  static const float t[VK_N] = {.31f, .27f, .22f, .13f, .24f, .32f, .33f, .20f, .30f, .30f, .32f, .13f, .13f, .11f, .06f};
   return t[kind];
 }
 static vec3 wheelHub(int kind, int w, float susp, const vec3 *d) {
@@ -44069,7 +44143,7 @@ struct Ride {
     // changing up: the throttle closes for a moment, the revs fall into the next gear, then it pulls again
     if (t.gear != gear) {
       if (t.gear > gear && gear > 0 && load > .35f) {
-        cut = heavy ? .30f : two ? .09f : .15f;
+        cut = two ? .09f : FEEL[kind].shift * .85f;
         if (nz() < .5f) wasLoad = 0;  // only now and then it also bangs in the pipe
       }
       gear = t.gear;
@@ -48327,20 +48401,6 @@ static Ears ears;
 
 static const float CAR_G = 11.5f;  // a little more than real, so that cars feel planted and fall quickly
 
-// How each car drives, on top of its VehSpec.
-struct Feel {
-  float front, rear, lean, turn, hand, spin;
-  int gears;
-  float red, pull;
-};  // tyre grip front and rear, share of cornering force that rolls the body, steering quickness, handbrake turn, wheelspin the engine may cause, gears, red
-    // line, extra pull for the heavy ones
-static const Feel FEEL[VK_SPORTBIKE] = {{1.02f, 1.10f, .92f, 1.0f, 1.00f, .94f, 4, 5400, 1},      {1.02f, 1.08f, .92f, 1.0f, 1.00f, .94f, 4, 5600, 1},
-                                        {1.04f, 1.08f, .85f, 1.25f, 1.05f, .95f, 5, 6400, 1.15f}, {1.06f, 1.10f, .45f, 1.45f, 1.05f, .96f, 6, 8000, 1},
-                                        {1.05f, 1.00f, .80f, 1.15f, 1.20f, 1.35f, 4, 6200, 1},    {.98f, 1.08f, 1.0f, .85f, .85f, .93f, 5, 5400, 1},
-                                        {.96f, 1.08f, .95f, .75f, .70f, .93f, 5, 5600, 1},        {1.05f, 1.07f, .70f, 1.2f, 1.10f, 1.02f, 5, 6000, 1},
-                                        {.97f, 1.10f, 1.0f, .85f, .75f, .93f, 5, 4800, 1.3f},     {.95f, 1.12f, .95f, .7f, .50f, .92f, 5, 3400, 1.7f},
-                                        {.95f, 1.14f, .95f, .62f, .40f, .92f, 5, 2700, 2.0f}};
-
 // What a kind of vehicle is like from outside: where its skin is, how far each node may move and what it takes to bend it.
 struct Hull {
   vec3 rest[LN], shape[LN], lo[LN], hi[LN], invI;
@@ -49503,18 +49563,19 @@ static void driveCar(Shell &b, float dt) {
     c.gear = 1;
   float vg = rev ? 9.5f : gearTop(s, f, c.gear), x = fabsf(fwd) / vg;
   if (!rev && c.shiftT <= 0) {
-    if (x > .95f && c.gear < f.gears && a > vg * .7f) {
+    const float up = lerp(.50f, .95f, sat(thr * 1.2f));  // who only strokes the pedal changes up early
+    if (x > up && c.gear < f.gears && a > vg * up * .74f) {
       c.gear++;
-      c.shiftT = .17f;
-    } else if (c.gear > 1 && a < gearTop(s, f, c.gear - 1) * (thr > .8f ? .72f : .5f))
+      c.shiftT = f.shift;
+    } else if (c.gear > 1 && a < gearTop(s, f, c.gear - 1) * (thr > .8f ? .72f : .40f))
       c.gear--;
   }
   float fine = lerp(.70f, 1.f, sat(c.health / .28f));
   if (c.health < .09f && fmodf(gTime * 1.7f + c.id, 1.f) < .16f) fine *= .45f;  // dents do not slow it down; an engine that smokes loses some power, and one about to burn stutters
   float push = 0;
   if (thr != 0 && c.shiftT <= 0 && x < 1.03f) {
-    float q = std::max(x, .3f);
-    push = s.power * f.pull * 1000 * (.72f + .9f * q - .75f * q * q) / (.87f * vg) * thr * fine * (rev ? .55f : 1);
+    const float q = std::max(x, .3f), off = q < f.peak ? (f.peak - q) / f.peak : (q - f.peak) / (1 - f.peak);
+    push = s.power * f.pull * 1000 * (1 - (q < f.peak ? f.low : f.high) * off * off) / (.87f * vg) * thr * fine * (rev ? .55f : 1);
   }
   float idle = c.kind == VK_BUS || c.kind == VK_TRUCK ? 620 : 850,
         rpm = dead ? 0 : idle + (f.red - idle) * std::max(std::min(x, 1.08f), c.thr * .34f * (x < .35f));
@@ -49536,7 +49597,7 @@ static void driveCar(Shell &b, float dt) {
     if (g[w].y < terrainY(hub[w].x, hub[w].z) - .5f) continue;
     comp[w] = (g[w].y + s.wheelR - hub[w].y) / std::max(.35f, b.Y.y);
   }
-  const float tc = c.in.hand ? 1.6f : f.spin;
+  const float tc = c.in.hand ? 1.6f : f.spin, slide_ = 2 - asinf(f.left) * (2 / PI);  // the curve goes over its top at a few degrees and ends at what is left
   float wet = 1 - .26f * gEnv.wet, slide = 0, slam = 6;
   vec3 slamP;
   vec3 X = b.X, Z = b.Z;
@@ -49553,22 +49614,22 @@ static void driveCar(Shell &b, float dt) {
     }
     c.contact[w] = true;
     down++;
+    const bool front = w < 2;
     float k = N0[w] / (SUSP_REST * T), z = comp[w];
     vec3 gp{hub[w].x, g[w].y, hub[w].z}, n = g[w].n, vc = b.vel(gp);
-    float vd = -dot(vc, n) / std::max(.4f, dot(b.Y, n)), cd = 2 * sqrtf(k * N0[w] / CAR_G) * (vd > 0 ? .30f : .46f), o = std::max(0.f, comp[w ^ 1]),
-          load = k * z + cd * vd + k * .16f * (z - o);
+    float vd = -dot(vc, n) / std::max(.4f, dot(b.Y, n)), cd = 2 * sqrtf(k * N0[w] / CAR_G) * (vd > 0 ? f.bump : f.rebound), o = std::max(0.f, comp[w ^ 1]),
+          load = k * z + cd * vd + k * (front ? f.barF : f.barR) * (z - o);
     if (z > T * .9f) load += k * 7 * (z - T * .9f);
     N[w] = clampf(load, 0, N0[w] * 6);
     if (z > T * .85f && c.susp[w] < .8f && vd > slam) slam = vd, slamP = hub[w] - b.O;
     c.susp[w] = clampf(z / T, 0, 1.45f);  // past its stop the wheel goes up into the arch, not into the road
-    bool front = w < 2;
     const float toe = clampf(c.toe[w] * lerp(.10f, .03f, sat(c.health / .3f)), -.014f, .014f);  // a crooked wheel is there to be seen. Only a wreck pulls to one side
     float st = (front ? c.steer : 0) + toe, cs = cosf(st), sn = sinf(st);
     vec3 u = norm(projPlane(X * cs + Z * sn, n)), r = cross(u, n);
     float vx = dot(vc, u), vy = dot(vc, r), hold = N0[w] / CAR_G / dt, over = N[w] / N0[w],
           mu = s.grip * (front ? f.front : f.rear) * surfaceGrip(g[w].surf) * wet * (1.04f - .06f * std::min(over, 3.f)) * (1 - 1.1f * fabsf(toe)),
           F = mu * N[w];
-    float drive = push * (front ? s.drive : 1 - s.drive) * .5f, stop = brk * s.brake * N[w] + (c.thr < .05f ? .045f : .012f) * N[w], fx_, fy;
+    float drive = push * (front ? s.drive : 1 - s.drive) * .5f, stop = brk * s.brake * N[w] + (c.thr < .05f ? f.coast * (.5f + sat(x)) : .012f) * N[w], fx_, fy;
     bool lock4 = c.in.hand && !front;
     float sl;
     if (lock4) {
@@ -49578,7 +49639,7 @@ static void driveCar(Shell &b, float dt) {
       c.wv[w] = damp(c.wv[w], 0, 26, dt);
       sl = v;
     } else {
-      float at = vy / (fabsf(vx) + .9f), curve = sinf(1.45f * atanf(13.5f * at));
+      float at = vy / (fabsf(vx) + .9f), curve = sinf(slide_ * atanf(f.bite * at));
       fy = -curve * F;
       float slow = fabsf(vy) * hold * .42f;
       fy = clampf(fy, -slow, slow);
@@ -49599,8 +49660,8 @@ static void driveCar(Shell &b, float dt) {
       sl = sqrtf(vy * vy + (c.wv[w] * s.wheelR - vx) * (c.wv[w] * s.wheelR - vx));
     }
     c.spin[w] += c.wv[w] * dt;
-    vec3 J = (u * fx_ + r * fy) * dt;
-    b.push(gp + b.Y * (s.cgY * .9f * (1 - f.lean)), J);
+    b.push(gp + b.Y * (s.cgY * .9f * (1 - f.lean)), r * (fy * dt));
+    b.push(gp + b.Y * (s.cgY * (.9f * (1 - f.lean) - (f.nose - 1))), u * (fx_ * dt));
     b.push(gp, n * (N[w] * dt));
     float mk = sat((sl - 2.4f) / 6) * sat(over * 1.2f);
     c.slip[w] = mk;
@@ -49649,8 +49710,8 @@ static void driveCar(Shell &b, float dt) {
     if (!c.in.hand && V > 4) {
       const bool past = fabsf(beta) > 1.62f;
       const float al = past ? beta - sgn(beta) * PI : beta;  // past broadside he swings on round, tail first, instead of back
-      yaw(clampf(al, -.8f, .8f) * 4.2f * sat(V / 12) * dt);
-      if (!past && turn * beta < 0) yaw(-turn * std::min(1.f, sat((fabsf(beta) - .38f) * 3) * 11 * dt));
+      yaw(clampf(al, -.8f, .8f) * 4.2f * f.tame * sat(V / 12) * dt);
+      if (!past && turn * beta < 0) yaw(-turn * std::min(1.f, sat((fabsf(beta) - .38f) * 3) * 11 * f.tame * dt));
     }
     float mx = CAR_G * s.grip * 1.3f / std::max(a, 5.f) + (c.in.hand ? 1.3f : .15f);
     if (fabsf(turn) > mx) yaw(-sgn(turn) * std::min(fabsf(turn) - mx, 1.f) * 7 * dt);
@@ -49673,7 +49734,7 @@ static void driveCar(Shell &b, float dt) {
     c.flipT = std::max(0.f, c.flipT - dt * 2);
   float cdA = s.power * 1000 * .84f / (s.vmax * s.vmax * s.vmax * m);
   c.v -= c.v * (std::min(len(c.v) * cdA, .5f) * dt);
-  if (down) c.v -= b.Y * (a * a * (c.kind == VK_SPORT ? .0016f : .0007f) * CAR_G * .5f * dt);
+  if (down) c.v -= b.Y * (a * a * f.down * CAR_G * .5f * dt);
   c.w *= 1 - .25f * dt;
   float wy = waterY(b.G.x, b.G.z);
   if (b.G.y < wy + .3f) {  // in the water: it floats for a moment, then goes down by the nose
@@ -65949,7 +66010,7 @@ struct Fauna {
     if ((tick + q.id) % 2 == 0) W.collide(q.p, n.wide, std::max(.24f, size * .25f), size * .5f, nn);
     if ((tick + q.id) % 3 == 0) {
       const float y = floorAt(q.p, std::max(.30f, size * .3f));
-      if (y < q.p.y - .45f && q.kind != AN_HORSE) {  // an edge: down it goes
+      if (y < q.p.y - clampf(size * 1.2f, .18f, .45f) && q.kind != AN_HORSE) {  // an edge: down it goes
         const vec3 to = q.p + yawDir(q.yaw) * (.35f + .2f * q.sp);
         leap(q, {to.x, floorAt({to.x, q.p.y, to.z}, .1f), to.z}, q.doing);
         return false;
@@ -68160,7 +68221,7 @@ struct ModeCam {
   float climb = 0, tightT = 0, dodge = 0, dodgeTo = 0, hid = 0, yaw = 0, pitch = .14f, dist = 4, fov = 1.05f, freeT = 0, roll = 0, side = .34f, revT = 0,
         back = 0, over = 0, lift = 0, blend = 1, clock = 0;
   vec3 eye, piv, oldEye, oldAt, relEye, relAt;
-  float oldFov = 1, seat = 0, seen = 0, spin = 0, hd0 = 0, clear = 0;
+  float oldFov = 1, seat = 0, seen = 0, spin = 0, hd0 = 0, clear = 0, calm = 0, haul = 0;  // calm: the speed of the car, following slowly; haul: metres the camera falls back under power
   bool init = false;
   bool through = false;
   int mode = 0, was = -1;  // mode: C key, 0 normal 1 far 2 close. lift: looking down on him when his back is to a wall. climb: looking over the car behind his.
@@ -68290,6 +68351,9 @@ struct ModeCam {
       if (big > 3.5f) D += (big - 3.5f) * .6f;
       wantFov = 1.02f + .30f * smooth(8, 48, sp);
       D *= 1 - .10f * smooth(8, 48, sp);
+      // under power it falls back a little, under the brakes it closes up: what the engine does is seen and not only read off the dial
+      calm = damp(calm, fw, 3, dt), haul = damp(haul, clampf((fw - calm) * .18f, -.45f, .50f), 4, dt);
+      D += haul;
       if (bike) wantRoll = vs->lean * .38f;
       if (player.aiming) {
         freeT = std::max(freeT, 1.2f);
@@ -68301,7 +68365,7 @@ struct ModeCam {
       if (player.lookBack) vy = s.heading + (revT > .8f ? 0 : PI);
       hood = mode == 2 && !ended;
     } else {
-      seat = back = revT = 0;
+      seat = back = revT = calm = haul = 0;
       const bool aim = player.aiming && s.mode == PM_FOOT;
       D = mode == 1 ? 5.4f : mode == 2 ? 2.3f : 3.5f;
       wantSide = mode == 1 ? .1f : .32f;
@@ -72814,13 +72878,21 @@ struct Def {
   const char *call;
 };
 // ---- the jobs: who gives them, where he stands, what must be done before ----
+// The story begins with Murray and his towed cab (1). The first one is for whoever likes to skate: nothing else waits for it.
 static const Def DEF[] = {
-    {"BLOCK PARTY", C_MINA, {-38, 1, 8.4f}, -PI / 2, {-1, -1, -1}, 100, true, nullptr},
+    {"BLOCK PARTY",
+     C_MINA,
+     {-38, 1, 8.4f},
+     -PI / 2,
+     {1, -1, -1},
+     600,
+     false,
+     "Dex, it's Mina. The man from Permits says a block party needs a 'cultural component'. You are the cultural component. Bring the board."},
     {"MURRAY'S BIG YELLOW HEART",
      C_MURRAY,
      {-77.2f, 1, 20},
      PI,
-     {0, -1, -1},
+     {-1, -1, -1},
      400,
      false,
      "Dex, a cabbie named Murray is crying on Tenth Avenue. It is scaring the pigeons. Go see what he wants."},
@@ -73319,7 +73391,6 @@ struct Missions {
     }
   }
   bool open(int m) const {
-    if (m && !(done & 1)) return false;
     for (int n : DEF[m].need)
       if (n >= 0 && !(done >> n & 1)) return false;
     return true;
@@ -73630,7 +73701,6 @@ struct Missions {
   }
 };
 static Missions missions;
-static bool gStory = true;  // gStory: the first call comes by itself
 // ---- the twelve jobs, stage by stage ----
 // Each case runs every tick while its stage lasts; `fresh` is true on the first one.
 void Missions::script(float dt) {
@@ -73658,8 +73728,7 @@ void Missions::script(float dt) {
       }
       if (st == 0) {
         if (fresh) {
-          phone(C_MINA, "Dex! Behind you! No, phone. The man from Permits is here with a clipboard.");
-          phone(C_MINA, "He says a block party needs a 'cultural component'. You are the cultural component.", 5);
+          say(C_MINA, "There he is! That's the man with the clipboard. Do NOT make eye contact. Do a trick.");
           cnt = (int)sk8.recent.size();
           num[0] = (float)sk8.score;
         }
@@ -73707,6 +73776,7 @@ void Missions::script(float dt) {
       } else if (st == 1) {
         need(0, VK_CAB, AT_POUND, 0, rgb(0xf2b21a));
         goal(AT_POUND, "Get Murray's cab out of the Lott lot on 45th St", 2);
+        if (fresh) hint_("Too far to walk? Stand next to any car and press [F]", 7);
         const vec3 guard = AT_POUND + vec3{3.4f, 0, 5.5f};
         if (goons.empty() && near2(guard, hero.p, 90, 20) && Driver::loaded(guard)) goon(guard, PI / 2);
         if (!goons.empty() && near2(guard, hero.p, 9, 3) && num[6] == 0) {
@@ -75227,13 +75297,14 @@ void Missions::side(float dt) {
 
 // Nothing is running: people who have work stand about, phones ring, and whatever he sits in may be worth a living.
 void Missions::offers(float dt) {
-  for (int m = 0; m < DEF_N; m++) {
+  for (int k = 1; k <= DEF_N; k++) {
+    const int m = k % DEF_N;  // the story rings first, then Mina
     if (!open(m) || (done >> m & 1)) {
       if (host[m].on && !(cur == m)) host[m].on = false;
       continue;
     }
     const Def &d = DEF[m];
-    if (m && !(told >> m & 1)) {
+    if (!(told >> m & 1)) {
       if (callT <= 0 && restT <= 0 && gDash.line.empty()) {
         told |= 1u << m;
         phone(m == 1 ? C_MINA : d.who, d.call);
@@ -75242,6 +75313,7 @@ void Missions::offers(float dt) {
       continue;
     }
     gDash.blip(d.at, 0xffd040, BI_MISSION, true, d.name);
+    if (!done && cur < 0 && !hero.dead && !hero.busted) goal(d.at, "See what Murray wants. He stands on the corner of 10th Av", 3, false);  // the very first steps: later on he knows what the marks on the map are
     float D = len(flat(d.at - hero.p));
     if (D > 150) {
       host[m].on = false;
@@ -75251,7 +75323,7 @@ void Missions::offers(float dt) {
     vec3 p = onLand(d.at);
     if (d.phone) {
       beacons.add(p, .9f, 0xffc030);
-      if (m && D < 60 && (bell += dt) > 3.2f) {
+      if (D < 60 && (bell += dt) > 3.2f) {
         bell = 0;
         noiseAt(SX_PHONE, p + vec3{0, 1.4f, 0}, .7f);
       }
@@ -75266,7 +75338,7 @@ void Missions::offers(float dt) {
     vec3 spot = d.phone ? p : p + yawDir(d.yaw) * 1.5f;
     if (!free_ || restT > 0) continue;
     if (near2(spot, hero.p, hero.riding() ? 5.f : 1.7f) && len(hero.v) < (hero.riding() ? 1.5f : 6.f)) {
-      if (d.phone && m) {
+      if (d.phone) {
         gDash.hint("E: answer the phone", .2f);
         if (!gKeys.act || hero.veh >= 0) continue;
         gKeys.act = false;
@@ -75283,11 +75355,6 @@ void Missions::offers(float dt) {
 void Missions::idle(float dt) {
   offers(dt);
   if (cur >= 0) return;
-  if (gStory && awake > 2.2f && !(done & 1) && !(told & 1)) {
-    told |= 1;
-    begin(0, false);
-    return;
-  }
   yard();
   auto spot = [&](vec3 p, unsigned col, int icon, const char *name, const std::string &what, bool ok, const char *need_, float R = 3.2f) {
     gDash.blip(p, col, icon, false, name);
@@ -79463,10 +79530,10 @@ struct Saves {
 
   // ---- what the player sees of it ----
   static std::string line(const SaveData &d) {
-    int m = 0;
-    while (m < DEF_N && d.jobs >> m & 1) m++;
+    int m = 1;
+    while (m <= DEF_N && d.jobs >> m % DEF_N & 1) m++;
     const int s = (int)d.secs, n = __builtin_popcountll(d.jobs);
-    return (m == DEF_N ? std::string("All jobs done") : fmt("Job %d of %d: ", n + 1, DEF_N) + DEF[m].name) + ",  $" + commas(d.cash) +
+    return (m > DEF_N ? std::string("All jobs done") : fmt("Job %d of %d: ", n + 1, DEF_N) + DEF[m % DEF_N].name) + ",  $" + commas(d.cash) +
            (s < 3600 ? fmt(",  %d min", std::max(1, s / 60)) : fmt(",  %d h %d min", s / 3600, s / 60 % 60));
   }
   void mark() const {  // a small tape under the bars at the upper right
@@ -79791,6 +79858,7 @@ struct Front {
         snd.play(SX_TAPE, .35f, 0, 1.5f);
         switch (it[sel].second) {
           case 0:
+            if (title) saves.anew();
             act = RESUME;
             break;
           case 1:
@@ -80221,7 +80289,7 @@ static void touchDraw(const Snap &) {}
 #endif
 // ---- between the running game and the file ------------------------------------
 // take() reads everything SaveData knows out of the modules, apply() puts it back: he stands outside home, healthy and unknown to the police, and the phone is
-// about to ring. What a job was in the middle of is not kept.
+// about to ring. A new game begins on foot in the middle of his street. What a job was in the middle of is not kept.
 void Saves::keep(SaveData &d) const {
   d.music = snd.music;
   d.shake = front.shake;
@@ -80253,6 +80321,7 @@ void Saves::options() const {
 }
 void Saves::anew() {
   if (front.startHour == held.hour) front.startHour = SaveData().hour;
+  apply(SaveData());
   start(false);
 }
 std::array<long, 10> Saves::marks() const {
@@ -80422,10 +80491,11 @@ void Saves::apply(const SaveData &d) {
   hud.weapWas = d.weapon;
   hud.starsWas = 0;
   hud.seeded = false;
-  const vec3 p = SAFE.p + yawDir(SAFE.yaw) * 2.6f;
+  const bool first = !d.begun();
+  const vec3 p = first ? vec3{-9, 1, 9} : SAFE.p + yawDir(SAFE.yaw) * 2.6f;
   W.stream(p, {0, 0, 0}, true);
   player.fadeT = 0;
-  player.toFoot(Player::freeNear(onLand(p), p.y + .5f), 0);
+  player.toFoot(Player::freeNear(onLand(p), p.y + .5f), first ? PI : 0);
   player.board = true;
   mcam.yaw = cam.yaw = hero.yaw;
 }

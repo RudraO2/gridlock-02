@@ -16,11 +16,12 @@
 int main(int n, char **a) {
   const std::string what = n > 1 ? a[1] : "";
   auto num = [&](int i, float o) { return n > i ? (float)atof(a[i]) : o; };
-  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad", "park", "tiers", "see", "cars", "folk", "armory", "boom", "zoo", "zoowatch", "zooround", "zooleash", "zooeyes"};
+  static const char *LOOK[] = {"wreck", "menus", "guns", "hud", "blasts", "probe", "ride", "siege", "gas", "touch", "pad", "park", "tiers", "see", "cars", "stance", "first", "folk", "armory", "boom"};
   setenv("LAB_SELF", a[0], 1);
   if (what == "suite" && n == 2) return lab::suite(0, nullptr);  // it starts the parts one after the other, each in a game of its own
   bool look = getenv("LAB_SEE") || what == "passes";
   for (auto q : LOOK) look |= what == q;
+  look |= lab::wildLooks(what);
   if (look) {
     int w = 1280, h = 720;
     if (const char *z = getenv("LAB_SIZE")) sscanf(z, "%dx%d", &w, &h);
@@ -65,20 +66,16 @@ int main(int n, char **a) {
   else if (what == "suite") result = lab::suite(n - 2, a + 2);
   else if (what == "see") lab::see(n - 2, a + 2);
   else if (what == "cars") lab::closeCars(num(2, 15), num(3, 0));
+  else if (what == "stance") lab::stance();
+  else if (what == "first") lab::first();
   else if (what == "folk") lab::folk(num(2, 15));
   else if (what == "boom") lab::booms(num(2, 15));
-  else if (what == "zoo") lab::zoo_(num(2, 15));
-  else if (what == "zoowatch") lab::zooWatch({num(2, -190), 0, num(3, 1)}, num(4, 15), num(5, 3), (int)num(6, 8));
-  else if (what == "zooround") lab::zooRound(num(2, 15));
-  else if (what == "zooleash") lab::zooLeash(num(2, 11));
-  else if (what == "zooeyes") lab::zooEyes(num(2, 22));
-  else if (what == "hear-zoo") lab::hearZoo();
-  else if (what == "zooday") lab::zooTalk({num(2, -190), 0, num(3, 1)}, num(4, 15), num(5, 3));
+  else if (lab::wild(what, num)) {}
   else if (what == "armory") lab::armoury(one < 0 ? 1 : one, one < 0 ? WP_N : one + 1);
   else if (what == "smooth") lab::smooth_();
   else if (what == "hitch") lab::hitch(num(2, 110));
   else if (what == "cost" || what == "passes") lab::cost(n > 2 ? a[2] : nullptr);
-  else printf("lab suite [road crash kerb feet arms law town cost smooth map save sound models zoo eyes] | see [places] | cars [hour] [rain] | folk [hour] | armory [weapon] | boom [hour] | zoo [hour] | zoowatch [x] [z] [hour] [minutes] [pictures] | zooday [x] [z] [hour] [minutes] | zooround | zooleash | zooeyes [hour] | drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hear-guns | hear-car [kind] | hear-street | hear-trouble | hear-hits | hear-zoo | hitch [km/h] | cost [place] | passes [place]\n");
+  else printf("lab suite [road crash kerb feet arms law town cost smooth map save sound models zoo eyes] | see [places] | cars [hour] [rain] | stance | first | folk [hour] | armory [weapon] | boom [hour] | drive [kind] | crash | kerb | arms | far | law [stars] [goes] | chase [stars] [goes] [kind] | lock [kind] [m/s] | why [km/h] | wreck [kind] [km/h] | menus | guns [weapon] | hud | blasts | ride | siege | touch | pad | icon | park | tiers | smooth | hear-guns | hear-car [kind] | hear-street | hear-trouble | hear-hits | hitch [km/h] | cost [place] | passes [place]%s\n", lab::WILD_USE);
   fflush(stdout);
   W.shut();
   _exit(result);

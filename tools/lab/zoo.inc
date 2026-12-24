@@ -269,4 +269,18 @@ static float dodge(float kmh, float aside, int kind = AN_CAT) {
   q.on = false;
   return room;
 }
+// The tests of animals, fire and the land outside, by name. Only these need a picture.
+static const char *WILD_USE = " | zoo [hour] | zoowatch x z hour minutes pictures | zooday x z hour minutes | zooround | zooleash | zooeyes [hour] | hear-zoo";
+static bool wildLooks(const std::string &what) { return what == "zoo" || what == "zoowatch" || what == "zooround" || what == "zooleash" || what == "zooeyes"; }
+static bool wild(const std::string &what, const std::function<float(int, float)> &num) {
+  if (what == "zoo") zoo_(num(2, 15));
+  else if (what == "zoowatch") zooWatch({num(2, -190), 0, num(3, 1)}, num(4, 15), num(5, 3), (int)num(6, 8));
+  else if (what == "zooround") zooRound(num(2, 15));
+  else if (what == "zooleash") zooLeash(num(2, 11));
+  else if (what == "zooeyes") zooEyes(num(2, 22));
+  else if (what == "zooday") zooTalk({num(2, -190), 0, num(3, 1)}, num(4, 15), num(5, 3));
+  else if (what == "hear-zoo") hearZoo();
+  else return false;
+  return true;
+}
 }  // namespace lab

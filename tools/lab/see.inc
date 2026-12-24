@@ -76,6 +76,25 @@ static void closeCars(float hour, float rain) {
     shot(fmt("car_%d_%s", n++, VEH[k.kind].name), 5);
   }
 }
+// lab stance: how each car stands on its wheels at its limit: in a hard bend, and under the brakes.
+static void stance() {
+  alone = true;
+  for (int k : {VK_CAB, VK_SPORT, VK_MUSCLE, VK_SUV, VK_VAN, VK_LIMO})
+    for (int e = 0; e < 2; e++) {
+      quiet();
+      W.stream({796, 0, 640}, {0, 0, 0}, true);
+      const int i = seat(k, {796, 0, 640}, -PI / 2, 62 / KMH);
+      Vehicle &c = cars.v[i];
+      play(.2f);
+      hands(e ? 0 : 1, e ? -1 : 0);
+      play(e ? .5f : .7f);
+      gEnv.hour = 15;
+      const vec3 f = c.fwd(), r = c.right();
+      seen = e ? from(c.p + r * 6.2f + f * 1.2f + vec3{0, 1.1f, 0}, c.p + vec3{0, .7f, 0}, 50 * RAD) : from(c.p + f * 6.4f - r * 1.5f + vec3{0, 1.1f, 0}, c.p + vec3{0, .7f, 0}, 46 * RAD);
+      shot(fmt("stance_%d_%s", k, e ? "brakes" : "bend"), 2);
+      hands(0, 0);
+    }
+}
 static void folk(float hour) {
   quiet();
   alone = false;

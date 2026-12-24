@@ -1,5 +1,6 @@
-// The phone itself: a NativeActivity, so there is no line of Java. Android calls on its own thread; the game runs on another one, and the two only ever wait for
-// each other when a surface or the queue of touches is taken away. In here: start, pause and end, the picture through EGL, fingers and gamepads, sound (AAudio).
+// The phone itself: a NativeActivity, so there is no line of Java. Android calls on its own thread, the game runs on another one and a third takes in touches and
+// keys; they only ever wait for each other when a surface or the queue of touches is taken away. In here: start, pause and end, the picture through EGL, fingers
+// and gamepads, sound (AAudio).
 #include "platform.h"
 
 #include <EGL/egl.h>
@@ -30,6 +31,12 @@
 #define SAY(...) __android_log_print(ANDROID_LOG_INFO, "gridlock", __VA_ARGS__)
 void gridlockMain();  // window.inc
 
+// Something the player did, as the listening thread writes it down for the game.
+struct Note {
+  enum What { KEY, BUTTON, STICKS, FINGER } what;
+  int id, how;  // KEY, BUTTON: which and whether it is down. STICKS: how is the cross. FINGER: whose, and what it does as gwFinger wants to know it
+  float v[6];
+};
 static struct App {
   ANativeActivity *act = nullptr;
   AAssetManager *assets = nullptr;
@@ -40,7 +47,8 @@ static struct App {
   AInputQueue *queue = nullptr, *myQueue = nullptr;
   std::atomic<bool> resumed{false}, focus{false}, quit{false}, turned{false};
   bool over = false, running = false;
-  ALooper *looper = nullptr;
+  ALooper *looper = nullptr, *ear = nullptr;  // the game's and the listener's
+  std::vector<Note> notes;
   pthread_t thread = 0;
   std::atomic<double> hz{60};
   // the game's side
@@ -60,6 +68,7 @@ void (*gwFinger)(int what, int id, float x, float y) = nullptr;
 // ---- the system's thread -------------------------------------------------------------------
 static void wake() {
   if (app.looper) ALooper_wake(app.looper);
+  if (app.ear) ALooper_wake(app.ear);
   app.cv.notify_all();
 }
 // Bars away, also after the player has pulled them in; and how often the screen shows a picture.
@@ -156,6 +165,7 @@ static void onDestroy(ANativeActivity *a) {
   _exit(0);  // the next start is a clean one: the city is built anew anyway
 }
 static void onBeat(long t, void *);
+static void *hear(void *);
 static void *listen(void *p) {  // what the game prints goes to the log of the phone: adb logcat -s gridlock
   FILE *f = fdopen((int)(intptr_t)p, "r");
   char line[1024];
@@ -177,7 +187,6 @@ static void *body(void *) {
     std::lock_guard<std::mutex> l(app.m);
     app.over = true;
     app.mine = nullptr;
-    app.myQueue = nullptr;
     app.cv.notify_all();
   }
   ANativeActivity_finish(app.act);
@@ -215,6 +224,9 @@ extern "C" __attribute__((visibility("default"))) void ANativeActivity_onCreate(
     pthread_detach(t);
     atexit([] { fflush(stdout), fflush(stderr), usleep(300000); });  // the last words have to get through the pipe
   }
+  pthread_t ear;
+  pthread_create(&ear, nullptr, hear, nullptr);
+  pthread_detach(ear);
   pthread_attr_t t;
   pthread_attr_init(&t);
   pthread_attr_setstacksize(&t, 16 << 20);  // as on Windows
@@ -286,56 +298,42 @@ static int macKey(int k) {  // the game asks for keys by the codes a Mac gives t
     default: return -1;
   }
 }
-static bool padKey(int k, bool down) {
+static int padButton(int k) {
   static const int b[] = {AKEYCODE_BUTTON_A, AKEYCODE_BUTTON_B, AKEYCODE_BUTTON_X, AKEYCODE_BUTTON_Y, AKEYCODE_BUTTON_L1, AKEYCODE_BUTTON_R1, AKEYCODE_BUTTON_THUMBL, AKEYCODE_BUTTON_THUMBR,
                           AKEYCODE_BUTTON_START, AKEYCODE_BUTTON_SELECT, AKEYCODE_DPAD_UP, AKEYCODE_DPAD_DOWN, AKEYCODE_DPAD_LEFT, AKEYCODE_DPAD_RIGHT, AKEYCODE_BUTTON_L2, AKEYCODE_BUTTON_R2};
   for (int i = 0; i < 16; i++)
-    if (b[i] == k) {
-      gwPad.on = true;
-      gwPad.buttons = down ? gwPad.buttons | 1u << i : gwPad.buttons & ~(1u << i);
-      if (down) gwPad.hits |= 1u << i;
-      if (down && i >= 14) (i == 14 ? gwPad.lt : gwPad.rt) = 1;  // some only have triggers that are buttons
-      if (!down && i >= 14) (i == 14 ? gwPad.lt : gwPad.rt) = 0;
-      return true;
-    }
-  return false;
+    if (b[i] == k) return i;
+  return -1;
 }
-static int32_t input(AInputEvent *e) {
+// Writes down what an event means. False: it is none of ours, the system may have it.
+static bool take(AInputEvent *e, std::vector<Note> &out) {
   const int src = AInputEvent_getSource(e);
   if (AInputEvent_getType(e) == AINPUT_EVENT_TYPE_KEY) {
     const int k = AKeyEvent_getKeyCode(e), act = AKeyEvent_getAction(e);
-    if (act != AKEY_EVENT_ACTION_DOWN && act != AKEY_EVENT_ACTION_UP) return 0;
+    if (act != AKEY_EVENT_ACTION_DOWN && act != AKEY_EVENT_ACTION_UP) return false;
     const bool down = act == AKEY_EVENT_ACTION_DOWN, pad = (src & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD || (src & AINPUT_SOURCE_JOYSTICK) == AINPUT_SOURCE_JOYSTICK;
-    if (AKeyEvent_getRepeatCount(e)) return 1;
-    if ((pad || k >= AKEYCODE_BUTTON_A) && padKey(k, down)) return 1;
-    const int c = macKey(k);
-    if (c < 0) return 0;  // volume and the like are the system's
-    if (app.on) app.on({GwEvent::KEY, c, down, 0, 0});
-    return 1;
+    if (AKeyEvent_getRepeatCount(e)) return true;
+    const int b = pad || k >= AKEYCODE_BUTTON_A ? padButton(k) : -1, c = b < 0 ? macKey(k) : -1;
+    if (b >= 0) out.push_back({Note::BUTTON, b, down, {}});
+    if (c >= 0) out.push_back({Note::KEY, c, down, {}});
+    return b >= 0 || c >= 0;  // volume and the like are the system's
   }
-  if (AInputEvent_getType(e) != AINPUT_EVENT_TYPE_MOTION) return 0;
+  if (AInputEvent_getType(e) != AINPUT_EVENT_TYPE_MOTION) return false;
   if ((src & AINPUT_SOURCE_CLASS_JOYSTICK) == AINPUT_SOURCE_CLASS_JOYSTICK) {
     auto axis = [&](int a) {
       const float v = AMotionEvent_getAxisValue(e, a, 0);
       return fabsf(v) < .14f ? 0 : (v - (v > 0 ? .14f : -.14f)) / .86f;
     };
-    gwPad.on = true;
-    gwPad.lx = axis(AMOTION_EVENT_AXIS_X), gwPad.ly = -axis(AMOTION_EVENT_AXIS_Y);
-    gwPad.rx = axis(AMOTION_EVENT_AXIS_Z), gwPad.ry = axis(AMOTION_EVENT_AXIS_RZ);
-    gwPad.lt = std::max(axis(AMOTION_EVENT_AXIS_LTRIGGER), axis(AMOTION_EVENT_AXIS_BRAKE));
-    gwPad.rt = std::max(axis(AMOTION_EVENT_AXIS_RTRIGGER), axis(AMOTION_EVENT_AXIS_GAS));
     const float hx = AMotionEvent_getAxisValue(e, AMOTION_EVENT_AXIS_HAT_X, 0), hy = AMotionEvent_getAxisValue(e, AMOTION_EVENT_AXIS_HAT_Y, 0);
-    const unsigned cross = (hy < -.5f ? 1u << 10 : 0) | (hy > .5f ? 1u << 11 : 0) | (hx < -.5f ? 1u << 12 : 0) | (hx > .5f ? 1u << 13 : 0);
-    gwPad.hits |= cross & ~gwPad.buttons;
-    gwPad.buttons = (gwPad.buttons & ~(15u << 10)) | cross;
-    return 1;
+    out.push_back({Note::STICKS, 0, (hy < -.5f ? 1 << 10 : 0) | (hy > .5f ? 1 << 11 : 0) | (hx < -.5f ? 1 << 12 : 0) | (hx > .5f ? 1 << 13 : 0),
+                   {axis(AMOTION_EVENT_AXIS_X), -axis(AMOTION_EVENT_AXIS_Y), axis(AMOTION_EVENT_AXIS_Z), axis(AMOTION_EVENT_AXIS_RZ),
+                    std::max(axis(AMOTION_EVENT_AXIS_LTRIGGER), axis(AMOTION_EVENT_AXIS_BRAKE)), std::max(axis(AMOTION_EVENT_AXIS_RTRIGGER), axis(AMOTION_EVENT_AXIS_GAS))}});
+    return true;
   }
-  if (!gwFinger || !(src & AINPUT_SOURCE_CLASS_POINTER)) return 0;
+  if (!(src & AINPUT_SOURCE_CLASS_POINTER)) return false;
   const int32_t a = AMotionEvent_getAction(e), what = a & AMOTION_EVENT_ACTION_MASK;
   const size_t i = (size_t)((a & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT), n = AMotionEvent_getPointerCount(e);
-  auto tell = [&](int w, size_t k) {
-    gwFinger(w, AMotionEvent_getPointerId(e, k), AMotionEvent_getX(e, k) / (float)std::max(1, app.fullW), AMotionEvent_getY(e, k) / (float)std::max(1, app.fullH));
-  };
+  auto tell = [&](int how, size_t k) { out.push_back({Note::FINGER, AMotionEvent_getPointerId(e, k), how, {AMotionEvent_getX(e, k), AMotionEvent_getY(e, k)}}); };
   switch (what) {
     case AMOTION_EVENT_ACTION_DOWN:
     case AMOTION_EVENT_ACTION_POINTER_DOWN: tell(0, i); break;
@@ -349,7 +347,71 @@ static int32_t input(AInputEvent *e) {
       break;
     default: break;
   }
-  return 1;
+  return true;
+}
+// The thread that listens. Android calls an app dead that leaves a touch or a key unanswered for five seconds, and a step of loading can take that long on a slow
+// phone. So everything is taken out of the queue at once, and the game reads the notes when it has time.
+static void *hear(void *) {
+  ALooper *l = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+  {
+    std::lock_guard<std::mutex> g(app.m);
+    app.ear = l;
+  }
+  for (std::vector<Note> got;; got.clear()) {
+    {
+      std::lock_guard<std::mutex> g(app.m);
+      if (app.queue != app.myQueue) {
+        if (app.myQueue) AInputQueue_detachLooper(app.myQueue);
+        if (app.queue) AInputQueue_attachLooper(app.queue, l, 1, nullptr, nullptr);
+        app.myQueue = app.queue;
+        app.cv.notify_all();
+      }
+    }
+    if (app.myQueue)  // nobody else changes it
+      for (AInputEvent *e = nullptr; AInputQueue_getEvent(app.myQueue, &e) >= 0;) {
+        if (AInputQueue_preDispatchEvent(app.myQueue, e)) continue;
+        AInputQueue_finishEvent(app.myQueue, e, take(e, got));
+      }
+    if (!got.empty()) {
+      std::lock_guard<std::mutex> g(app.m);
+      for (const Note &n : got) {  // where a finger or a stick has been on its way nobody asks later on, only where it is
+        size_t i = app.notes.size();
+        auto moves = [](const Note &q) { return q.what == Note::STICKS || (q.what == Note::FINGER && q.how == 1); };
+        if (moves(n))
+          while (i > 0 && moves(app.notes[i - 1]) && (app.notes[i - 1].what != n.what || app.notes[i - 1].id != n.id)) i--;
+        if (moves(n) && i > 0 && moves(app.notes[i - 1]) && (n.what == Note::FINGER || app.notes[i - 1].how == n.how))
+          app.notes[i - 1] = n;
+        else
+          app.notes.push_back(n);
+      }
+    }
+    ALooper_pollOnce(-1, nullptr, nullptr, nullptr);
+  }
+}
+// And what comes of a note, on the game's thread.
+static void act(const Note &n) {
+  auto press = [](unsigned bits, unsigned of) {
+    gwPad.hits |= bits & ~gwPad.buttons;
+    gwPad.buttons = (gwPad.buttons & ~of) | bits;
+  };
+  switch (n.what) {
+    case Note::KEY:
+      if (app.on) app.on({GwEvent::KEY, n.id, n.how != 0, 0, 0});
+      break;
+    case Note::BUTTON:
+      gwPad.on = true;
+      press(n.how ? 1u << n.id : 0, 1u << n.id);
+      if (n.id >= 14) (n.id == 14 ? gwPad.lt : gwPad.rt) = (float)n.how;  // some only have triggers that are buttons
+      break;
+    case Note::STICKS:
+      gwPad.on = true;
+      gwPad.lx = n.v[0], gwPad.ly = n.v[1], gwPad.rx = n.v[2], gwPad.ry = n.v[3], gwPad.lt = n.v[4], gwPad.rt = n.v[5];
+      press((unsigned)n.how, 15u << 10);
+      break;
+    case Note::FINGER:
+      if (gwFinger) gwFinger(n.how, n.id, n.v[0] / (float)std::max(1, app.fullW), n.v[1] / (float)std::max(1, app.fullH));
+      break;
+  }
 }
 
 // ---- what the game asks for ------------------------------------------------------------------------------
@@ -358,21 +420,14 @@ static void sound();
 void gwPump() {
   for (;;) {
     ANativeWindow *w;
-    AInputQueue *q;
+    std::vector<Note> notes;
     bool wait, quit;
     {
       std::lock_guard<std::mutex> l(app.m);
       w = app.win;
-      q = app.queue;
+      notes.swap(app.notes);
       quit = app.quit;
       wait = !w || !app.resumed;
-    }
-    if (q != app.myQueue) {
-      if (app.myQueue) AInputQueue_detachLooper(app.myQueue);
-      if (q) AInputQueue_attachLooper(q, app.looper, 1, nullptr, nullptr);
-      std::lock_guard<std::mutex> l(app.m);
-      app.myQueue = q;
-      app.cv.notify_all();
     }
     if (app.turned.exchange(false) || w != app.mine) {
       loseWindow();
@@ -382,11 +437,7 @@ void gwPump() {
       app.cv.notify_all();
       if (app.on) app.on({GwEvent::PLACE, 0, false, 0, 0});
     }
-    if (app.myQueue)
-      for (AInputEvent *e = nullptr; AInputQueue_getEvent(app.myQueue, &e) >= 0;) {
-        if (AInputQueue_preDispatchEvent(app.myQueue, e)) continue;
-        AInputQueue_finishEvent(app.myQueue, e, input(e));
-      }
+    for (const Note &n : notes) act(n);
     if (quit) {
       if (app.on) app.on({GwEvent::CLOSE, 0, false, 0, 0});
       return;
@@ -394,7 +445,7 @@ void gwPump() {
     if (!wait) {
       app.gone = false;
       sound();
-      ALooper_pollOnce(0, nullptr, nullptr, nullptr);  // the beat of the screen; touches wait in their queue
+      ALooper_pollOnce(0, nullptr, nullptr, nullptr);  // the beat of the screen
       return;
     }
     if (!app.gone && app.on) app.on({GwEvent::AWAY, 0, false, 0, 0});
