@@ -12,6 +12,41 @@ static View from(vec3 eye, vec3 at, float fov = .8f) {
   v.eye = eye, v.at = at, v.fov = fov;
   return v;
 }
+// A place to look at something from: L metres away where nothing and nobody stands in between, with the light behind the camera if there is a choice. up: how steep
+// it looks down; it goes higher only if it must. False: there is none.
+static bool vantage(vec3 at, float L, vec3 &eye, float up = .30f, float yaw = -9) {
+  float best = -9;
+  for (float steep : {up, up + .35f, up + .9f, up + 2.2f}) {
+    for (int i = 0; i < 24; i++) {
+      const float a = i * TAU / 24;
+      const vec3 d = norm(yawDir(a) + vec3{0, steep, 0}), side = norm(cross(d, {0, 1, 0}));
+      float room = 1;
+      for (int k = 0; k < 5 && room > .97f; k++) {  // a cone, so that the picture is free as well and not only its middle
+        const vec3 e = at + d * L + side * ((k == 1 ? .16f : k == 2 ? -.16f : 0) * L) + vec3{0, (k == 3 ? .10f : k == 4 ? -.07f : 0) * L, 0}, r = norm(e - at);
+        const float l = len(e - at);
+        room = std::min(room, std::min(W.sight(at, r, l + .3f, true), carsRay(at, r, l + .3f)) / l);
+      }
+      if (room < .97f) continue;
+      const vec3 e = at + d * L;
+      for (const auto &n : life.npc)
+        if (n.on)
+          if (const vec3 h = n.p + vec3{0, clampf(e.y - n.p.y, .2f, 1.7f), 0}; len(h - e) < 1.2f || (len(h - at) > .7f && len(cross(h - at, d)) < .45f && dot(h - at, d) > 0 && dot(h - at, d) < L)) room = 0;
+      if (room < .97f) continue;
+      const float score = 1 - 2 * (steep - up) + .5f * dot(norm(flat(d)), norm(flat(R.sun))) + (yaw > -8 ? .8f * cosf(a - yaw) : 0);
+      if (score > best) best = score, eye = e;
+    }
+    if (best > -9) return true;
+  }
+  return false;
+}
+// The world alone, without anything of the interface.
+static void bare(const std::string &name, int warm = 2) {
+  if (!scr.w) return;
+  R.scale = 1, R.budget = 1e9f, game.plain = true;
+  for (int k = 0; k < warm; k++) game.draw(seen, 1 / 60.f, scr.fb, scr.w, scr.h, 1);
+  game.plain = false;
+  grab(name);
+}
 // A car after a crash at several speeds: as the player sees it, and the dented side from close by.
 static void wreck(int kind, float only) {
   for (float kmh : {45.f, 80.f, 130.f}) {

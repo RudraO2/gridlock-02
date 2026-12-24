@@ -15,6 +15,7 @@ static void quiet() {  // nobody about but the player; it is a dry day
   for (auto &a : missions.host) a.on = false;
   for (auto &n : life.npc) n.on = false;
   for (auto &n : police.a) n.on = false;
+  fires.clear(), fires.scar.clear(), fx.hearth.clear();
   gEnv.hour = 14;
   gEnv.rain = gEnv.wet = gEnv.fog = gEnv.rate = 0;
   hero.dead = hero.busted = false;

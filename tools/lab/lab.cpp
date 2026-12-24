@@ -12,6 +12,7 @@
 #include "see.inc"
 #include "story.inc"
 #include "zoo.inc"
+#include "fire.inc"
 #include "suite.inc"
 
 namespace lab {
@@ -29,7 +30,7 @@ static const struct Test {
   std::function<int(const Args &)> run;
 } TESTS[] = {
     // held against limits
-    {"suite", "[story road crash kerb feet arms law town cost smooth map save sound models zoo eyes]", false, [](const Args &q) { return suite(q.n - 2, q.a + 2); }},
+    {"suite", "[story road crash kerb feet arms law town cost smooth map save sound models zoo fire eyes]", false, [](const Args &q) { return suite(q.n - 2, q.a + 2); }},
     // driving
     {"drive", "[kind]", false, [](const Args &q) { const int k = q.whole(2, -1); return drive(k < 0 ? 0 : k, k < 0 ? VK_SPORTBIKE : k + 1), 0; }},
     {"crash", "", false, [](const Args &) { return crash(), 0; }},
@@ -72,6 +73,9 @@ static const struct Test {
     {"zooround", "[hour]", true, [](const Args &q) { return zooRound(q.num(2, 15)), 0; }},
     {"zooleash", "[hour]", true, [](const Args &q) { return zooLeash(q.num(2, 11)), 0; }},
     {"zooeyes", "[hour]", true, [](const Args &q) { return zooEyes(q.num(2, 22)), 0; }},
+    // fire
+    {"burn", "[hour] [scene] [rain]", true, [](const Args &q) { return burn(q.num(2, 15), q.whole(3, -1), q.num(4, 0)), 0; }},
+    {"singe", "[hour]", true, [](const Args &q) { return singe(q.num(2, 15)), 0; }},
     // sound
     {"hear-guns", "", false, [](const Args &) { return hearGuns(), 0; }},
     {"hear-car", "[kind]", false, [](const Args &q) { return hearCar(q.whole(2, VK_SEDAN)), 0; }},

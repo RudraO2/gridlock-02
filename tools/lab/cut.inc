@@ -11,7 +11,7 @@ static void freshShaders() {
   fclose(f);
   all.erase(std::remove(all.begin(), all.end(), '\r'), all.end());
 #define X(n) {#n, &n}
-  static struct { const char *name, **at; } K[] = {X(GLSL_COMMON), X(VS_SCENE), X(LEAF_GLSL), X(FS_SCENE), X(FS_DEPTH), X(VS_FULL), X(FS_SKY), X(VS_PART), X(FS_PART), X(VS_RAIN), X(FS_RAIN), X(FS_SSR), X(FS_SSRAVG),
+  static struct { const char *name, **at; } K[] = {X(GLSL_COMMON), X(VS_SCENE), X(BURN_GLSL), X(LEAF_GLSL), X(FS_SCENE), X(FS_DEPTH), X(VS_FULL), X(FS_SKY), X(VS_PART), X(FS_PART), X(VS_RAIN), X(FS_RAIN), X(FS_SSR), X(FS_SSRAVG),
                                                    X(FS_SSRMIX), X(FS_AIR), X(VS_HALO), X(FS_HALO), X(FS_RESOLVE), X(FS_METER), X(FS_AO), X(FS_BLUR), X(FS_DOWN), X(FS_UP), X(FS_POST)};
 #undef X
   static std::list<std::string> keep;

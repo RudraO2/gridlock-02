@@ -310,9 +310,10 @@ static void partArms() {
     court.must(cars.v[i].wrecked || cars.v[i].health <= 0, "and burns");
   }
   v = victims(.6f, 9);
-  arsenal.fires.clear();
+  fires.clear();
   arsenal.smash({940, .1f, -300}, 0);
-  court.least("a broken bottle, pools of fire", (float)arsenal.fires.size(), 3);
+  run(.4f);
+  court.least("a broken bottle, squares of burning ground", (float)fires.burning, 5);
   run(4);
   court.most("in the fire for four seconds: health left", life.npc[v.first].hp, .3f);
   court.least("9 m from the fire: health left", life.npc[v.second].hp, .9f);
@@ -564,6 +565,57 @@ static void partZoo() {
     q.on = false;
   }
 }
+// ---- fire: it takes what burns, leaves what does not, and always comes to an end ----------------
+static void partFire() {
+  const vec3 lawn{663, 0, -950}, street{796, 0, 640};
+  {
+    const Burnt o = burnDown(lawn, 0, 1, 120);
+    court.want("a bottle on dry grass, squares burnt", (float)o.all, 35, 210);
+    court.want("a bottle on dry grass, seconds until it is out", o.out, 15, 80, " s");
+    court.want("a bottle on dry grass, how far it came", o.far, 5, 26, " m");
+  }
+  {
+    const Burnt o = burnDown(lawn, 1, 1, 60);
+    court.most("a bottle on wet grass in the rain, squares burnt", (float)o.all, 24);
+    court.most("a bottle on wet grass in the rain, seconds until it is out", o.out, 14, " s");
+  }
+  {
+    const Burnt o = burnDown(street, 0, 1, 60);
+    court.most("a bottle on asphalt, squares burnt", (float)o.all, 16);
+    court.want("a bottle on asphalt, seconds until it is out", o.out, 7, 14, " s");
+    court.most("a bottle on asphalt, how far it came", o.far, 2.8f, " m");
+  }
+  {  // the worst he can do: a park, and all he carries thrown into it
+    const Burnt o = burnDown(lawn, 0, 20, 200);
+    court.want("twenty bottles, squares that burn at once", (float)o.most, 110, (float)Fires::MOST + 1);
+    court.most("twenty bottles, squares burnt", (float)o.all, 900);
+    court.most("twenty bottles, seconds until it is out", o.out, 110, " s");
+    court.most("twenty bottles, one tick", o.tick, .10f * slowness(), " ms");
+    court.most("twenty bottles, one picture", o.quads, 1.6f * slowness(), " ms");
+    court.most("twenty bottles, particles", (float)o.parts, 2600);
+  }
+  for (float d : {.6f, 1.9f}) {  // somebody in the middle of it, and somebody at its edge
+    int dead = 0, caught = 0, rolled = 0;
+    float ran = 0;
+    for (int n = 0; n < 10; n++) {
+      const Singed o = singed(d, n);
+      dead += o.left <= 0, caught += o.caught, rolled += o.rolled, ran += o.ran / 10;
+    }
+    const std::string n = fmt("ten people %.1f m from a bottle, ", d);
+    court.want(n + "dead", (float)dead, d < 1 ? 3 : 0, d < 1 ? 10 : 4);
+    court.want(n + "whose clothes burnt", (float)caught, d < 1 ? 9 : 1, 10);
+    court.least(n + "who threw themselves down and rolled", (float)rolled, d < 1 ? 1 : 2);
+    court.least(n + "how far they ran", ran, 4, " m");
+  }
+  court.want("a car a bottle breaks on, seconds until it burns", toCar(.1f), 3, 8, " s");
+  court.want("a car one metre from a bottle", toCar(1), 5, 14, " s");
+  court.least("a car three metres from a bottle, seconds until it burns (99: never)", toCar(3), 90, " s");
+  {
+    float tank = 0;
+    court.want("flames along a trail of petrol", trailSpeed(tank), 2.5f, 9, " m/s");
+    court.want("from there until the car that leaks is on fire", tank, .8f, 6, " s");
+  }
+}
 // ---- pictures (LAB_SEE=1): drawn by Mesa, not black, not burnt out, no error of the driver ------
 static void partEyes() {
   if (!scr.w) return court.must(true, "no pictures without LAB_SEE=1");
@@ -596,6 +648,7 @@ static const struct Part {
     {"sound", partSound},
     {"models", partModels},
     {"zoo", partZoo},
+    {"fire", partFire},
     {"eyes", partEyes},
 };
 static int suite(int n, char **want) {
