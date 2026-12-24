@@ -509,7 +509,8 @@ enum Mat : uint8_t {
   M_FACADE,
   M_SCREEN,  // see the renderer notes: M_FACADE and M_CURTAIN draw a whole wall of windows on one quad, M_SCREEN is a moving video billboard
   M_LENS,    // the glass of a vehicle's lamps
-  M_FUR      // the coat of an animal, its eyes, nose and horn
+  M_FUR,     // the coat of an animal, its eyes, nose and horn
+  M_HULL     // the painted plates of a ship: uv in metres along it and up; param: the height of its deck above the water, twenty-fifths of a metre
 };
 
 static const int LX = 7, LY = 3, LZ = 4, LN = LX * LY * LZ;  // soft-body lattice: nodes along the length, height and width of a vehicle
@@ -1402,6 +1403,14 @@ void main(){
   if(id==0&&par>.9){ ao=.30; emi*=mix(1.,.40,uPal[16].w); }      // the room of a shop: little of the sky gets in, and by day its lamps are weak beside the street
   else if(id==7){                                // metal; param = bare metal amount
     metal=par; float s=ns(uv*vec2(.7,3.)); rough=clamp(rough*(.75+.5*s),.05,1.); alb*=.82+.3*s; float rust=smoothstep(.60,.86,ns(uv*vec2(.37,.21)+vP.zx*.043)*.65+ns(uv*vec2(1.9,.55))*.45)*(1.-par); alb=mix(desat(alb,.82)*mix(.92,1.,par),vec3(.16,.075,.035),rust*.40); clear=(1.-par)*.35*(1.-rust);
+  } else if(id==33){                               // a ship's side: plates in staggered rows, dented between the ribs behind them, rust that runs down from the scuppers, and the line where the water stands
+    float hw=vP.y+2.2,yd=par*25.,st=floor(hw/2.3),px=uv.x/9.+h11(st+3.)*.8,b=ns(uv*vec2(.05,.09)),d=nsl(uv*vec2(.31,.23),0.); vec2 id2=vec2(floor(px),st);
+    alb*=(.93+.12*h21(id2))*(.88+.24*b); float seam=max(pline(hw/2.3,.0045,f2.y/2.3),pline(px,.0012,f2.x/9.)); alb*=1.-.28*seam;
+    float ch=uv.x/6.7,ci=floor(ch),wob=(ns(uv*vec2(.11,.035))-.5)*.5,sx=(fract(ch)-.5)*6.7-(h11(ci)-.5)*4.6+wob,len=(.18+.55*h11(ci+3.3))*yd,t=(yd-.9*h11(ci*3.1)-hw)/len,wd=mix(.06,.42,clamp(t,0.,1.)),
+      ru=step(.42,h11(ci+9.))*(1.-smoothstep(wd*.3,wd+f2.x,abs(sx)))*smoothstep(-.02,.02,t)*pow(max(1.-t,0.),1.2)*(.35+1.1*ns(uv*vec2(1.7,.07)));
+    ru=max(ru,seam*smoothstep(.55,.80,ns(uv*vec2(.06,.13)))*.7); alb=mix(alb,mix(vec3(.21,.085,.035),vec3(.11,.055,.035),d),clamp(ru,0.,1.)*.72);
+    float wl=hw+(ns(uv*vec2(.17,.4))-.5)*.30; alb=mix(alb,mix(vec3(.045,.058,.040),vec3(.10,.10,.085),d),smoothstep(.75,.25,wl)*.85); alb=mix(alb,vec3(.34,.34,.31),bar(wl,.86,.07,f2.y+.05)*.35*b*2.);      // weed below, a crust of salt above it
+    rough=clamp(rough*(.85+.4*b)+.35*ru,.05,1.); clear=.30*(1.-ru); if(hi){ float rb=abs(sin(uv.x*4.1888)),rh=abs(sin(hw*1.3659)); bh=(rb*rh*(.35+1.3*b)-seam*.35)*close; bk=.006; }
   } else if(id==8||id==9){                         // planks / skate-lite plywood
     // wood. The parameter says how it was cut: 0 planks, .2 staves of a barrel, .35 one piece, .5 the boards of an old deck, greyed by the weather, .6 a pole, 1 bark
     if(id==8&&par>.9){ float br=ns(uv*vec2(1.7,.30)); alb*=.45+1.0*br; rough=.95; if(hi) { bh=br*close; bk=.010; }; if(uBurntN>0) alb*=mix(1.,.14+.10*br,burntAt(vP,vec2(.55,.8))); }      // bark: furrows running up the trunk; black where the tree has burnt
@@ -23176,19 +23185,25 @@ struct Kit {
     m.quad(c - n, d - n, d, c);
     m.quad(d - n, a - n, a, d);
   }
+  // The coordinates of pane k of M_WINDOW, whatever its size: the shader draws curtains, shades and the room for an opening in the middle of a cell of 3.1 by 3.3 metres. k may
+  // be any number; far from zero a coordinate gets too coarse for the folds of a curtain.
+  static vec4 paneUV(int k, int storey = 0) {
+    const float u = (k & 127) * 3.1f + 1.55f, v = (storey & 7) * 3.3f;
+    return {u - .686f, v + .9f, u + .686f, v + 2.7f};
+  }
   // Rows of windows on a wall. o: bottom left, r: along it, n: out of it.
   void panes(vec3 o, vec3 r, vec3 n, float w, int nx, int ny, float ww, float wh, float y0, float fh, int seed, unsigned trim = 0) {
     MB m = facade(o, r, n);
     float bw = w / std::max(1, nx);
     for (int j = 0; j < ny; j++)
       for (int i = 0; i < nx; i++) {
-        float x = i * bw + (bw - ww) * .5f, y = y0 + j * fh, u = i * 3.1f + (3.1f - ww) * .5f + seed * 31.f;
+        float x = i * bw + (bw - ww) * .5f, y = y0 + j * fh;
         if (trim) {
           m.st = S(trim, M_WOOD, .7f, 0, .1f);
           m.bbox({x - .1f, y - .12f, 0}, {x + ww + .1f, y + wh + .1f, .04f}, 16);
         }
         m.st = S(0xffffff, M_WINDOW, .1f);
-        m.quadUV({x, y, .045f}, {x + ww, y, .045f}, {x + ww, y + wh, .045f}, {x, y + wh, .045f}, {u, y, u + ww, y + wh});
+        m.quadUV({x, y, .045f}, {x + ww, y, .045f}, {x + ww, y + wh, .045f}, {x, y + wh, .045f}, paneUV(seed * 10 + i, j));
       }
   }
   // Ship's hull, stern at local x = 0 and bow at x = L; heights are the world's. Red below the waterline.
@@ -23199,9 +23214,10 @@ struct Kit {
       return vec3{t * (L - rake * (1 - v)), lerp(WATER_Y - 1.4f, yd + sheer * t * t, v), s * std::max(w, .04f)};
     };
     float vw = (1.4f + .45f) / (yd - WATER_Y + 1.4f);
+    paint.mat = M_HULL, paint.param = std::min(1.f, (yd - WATER_Y) / 25);
     for (float s : {-1.f, 1.f})
       for (int k = 0; k < 2; k++) {
-        m.st = k ? paint : S(boot, M_METAL, .6f);
+        m.st = k ? paint : S(boot, M_HULL, .7f, 0, paint.param);
         float a = k ? vw : 0, b = k ? 1.f : vw;
         patch(m, n, k ? 3 : 1, [&](float u, float v) { return P(s > 0 ? u : 1 - u, lerp(a, b, v), s); }, {0, 0, L, yd});
       }
@@ -25928,7 +25944,7 @@ struct Kit {
       q.st = S(dc[r.i(5)], M_PLAIN, .5f);
       q.bbox({0, 0, .05f}, {1, 2.15f, .08f}, 16);
       q.st = S(0xffffff, M_WINDOW, .1f);
-      q.quadUV({.25f, 1.3f, .085f}, {.75f, 1.3f, .085f}, {.75f, 1.95f, .085f}, {.25f, 1.95f, .085f}, {seed * 5.f, 1, seed * 5.f + .5f, 1.6f});
+      q.quadUV({.25f, 1.3f, .085f}, {.75f, 1.3f, .085f}, {.75f, 1.95f, .085f}, {.25f, 1.95f, .085f}, paneUV(seed * 5));
       q.st = S(0xffe0b0, M_GLOW, .5f, .35f);
       q.box({1.3f, 1.95f, .1f}, {.05f, .09f, .05f});
       if (brick) {
@@ -25944,7 +25960,7 @@ struct Kit {
       m.st = S(wall, M_PLAIN, .7f);
       m.bbox({-d * .32f, h, -1.3f}, {-.9f, h + 1.7f, 1.3f}, 4);
       m.st = S(0xffffff, M_WINDOW, .1f);
-      m.quadUV({-.88f, h + .5f, .6f}, {-.88f, h + .5f, -.6f}, {-.88f, h + 1.5f, -.6f}, {-.88f, h + 1.5f, .6f}, {seed * 2.f, .9f, seed * 2.f + 1.2f, 1.9f});
+      m.quadUV({-.88f, h + .5f, .6f}, {-.88f, h + .5f, -.6f}, {-.88f, h + 1.5f, -.6f}, {-.88f, h + 1.5f, .6f}, paneUV(seed * 5 + 2));
       roof2(m, -d * .45f, -.9f, -1.3f, 1.3f, h + 1.7f, .8f, true, .2f, S(rc, M_ROOF, .95f));
     }
     if (type == 4) {
