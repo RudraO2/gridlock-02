@@ -176,12 +176,26 @@ def one(job):
     return name, stage, p.returncode, p.stderr.replace(f, name + "." + stage), size, code
 
 
+def swallowed(src):
+    """Comments that have code in them. The shaders have long lines: a // put into the middle of one silently switches off all that follows it there."""
+    out = []
+    for name, code in src.items():
+        for line in code.splitlines():
+            note = line.partition("//")[2]
+            if re.search(r"\b[\w.]+\s*[-+*/]?=\s*[^=;]+;|\b(return|discard|break|continue)\b[^.]*;|[{}]", note):
+                out.append((name, note.strip()))
+    return out
+
+
 def main():
     text = open(sys.argv[1], encoding="utf-8", newline="").read().replace("\r\n", "\n")
     want = sys.argv[2] if len(sys.argv) > 2 else ""
     src = strings(text)
     progs = programs(text, src)
     bad = 0
+    for name, note in swallowed(src):
+        print(f"{name}: a comment swallows code: // {note[:200]}")
+        bad += 1
     keep = os.environ.get("GLSL_KEEP")
     with tempfile.TemporaryDirectory() as t:
         tmp = keep or t
