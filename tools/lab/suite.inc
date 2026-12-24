@@ -668,6 +668,26 @@ static void partZoo() {
     court.most("he stands still: a tame cat 6 m away is at his feet after", t, 14, " s");
     q.on = false;
   }
+  {  // the bear warns before it strikes, and whoever takes the hint is left alone
+    const BearTale go = bearTale(false), stay = bearTale(true);
+    court.most("a bear 11 m away stands up after", std::max(go.rears, stay.rears), 8, " s");
+    court.must(go.rush > 98 && go.hits > 98 && go.near_ > 6, fmt("he turns round: the bear lets him go (rush after %.1f s, blow after %.1f, 99: never; it came as near as %.1f m)", go.rush, go.hits, go.near_));
+    court.must(stay.rears < stay.rush && stay.rush < stay.hits && stay.hits < 20, fmt("he stays: it stands up, rushes, strikes, in this order (%.1f, %.1f, %.1f s)", stay.rears, stay.rush, stay.hits));
+    court.least("he stays: what is left of him after one blow", stay.hp, .5f);
+    court.least("and then it goes its way", stay.rest, 12, " m");
+  }
+  {  // a herd beside the mountain road and a car
+    float room = 99, all = 0;
+    std::string who;
+    const float fast[] = {40, 80, 120, 160};
+    for (int k = 0; k < 8; k++) {
+      const Crossing o = crossing(fast[k % 4], k % 5);
+      if (o.room < room) room = o.room, who = o.who;
+      all += o.together / 8;
+    }
+    court.least("cars at 40 to 160 km/h past a herd of deer, room left (" + who + ")", room, .4f, " m");
+    court.least("share of a herd that runs within a second after a shot", all, .85f);
+  }
 }
 // ---- fire: it takes what burns, leaves what does not, and always comes to an end ----------------
 static void partFire() {

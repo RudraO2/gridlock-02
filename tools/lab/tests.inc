@@ -519,6 +519,7 @@ static void why(float kmh) {
 
 // ---- what a gun does -------------------------------------------------------------------
 static void look(vec3 p) {  // the view turns to p at once
+  if (len(player.camEye - hero.p) > 25) player.camEye = hero.p + vec3{0, 1.7f, 0};  // ticks alone leave the eye where he was before he was set down here
   const vec3 d = norm(p - player.camEye);
   player.camDir = d;
   mcam.yaw = atan2f(d.z, d.x);

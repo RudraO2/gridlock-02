@@ -42912,7 +42912,7 @@ static Skel npcSkel(const NpcS &n, const Look &l, const Snap &s) {
 //     is section 26.
 // ============================================================================
 
-enum BeastKind { AN_CAT, AN_DOG, AN_SQUIRREL, AN_RAT, AN_RACCOON, AN_FOX, AN_RABBIT, AN_DEER, AN_HORSE, AN_FEET, AN_DUCK = AN_FEET, AN_GOOSE, AN_SWAN, AN_CROW, AN_HAWK, AN_N };
+enum BeastKind { AN_CAT, AN_DOG, AN_SQUIRREL, AN_RAT, AN_RACCOON, AN_FOX, AN_RABBIT, AN_DEER, AN_HORSE, AN_BEAR, AN_FEET, AN_DUCK = AN_FEET, AN_GOOSE, AN_SWAN, AN_CROW, AN_HAWK, AN_TURKEY, AN_HERON, AN_OWL, AN_N };
 enum BeastPose {
   BP_GO,       // on its legs: stands, or walks, trots and gallops, as its speed says
   BP_SIT,
@@ -43068,6 +43068,17 @@ static const Build BEAST[AN_FEET] = {
       {1.020f, 1.635f, .190f, .200f, .108f}, {1.130f, 1.757f, .160f, .165f, .094f}, {1.205f, 1.835f, .130f, .130f, .084f}},
      {{-.060f, .020f, .080f, .100f, .070f}, {.000f, .030f, .105f, .130f, .085f}, {.080f, .030f, .110f, .140f, .095f}, {.170f, .020f, .100f, .135f, .095f},
       {.270f, .010f, .085f, .110f, .080f}, {.370f, .000f, .072f, .085f, .066f}, {.460f, -.005f, .068f, .075f, .062f}, {.530f, -.010f, .060f, .065f, .060f}, {.575f, -.015f, .035f, .040f, .040f}}},
+    {"bear", -.470f, .695f, .172f, .405f, .610f, .180f, {.310f, .312f, .092f, .046f}, {.326f, .326f, .190f, .050f}, .72f, .42f, .16f,
+     .190f, .082f, .185f, .06f, -.22f, -.255f, .020f, .100f, 3.90f, -.05f, {.052f, .054f, .048f, .042f, .032f, .012f},
+     {.030f, .142f, .118f, .094f, .136f, 1.60f, .46f, 1}, {.1880f, .86f}, .0120f, .0290f, {.168f, .062f, .084f}, false, false,
+     {{.172f, .108f}, {.150f, .104f}, {.112f, .092f}, {.092f, .082f}, {.074f, .072f}, {.062f, .076f}, {.056f, .084f}},
+     {{.245f, .138f}, {.212f, .130f}, {.146f, .104f}, {.104f, .088f}, {.080f, .076f}, {.066f, .080f}, {.058f, .086f}},
+     11, 9, 9,
+     {{-.752f, .700f, .060f, .080f, .070f}, {-.712f, .704f, .165f, .195f, .175f}, {-.610f, .710f, .242f, .262f, .254f}, {-.430f, .712f, .266f, .296f, .292f},
+      {-.200f, .694f, .244f, .312f, .306f}, {.030f, .674f, .232f, .320f, .306f}, {.240f, .664f, .252f, .306f, .292f}, {.400f, .656f, .260f, .276f, .266f},
+      {.545f, .654f, .230f, .236f, .230f}, {.655f, .666f, .194f, .200f, .198f}, {.765f, .690f, .132f, .134f, .142f}},
+     {{-.085f, .004f, .126f, .130f, .146f}, {.000f, .024f, .150f, .144f, .172f}, {.070f, .030f, .150f, .146f, .186f}, {.130f, .020f, .132f, .142f, .170f},
+      {.180f, .000f, .104f, .126f, .134f}, {.232f, -.020f, .082f, .102f, .100f}, {.290f, -.030f, .072f, .086f, .084f}, {.342f, -.034f, .060f, .072f, .072f}, {.366f, -.034f, .040f, .050f, .052f}}}
 };
 // Bones. A leg has four: upper, lower, foot, toes. Legs: fore left, fore right, hind left, hind right.
 enum Bone { BO_HIP, BO_LOIN, BO_CHEST, BO_NECK, BO_HEAD, BO_EAR, BO_TAIL = BO_EAR + 2, BO_LEG = BO_TAIL + 5, BO_N = BO_LEG + 16 };
@@ -43332,6 +43343,12 @@ static Stance posed(const Build &k, int kind, int pose, float t, float at, float
       hinds(.06f);
       s.neck = .95f, s.head = k.headA - .12f + 2 * nib, s.ear = -1;
       if (kind != AN_SQUIRREL) s.tail = 3.05f, s.curl = 0;
+      if (kind == AN_BEAR) {  // it stands up to its full height, forepaws hanging before its chest, and looks down at whoever is there
+        s.y = -drop * .22f, s.pitch = 1.22f + .03f * sinf(t * 1.9f), s.bend = .12f;
+        for (int i = 0; i < 2; i++) s.foot[i] = {k.hipX + T * .62f, k.hipY + T * .56f + .03f * sinf(t * 2.3f + i), k.shZ * (i ? 1.15f : -1.15f)}, s.heel[i] = -1.1f, s.toe[i] = -1.3f;
+        hinds(.02f);
+        s.neck = .62f, s.head = k.headA - .05f + .06f * sinf(t * 1.3f);
+      }
       break;
     }
     case BP_LEAP: {  // t: 0 off the ground .. 1 about to land
@@ -43362,7 +43379,8 @@ static Stance posed(const Build &k, int kind, int pose, float t, float at, float
     } else if (kind == AN_DOG)
       s.tail = lerp(s.tail, 2.55f, .75f * smooth(.1f, .8f, v)), s.curl = lerp(s.curl, -.14f, smooth(.1f, .8f, v));
     if (kind == AN_SQUIRREL && v > .1f) s.tail = lerp(s.tail, 2.9f, smooth(.1f, 1, v)), s.curl = lerp(s.curl, -.02f, smooth(.1f, 1, v));
-    s.tail = lerp(s.tail, k.hoof ? 3.9f : 3.2f, fast), s.curl = lerp(s.curl, -.03f, fast);
+    s.tail = lerp(s.tail, kind == AN_DEER ? 1.95f : k.hoof ? 3.9f : 3.2f, fast), s.curl = lerp(s.curl, -.03f, fast);
+    if (kind == AN_DEER) s.puff = lerp(1.f, 1.45f, fast);  // a white flag: the others follow it
     s.sway += (k.hoof ? .10f * sinf(t * .8f) : .16f * sinf(t * 1.3f)) * (1 - fast) + .10f * sinf(at * TAU) * (1 - fast);
     if (kind == AN_DOG) s.sway += .30f * sinf(t * 9) * (1 - fast);
   }
@@ -43796,7 +43814,7 @@ struct Coat {
     return *this;
   }
 };
-static const int COATS[AN_FEET] = {9, 7, 3, 2, 1, 1, 2, 2, 5};
+static const int COATS[AN_FEET] = {9, 7, 3, 2, 1, 1, 2, 2, 5, 2};
 static Coat coatOf(int kind, int id) {
   Coat c;
   const int n = id % COATS[kind];
@@ -43856,6 +43874,10 @@ static Coat coatOf(int kind, int id) {
     case AN_DEER:
       all(n ? 0x564738 : 0x5f4c37, n ? 0x65543f : 0x705a42, 0xc4b8a6, FP_PLAIN), c.on({Z_MUZZLE}, 0x5a4a3a).on({Z_MASK}, 0x97805f).on({Z_CHIN, Z_UNDER, Z_EARIN}, 0xd6cdbd).on({Z_CHEST}, 0x8a7356);
       c.on({Z_HORN}, 0x4a3f33).on({Z_EYE}, 0x0f0a07).on({Z_TIP}, 0xd6cdbd);
+      break;
+    case AN_BEAR:
+      all(n ? 0x3e2a1c : 0x211d1a, n ? 0x38261a : 0x1b1815, n ? 0x2e2017 : 0x171411, FP_PLAIN), c.on({Z_MUZZLE}, n ? 0x5e4a38 : 0x504338).on({Z_CHIN}, 0x3e342c).on({Z_EARIN}, 0x2a2420).on({Z_EYE}, 0x120b07);
+      if (id & 6) c.pale({Z_CHEST}, .30f);
       break;
     default: {
       static const unsigned H[5][2] = {{0x4a2c1a, 0x15110f}, {0x9a948a, 0x6f6a63}, {0x1b1715, 0x141110}, {0x6a3b1f, 0x6e4022}, {0x5a4030, 0xb8ab93}};
@@ -43918,7 +43940,10 @@ static const Plumage FOWL[AN_N - AN_FEET] = {{"duck", .34f, 1, 1, .115f, .024f, 
                                              {"goose", .56f, .95f, .92f, .330f, .027f, .034f, .055f, .014f, .78f, .21f, .115f, .12f},
                                              {"swan", .90f, 1.02f, .98f, .720f, .042f, .046f, .090f, .019f, 1.10f, .30f, .13f, .16f},
                                              {"crow", .27f, .86f, .86f, .050f, .024f, .027f, .050f, .009f, .44f, .15f, .060f, .15f},
-                                             {"hawk", .34f, .98f, .95f, .035f, .032f, .034f, .024f, .009f, .62f, .20f, .070f, .19f}};
+                                             {"hawk", .34f, .98f, .95f, .035f, .032f, .034f, .024f, .009f, .62f, .20f, .070f, .19f},
+                                             {"turkey", .62f, 1.12f, 1.0f, .230f, .022f, .029f, .034f, .010f, .62f, .26f, .230f, .34f},
+                                             {"heron", .50f, .74f, .62f, .480f, .018f, .028f, .125f, .008f, .94f, .24f, .420f, .12f},
+                                             {"owl", .38f, 1.16f, 1.12f, .020f, .070f, .084f, .030f, .012f, .62f, .24f, .085f, .15f}};
 struct Feathers {
   vec3 back, flank, chest, belly, neck, head, bill, tail, wing, tip, leg, ring;
 };
@@ -43938,6 +43963,9 @@ static Feathers feathersOf(int kind, int id) {
     case AN_GOOSE: all(0x5f5344, 0x7a6d5a), f.neck = f.head = rgb(0x141210), f.ring = rgb(0xb0a48f), f.chest = rgb(0xa09580), f.belly = rgb(0xd0cabb), f.bill = f.leg = rgb(0x1a1816), f.tail = rgb(0x1c1916); break;
     case AN_SWAN: all(0xdcd9d0, 0xe0ddd4), f.bill = rgb(0xb8602a), f.leg = rgb(0x24221f); break;
     case AN_CROW: all(0x121216, 0x151518), f.bill = f.leg = rgb(0x17171a); break;
+    case AN_TURKEY: all(0x281d15, 0x32251a), f.head = rgb(0x4c5560), f.neck = rgb(id % 3 ? 0x3a2826 : 0x4c1e1a), f.ring = f.chest = rgb(0x1e1713), f.belly = rgb(0x261d17), f.bill = rgb(0x6e6448), f.tail = rgb(0x4e321e), f.tip = rgb(0x3c362f), f.leg = rgb(0x48342e); break;
+    case AN_HERON: all(0x6a7680, 0x8a949a), f.head = rgb(0xd8dad6), f.neck = rgb(0x9a9a94), f.ring = f.chest = rgb(0xa8aaa4), f.belly = rgb(0x4a5058), f.bill = rgb(0xb89a3a), f.tip = rgb(0x30363e), f.leg = rgb(0x4a4438); break;
+    case AN_OWL: all(0x3a3026, 0x6a5c49), f.head = f.neck = f.ring = rgb(0x4c4034), f.chest = rgb(0x7a6c58), f.belly = rgb(0x80725e), f.bill = rgb(0x2a2824), f.tip = rgb(0x2c241d), f.leg = rgb(0x8a7c66); break;
     default: all(0x4a3626, 0xb8a78c), f.head = f.neck = f.ring = rgb(0x5a4230), f.chest = rgb(0x9a7f60), f.tail = rgb(0x8a4426), f.bill = rgb(0x33302c), f.leg = rgb(0xb8942e), f.tip = rgb(0x2c211a);
   }
   return f;
@@ -43947,7 +43975,7 @@ static void drawFowl(MB &b, const BeastS &q, bool fine) {
   const Feathers c = feathersOf(q.kind, q.coat);
   const float L = k.L, w = sat(q.wing), t = q.t, H = L * k.high, W_ = L * k.wide, big = L > .5f ? 1.f : 0.f;
   const bool afloat = q.prop == 1, foot = !afloat && w < .5f, dab = q.pose == BP_FEED && afloat && q.kind == AN_DUCK;
-  const float hip = foot ? k.leg + H * .15f : H * .115f, up = dab ? smooth(0, .5f, t) * smooth(3.4f, 2.8f, fmodf(t, 5)) : 0, tilt = q.pitch + (foot ? q.kind >= AN_CROW ? .42f : .12f : 0) * (1 - w) - 1.25f * up;
+  const float hip = foot ? k.leg + H * .15f : H * .115f, up = dab ? smooth(0, .5f, t) * smooth(3.4f, 2.8f, fmodf(t, 5)) : 0, tilt = q.pitch + (foot ? q.kind == AN_OWL ? 1.18f : q.kind >= AN_CROW ? .42f : .12f : 0) * (1 - w) - 1.25f * up;
   b.X = mAt(q.p + vec3{0, hip + (afloat ? .010f * sinf(t * 1.7f + q.id) : 0) - up * L * .10f, 0}, q.yaw) * mQuat(qaxis({0, 0, 1}, tilt));
   if (w > .5f && q.look != 0) b.X = b.X * mQuat(qaxis({1, 0, 0}, q.look * .8f));  // it banks
   const int seg = fine ? 12 : 6;
@@ -43984,8 +44012,8 @@ static void drawFowl(MB &b, const BeastS &q, bool fine) {
     nk[i] = {p, norm(cross(sd, dn)) * r, sd * r, s < .16f ? c.chest : s < .34f ? c.ring : c.neck, M_FUR, 0};
   }
   b.st = S(c.neck, M_FUR, 0, 0, 0);
-  b.loft(nk, N + 1, fine ? 9 : 5, false);
-  const float hy = q.look * .7f * (1 - w) + (nap || preen ? 2.6f * smooth(0, 1.2f, t) : 0), hp = (feed ? -.95f * smooth(0, .8f, t) : 0) + (preen ? -.4f + .2f * sinf(t * 9) : 0) + q.nod * .6f;
+  if (k.neck > .03f) b.loft(nk, N + 1, fine ? 9 : 5, false);  // an owl has none to speak of
+  const float hy = q.look * (q.kind == AN_OWL ? 1.f : .7f) * (1 - w) + (nap || preen ? 2.6f * smooth(0, 1.2f, t) : 0), hp = (feed ? -.95f * smooth(0, .8f, t) : 0) + (preen ? -.4f + .2f * sinf(t * 9) : 0) + q.nod * .6f - (q.kind == AN_OWL ? tilt : 0);
   const vec3 f = norm(vec3{cosf(hp) * cosf(hy), sinf(hp), cosf(hp) * sinf(hy)}), sd = norm(vec3{-f.z, 0, f.x}), uv_ = cross(sd, f);
   const float h = k.head;
   auto at = [&](float x, float y, float z) { return p + f * x + uv_ * y + sd * z; };
@@ -44003,7 +44031,15 @@ static void drawFowl(MB &b, const BeastS &q, bool fine) {
   b.loft(bill, 3, fine ? 8 : 4);
   if (fine) {
     b.st = S(0x0c0a09, M_PLAIN, .15f);
-    for (float s : {-1.f, 1.f}) b.ball(at(h * .35f, h * .28f, s * h * .66f), {h * .17f, h * .17f, h * .12f}, 7, 5);
+    if (q.kind == AN_OWL)
+      for (float s : {-1.f, 1.f}) {  // both eyes look ahead, in a pale face, and above them it has tufts like ears
+        b.st = S(0x8a7b66, M_FUR, 0, 0, 0), b.ball(at(h * .52f, h * .12f, s * h * .36f), {h * .30f, h * .42f, h * .40f}, 9, 7);
+        b.st = S(0xd89a1c, M_PLAIN, .12f), b.ball(at(h * .74f, h * .17f, s * h * .34f), {h * .16f, h * .20f, h * .20f}, 9, 7);
+        b.st = S(0x080706, M_PLAIN, .08f), b.ball(at(h * .83f, h * .17f, s * h * .33f), {h * .10f, h * .11f, h * .11f}, 8, 6);
+        b.st = S(c.back, M_FUR, 0, 0, 0), b.cyl(at(h * .05f, h * .70f, s * h * .46f), at(-h * .10f, h * 1.42f, s * h * .72f), h * .22f, h * .02f, 6, false);
+      }
+    else
+      for (float s : {-1.f, 1.f}) b.ball(at(h * .35f, h * .28f, s * h * .66f), {h * .17f, h * .17f, h * .12f}, 7, 5);
     if (q.kind == AN_GOOSE) {
       b.st = S(0xd8d3c6, M_FUR, 0, 0, 0);  // the white strap under its chin
       for (float s : {-1.f, 1.f}) b.ball(at(-h * .15f, -h * .15f, s * h * .55f), {h * .42f, h * .55f, h * .30f}, 8, 6);
@@ -71079,23 +71115,27 @@ static Lots lots;
 // ============================================================================
 
 // What a kind is like. walk, trot, run: metres a second; shy: how near somebody may come at a walk; wide: how much room it needs; up: what it jumps onto;
-// seen: from further off nobody makes it out, so it may come and go there
+// seen: from further off nobody makes it out, so it may come and go there; wade: how deep it goes into the water; over: how high a thing it clears
+// in its stride
 struct Nature {
-  float walk, trot, run, shy, wide, up, seen;
+  float walk, trot, run, shy, wide, up, seen, wade, over;
 };
 static const Nature NATURE[AN_N] = {{.62f, 1.9f, 7.6f, 1.3f, .11f, 1.45f, 46},  {1.05f, 2.7f, 8.5f, .8f, .18f, .6f, 95},  {.55f, 1.5f, 4.4f, 3.2f, .05f, .35f, 26},
-                                    {.34f, 1.2f, 2.8f, 3.0f, .04f, .30f, 20},   {.44f, 1.4f, 4.4f, 3.2f, .13f, 1.2f, 50}, {.90f, 2.5f, 9.5f, 13, .15f, 1.1f, 80},
-                                    {.60f, 2.2f, 8.5f, 7, .07f, .4f, 44},       {1.15f, 3.4f, 13, 20, .30f, 1.3f, 170},   {1.55f, 3.3f, 7, 0, .45f, 0, 250},
+                                    {.34f, 1.2f, 2.8f, 3.0f, .04f, .30f, 20},   {.44f, 1.4f, 4.4f, 3.2f, .13f, 1.2f, 50}, {.90f, 2.5f, 9.5f, 13, .15f, 1.1f, 80, 0, .80f},
+                                    {.60f, 2.2f, 8.5f, 7, .07f, .4f, 44},       {1.15f, 3.4f, 13, 20, .30f, 1.3f, 170, .30f, 1.15f},   {1.55f, 3.3f, 7, 0, .45f, 0, 250},
+                                    {.85f, 2.6f, 9.5f, 0, .40f, .3f, 170},
                                     {.30f, .55f, 9, 5, .10f, 0, 60},            {.34f, .60f, 11, 4, .15f, 0, 90},         {.36f, .65f, 12, 3, .20f, 0, 120},
-                                    {.35f, .9f, 9, 7, .08f, 0, 50},             {.30f, .5f, 11, 25, .10f, 0, 130}};
+                                    {.35f, .9f, 9, 7, .08f, 0, 50},             {.30f, .5f, 11, 25, .10f, 0, 130},          {.45f, 1.3f, 9, 11, .16f, 0, 80},
+                                    {.28f, .5f, 9, 15, .10f, 0, 120, .34f},     {.2f, .4f, 8, 6.5f, .10f, 0, 90}};
 struct Fauna {
-  enum Doing : uint8_t { DO_REST, DO_GO, DO_FLEE, DO_HIDE, DO_LEAP, DO_STALK, DO_GREET, DO_CLIMB, DO_SWIM, DO_FLY, DO_STAND, DO_HAUL };
+  enum Doing : uint8_t { DO_REST, DO_GO, DO_FLEE, DO_HIDE, DO_LEAP, DO_STALK, DO_GREET, DO_CLIMB, DO_SWIM, DO_FLY, DO_STAND, DO_HAUL, DO_CHARGE, DO_SOAR };
   struct Beast {
     bool on = false;
     int id = 0, kind = 0;
     uint8_t coat = 0;
     Doing doing = DO_REST, then = DO_REST;        // then: what comes after a leap
     vec3 p, v, home, goal, foe, a, b;             // foe: what it runs from; a, b: from where to where it leaps
+    vec3 wheel, rush;                              // if that is a car: where it was and how fast it came
     float yaw = 0, sp = 0, want = 0, at = 0, pitch = 0;
     int pose = BP_GO, was = BP_GO, next = BP_SIT;  // next: how it settles once it has arrived
     float poseT = 0, mix = 1, t = 0, fear = 0, think = 0, look = 0, nod = 0, eyeT = 0, sayT = 5, stuck = 0, airT = 0, air = 0, lift = 0, turn = 0, wary = 0;
@@ -71117,12 +71157,22 @@ struct Fauna {
   long tick = 0;
   vec3 me{1e6f, 0, 1e6f}, mv;
   float still = 0;  // how long he has stood quietly
+  // Water where birds live: a circle they keep to, and its level.
+  struct Pool {
+    vec2 c;
+    float R, y;
+  };
+  static const Pool &pool(int i) {
+    static const Pool P[] = {{POND, POND_R, POND_Y}, {LAKE, 66, LAKE_Y}};
+    return P[i];
+  }
+  static const Pool &pool(vec3 p) { return pool(p.x < HILL_X ? 1 : 0); }
   int fled = 0;     // for the tests: how many were frightened, and how near a car ever came to one
   float closest = 1e9f;
 
   // ---- what the place is like ----
   static float yawOf(vec3 d) { return atan2f(d.z, d.x); }
-  static bool lane(vec3 p) { return gMap.nearest(p, nullptr, {0, 0, 0}, true, 2.4f) >= 0; }  // where cars drive
+  static bool lane(vec3 p, float more = 0) { return gMap.nearest(p, nullptr, {0, 0, 0}, true, 2.4f + more) >= 0; }  // where cars drive; more: and that far beside it, for one stops short of a goal
   static float floorAt(vec3 p, float step) { return W.ground(p.x, p.z, p.y + step).y; }
   static bool room(vec3 a, vec3 c, float up = .24f) {  // nothing in the way from a to c, for something that steps over what is lower than up
     const vec3 d = flat(c - a);
@@ -71131,11 +71181,11 @@ struct Fauna {
   }
   static bool parked(const Vehicle &c) { return c.on && c.mode == VM_PARKED && c.s().cls == VC_CAR && c.driver < 0 && dot(c.v, c.v) < .01f && c.up().y > .97f && c.fireT <= 0 && !c.wrecked && !c.siren; }
   // How far one can run from a along d, at most L: round the trunks of trees, but not through a wall.
-  static float clearWay(vec3 a, vec3 d, float L) {
+  static float clearWay(vec3 a, vec3 d, float L, float up = .3f) {
     float s = 0;
     for (int k = 0; k < 5 && s < L; k++) {
       int who = -1;
-      s += W.ray(a + d * s + vec3{0, .3f, 0}, d, L - s, true, &who);
+      s += W.ray(a + d * s + vec3{0, up, 0}, d, L - s, true, &who);
       if (who < 0 || !isTrunk(W.sol[who])) break;
       s += 2 * W.sol[who].hx + .2f;
     }
@@ -71155,7 +71205,7 @@ struct Fauna {
       vec3 g = q.p + yawDir(a) * L;
       const Ground f = W.ground(g.x, g.z, q.p.y + .7f);
       g.y = f.y;
-      if (fabsf(g.y - q.p.y) > .8f || f.n.y < .75f || g.y < waterY(g.x, g.z) + .05f || len(flat(g - q.home)) > leash || lane(g) || !Life::openGround(g) || !room(q.p, g, std::max(.2f, up))) continue;
+      if (fabsf(g.y - q.p.y) > .8f || f.n.y < .75f || g.y < waterY(g.x, g.z) + .05f - NATURE[q.kind].wade || len(flat(g - q.home)) > leash || lane(g, .5f) || !Life::openGround(g) || !room(q.p, g, std::max(.2f, up))) continue;
       float wall = 1e9f;
       for (float e : {0.f, PI / 2, PI, -PI / 2}) wall = std::min(wall, W.ray(g + vec3{0, .3f, 0}, yawDir(e), 2, true));
       const float s = r.r(0, 1) - .55f * std::min(wall, 2.f) - (peopleNear(g, 1.6f) ? 1.5f : 0) - (len(flat(g - me)) < 2.5f && !q.tame ? 1 : 0);
@@ -71222,7 +71272,7 @@ struct Fauna {
       for (int k = 0; k < 12; k++) {
         vec3 g = q.p + yawDir(q.yaw + (k & 1 ? 1 : -1) * k * TAU / 24) * R;
         g.y = W.ground(g.x, g.z, q.p.y + .5f).y;
-        if (lane(g) || !Life::openGround(g) || !room(q.p, g, .3f)) continue;
+        if (lane(g, .5f) || !Life::openGround(g) || !room(q.p, g, .3f)) continue;
         q.next = BP_SIT, q.home = g;
         go(q, g, sp);
         return true;
@@ -71234,6 +71284,30 @@ struct Fauna {
     const vec3 off = norm(flat(q.p - q.foe) + vec3{1e-3f, 0, 0});
     float best = -1e9f;
     q.under = false, q.car = -1, q.tree = -1;
+    const float up = std::max(.3f, n.over);
+    const bool car = dot(q.rush, q.rush) > 4, on = car && lane(q.p);
+    const vec3 V = car ? norm(flat(q.rush)) : vec3{0, 0, 0}, S{-V.z, 0, V.x};
+    auto cuts = [&](vec3 g) {  // would it run in front of the car it flees from? Beside the road: over the road at all, for that is where the car will go
+      if (!car) return false;
+      if (!on) {
+        for (float t : {.15f, .35f, .55f, .75f})
+          if (lane(lerp(q.p, g, t), 1.6f)) return true;  // nor along its edge: turning round at full speed carries it two metres nearer than that line
+        return false;
+      }
+      const float a = dot(q.p - q.wheel, S), b = dot(g - q.wheel, S);
+      return a * b < 0 && fabsf(a) > .9f && dot(lerp(q.p, g, a / (a - b)) - q.wheel, V) > -2;
+    };
+    if (q.kind == AN_DEER)  // a herd takes one way
+      for (const Beast &o : b)
+        if (o.on && &o != &q && o.kind == q.kind && (o.doing == DO_FLEE || (o.doing == DO_LEAP && o.then == DO_FLEE)) && o.t > -2.5f && len(o.p - q.p) < 40) {
+          vec3 g = o.goal + vec3{r.r(-4, 4), 0, r.r(-4, 4)};
+          const vec3 e = flat(g - q.p);
+          const float L = len(e);
+          g.y = W.ground(g.x, g.z, o.goal.y + 2).y;
+          if (L < 4 || lane(g) || g.y < waterY(g.x, g.z) + .05f || cuts(g) || clearWay(q.p, e / L, L, up) < L * .6f) continue;
+          q.goal = g;
+          return true;
+        }
     if (q.kind == AN_CAT || q.kind == AN_RAT)
       for (const auto &c : cars.v) {
         if (!parked(c) || c.s().cy - c.s().half.y < .14f) continue;
@@ -71249,15 +71323,15 @@ struct Fauna {
         return true;
       }
     for (int k = 0; k < 20; k++) {  // as far as the way is free; past whoever frightened it only if there is nothing else
-      const float a = yawOf(off) + r.r(-1, 1) * (.3f + k * .16f), L = r.r(7, 15) * (n.run > 9 ? 1.8f : 1);
+      const float a = yawOf(off) + r.r(-1, 1) * (.3f + k * .16f), L = r.r(7, 15) * (q.kind == AN_DEER ? 3.4f : q.kind == AN_BEAR ? 2.6f : n.run > 9 ? 1.8f : 1);
       const vec3 d = yawDir(a), e = flat(q.foe - q.p);
-      const float way = clearWay(q.p, d, L), go_ = way < L ? way - n.wide - .35f : L, by = len(e - d * clampf(dot(e, d), 0, std::max(0.f, go_)));
+      const float way = clearWay(q.p, d, L, up), go_ = way < L ? way - n.wide - .35f : L, by = len(e - d * clampf(dot(e, d), 0, std::max(0.f, go_)));
       if (go_ < 1.5f) continue;
       vec3 g = q.p + d * go_;
       const Ground f = W.ground(g.x, g.z, q.p.y + 1.2f);
       g.y = f.y;
       if (g.y < waterY(g.x, g.z) + .05f || f.n.y < .6f || lane(g)) continue;
-      const float s = 3 * dot(d, off) + 2 * go_ / L + r.r(0, .7f) - (fabsf(g.y - q.p.y) > 1.5f ? 2 : 0) - (by < 1.8f ? 3 : 0);
+      const float s = 3 * dot(d, off) + 2 * go_ / L + r.r(0, .7f) - (fabsf(g.y - q.p.y) > std::max(1.5f, .35f * go_) ? 2 : 0) - (by < 1.8f ? 3 : 0) - (cuts(g) ? 9 : 0);
       if (s > best) best = s, q.goal = g, q.under = false, q.car = -1;
     }
     return best > -1e8f;
@@ -71303,30 +71377,60 @@ struct Fauna {
     q.doing = how, q.goal = to, q.want = sp, q.stuck = 0, q.t = 20;
     if (how != DO_STALK) strike(q, BP_GO);
   }
-  void leap(Beast &q, vec3 to, Doing then) {
-    const float rise = std::max(q.p.y, to.y) + .10f + .07f * len(flat(to - q.p)), up = sqrtf(2 * 9.8f * (rise - q.p.y)), down = sqrtf(2 * (rise - to.y) / 9.8f);
-    q.a = q.p, q.b = to, q.lift = up, q.air = up / 9.8f + down, q.airT = -.16f;  // it gathers itself first
+  void leap(Beast &q, vec3 to, Doing then, float over = -1e9f) {  // over: the top of what it clears in its stride
+    const bool stride = over > -1e8f;
+    const float rise = stride ? std::max(over, to.y) + .25f : std::max(q.p.y, to.y) + .10f + .07f * len(flat(to - q.p)), up = sqrtf(2 * 9.8f * (rise - q.p.y)), down = sqrtf(2 * (rise - to.y) / 9.8f);
+    q.a = q.p, q.b = to, q.lift = up, q.air = up / 9.8f + down, q.airT = stride ? 0 : -.16f;  // it gathers itself first
     q.doing = DO_LEAP, q.then = then;
     q.yaw = len(flat(to - q.p)) > .05f ? yawOf(to - q.p) : q.yaw;
-    strike(q, BP_STALK);
+    strike(q, stride ? BP_LEAP : BP_STALK);
+    if (stride) q.mix = .4f;
   }
-  void frighten(Beast &q, vec3 from, float sec) {
+  // Something low in its way, a guard rail, a log, a stone: over it. How fast it runs says how far it flies, and so how early it has to take off.
+  bool hurdle(Beast &q) {
+    const float most = NATURE[q.kind].over;
+    if (most <= 0 || q.sp < 2.5f) return false;
+    const vec3 d = yawDir(q.yaw);
+    const float f = W.ray(q.p + vec3{0, .28f, 0}, d, 6, true);
+    if (f >= 6) return false;
+    float h = .45f;
+    while (h <= most && W.ray(q.p + vec3{0, h, 0}, d, f + 1.6f, true) < f + 1.6f) h += .18f;
+    if (h > most) return false;
+    float D = std::max(f + 1.6f, q.sp * 2 * sqrtf(2 * (h + .25f) / 9.8f));
+    if (f > .42f * D) return false;  // not yet
+    D = std::min(D, W.ray(q.p + vec3{0, h, 0}, d, D + .6f, true) - .6f);  // not into a tree
+    vec3 g = q.p + d * D;
+    g.y = floorAt({g.x, q.p.y + h, g.z}, 1.5f);
+    if (D < f + 1.2f || g.y > q.p.y + h || g.y < q.p.y - 3 || g.y < waterY(g.x, g.z)) return false;
+    leap(q, g, q.doing, q.p.y + h);
+    return true;
+  }
+  void frighten(Beast &q, vec3 from, float sec, vec3 wheel = {0, 0, 0}, vec3 rush = {0, 0, 0}) {
+    q.wheel = wheel, q.rush = rush;
     if (q.kind >= AN_FEET) {
       if (q.doing != DO_FLY && q.fear <= 0) {
         fled++;
         const bool wet = q.doing == DO_SWIM;
         vec3 to = q.p;
+        if (q.kind == AN_OWL) {  // without a sound to the next seat, or up into the dark
+          const vec3 d = norm(flat(q.p - from) + vec3{.01f, 0, 0});
+          if (!seat(q.p + d * 42.f, 4, 30, to)) to = q.p + d * 60.f, to.y = terrainY(to.x, to.z) + 9;
+        } else
         for (int k = 0; k < 12; k++) {
           to = q.p + norm(flat(q.p - from) + r.dir() * .6f) * r.r(wet ? 12 : 16, wet ? 26 : 34);
           if (wet ? open_(to, 3) : openLand(to, q.p.y)) break;
         }
-        if (wet && !open_(to, 3)) to = {POND.x + r.r(-14, 14), POND_Y, POND.y + r.r(-14, 14)};
+        if (wet && !open_(to, 3)) to = {pool(q.p).c.x + r.r(-14, 14), pool(q.p).y, pool(q.p).c.y + r.r(-14, 14)};
         fly(q, to);
-        if (q.sayT < 3) say(q, q.kind == AN_DUCK ? SX_QUACK : q.kind == AN_CROW ? SX_CROW : SX_HONK, .55f, r.r(.95f, 1.1f)), q.sayT = r.r(4, 9);
+        if (q.sayT < 3) say(q, voice(q.kind).sfx, .55f, voice(q.kind).pitch * r.r(.95f, 1.1f)), q.sayT = r.r(4, 9);
       }
       q.fear = sec, q.foe = from;
       return;
     }
+    if (q.doing == DO_SOAR) return;
+    if (q.kind == AN_DEER && q.fear <= 0)  // one throws up its tail and all of them are off
+      for (Beast &o : b)
+        if (o.on && &o != &q && o.kind == AN_DEER && o.fear <= 0 && len(o.p - q.p) < 30) o.fear = std::min(2.f, sec), o.foe = from, o.t = std::min(o.t, r.r(.05f, .4f)), o.eye = from, o.eyeT = 1, o.wheel = wheel, o.rush = rush;
     if (q.kind == AN_HORSE) {  // a carriage horse only throws up its head
       q.eye = from, q.eyeT = 2.5f, q.fear = std::max(q.fear, .6f);
       return;
@@ -71345,7 +71449,8 @@ struct Fauna {
     if (L < reach && q.want > 0) return true;
     if (q.want > 0 && (q.think -= dt) <= 0) {
       q.think = .10f;
-      const float straight = yawOf(e), look = std::min(L, .5f + q.sp * .35f + size), up = .22f;
+      if (hurdle(q)) return false;
+      const float straight = yawOf(e), look = std::min(L, .5f + q.sp * .35f + size), up = q.want > 2.5f ? std::max(.22f, n.over) : .22f;
       float best = -1e9f;
       for (float a : {0.f, .45f, -.45f, .95f, -.95f, 1.6f, -1.6f, 2.5f, -2.5f}) {
         const vec3 d = yawDir(straight + a);
@@ -71385,15 +71490,41 @@ struct Fauna {
     float look = 0, nod = 0;
     if ((q.eyeT -= dt) > 0) {
       const vec3 e = q.eye - (q.p + vec3{0, Menagerie::size(q.kind) * .55f, 0});
-      look = clampf(wrapPi(yawOf(e) - q.yaw), -1.2f, 1.2f), nod = clampf(atan2f(e.y, len(flat(e))), -.5f, .7f);
+      const float most = q.kind == AN_OWL ? 2.7f : 1.2f;
+      look = clampf(wrapPi(yawOf(e) - q.yaw), -most, most), nod = clampf(atan2f(e.y, len(flat(e))), -.5f, .7f);
     } else if (q.pose != BP_WASH && q.pose != BP_FEED && q.sp < .1f)
       look = .7f * sinf(gTime * .37f + q.id * 2.1f) * smooth(.2f, .6f, sinf(gTime * .23f + q.id));
     q.look = damp(q.look, look, 6, dt);
     q.nod = damp(q.nod, nod, 6, dt);
   }
   void say(Beast &q, int sfx, float vol, float pitch = 1) {
+    if (sfx < 0) return;
     const vec3 e = q.p - me;
     if (dot(e, e) < 60 * 60) noiseAt(sfx, q.p + vec3{0, .2f, 0}, vol, pitch);
+  }
+
+  // What a bird says. None of the last three has a cry of its own yet; theirs are made of those of others.
+  struct Voice {
+    int sfx;
+    float pitch;
+  };
+  static const Voice &voice(int kind) {
+    static const Voice V[AN_N - AN_FEET] = {{SX_QUACK, 1}, {SX_HONK, 1}, {SX_HONK, .7f}, {SX_CROW, 1}, {SX_CROW, 1.7f}, {SX_QUACK, .62f}, {SX_CROW, .55f}, {-1, 1}};
+    return V[kind - AN_FEET];
+  }
+
+  // Something that stands out of the ground near c, with room on top for an owl: a sign, a post, a stump. near_, far_: how far from there
+  bool seat(vec3 c, float near_, float far_, vec3 &out) {
+    int n = 0;
+    W.near(c.x, c.z, far_, [&](int, const Solid &s) {
+      if (s.tree() || s.prop >= 0 || (s.t != SOL_BOX && s.t != SOL_CYL)) return false;
+      const vec3 p{s.cx, s.yb, s.cz};
+      const float h = s.yb - terrainY(s.cx, s.cz);
+      if (h < .5f || h > 4 || len(flat(p - c)) < near_ || W.ray(p + vec3{0, .05f, 0}, {0, 1, 0}, 1, true) < 1) return false;
+      if (r.i(++n) == 0) out = p;
+      return false;
+    });
+    return n > 0;
   }
 
   // ---- fear ----
@@ -71425,7 +71556,7 @@ struct Fauna {
       if (dot(e, e) < 9 * 9) closest = std::min(closest, std::max(0.f, len(e) - c.s().half.x));
       if (L > c.s().half.z + 1.5f + (t <= 0 ? .6f : 0) || fabsf(c.p.y - q.p.y) > 2.5f || q.high) continue;
       const vec3 s{-v.z, 0, v.x};  // out of its way, to the side it is on already
-      return frighten(q, q.p - norm(s * (dot(e, s) < 0 ? -1.f : 1.f)) * 3.f - norm(v) * -1.5f, 3);
+      return frighten(q, q.p - norm(s * (dot(e, s) < 0 ? -1.f : 1.f)) * 3.f - norm(v) * -.6f, 3, c.p, v);
     }
   }
   void dogNear(Beast &q, vec3 d) {
@@ -71506,8 +71637,38 @@ struct Fauna {
     }
     settle(q, r.chance(rat ? .75f : .45f) ? BP_FEED : BP_UP, r.r(1.2f, coon ? 9 : 5));
   }
+  // Over the road beside which it stands, and the herd behind it, v metres a second. False if there is none, or no way.
+  bool crosses(Beast &q, float v) {
+    if (q.p.x > HILL_X || hills().toRoad(q.p.x, q.p.z) > 7.8f) return false;
+    vec3 a, dir;
+    float off = 0, best = 1e9f;
+    const HillLine *way = nullptr;
+    for (int i = 0; i < HR_LOT; i++) {
+      float o = 1e9f;
+      hills().line[i].nearest({q.p.x, q.p.z}, &o);
+      if (fabsf(o) < fabsf(best)) best = o, way = &hills().line[i];
+    }
+    way->at(way->nearest({q.p.x, q.p.z}, &off), a, dir);
+    for (int k = 0; k < 4; k++) {
+      vec3 g = a - vec3{-dir.z, 0, dir.x} * (sgn(off) * (way->hw[0] + r.r(5, 13))) + dir * r.r(-9, 9);
+      g.y = W.ground(g.x, g.z, a.y + 5).y;
+      const vec3 e = flat(g - q.p);
+      const float L = len(e);
+      if (fabsf(g.y - q.p.y) > .5f * L || clearWay(q.p, e / L, L, NATURE[q.kind].over) < L - .5f || !Life::openGround(g)) continue;
+      for (Beast &o : b)
+        if (o.on && o.lead == (int)(&q - b) && o.kind == q.kind && o.doing == DO_REST) go(o, g + r.dir() * vec3{3, 0, 3}, v * r.r(.95f, 1.25f)), o.home = g, o.next = BP_FEED;
+      q.home = g, q.next = BP_FEED;
+      go(q, g, v);
+      return true;
+    }
+    return false;
+  }
+  // Deer, and the bear. The herd stays with the one that leads it, and now and then goes over to the other side of a road.
   void grazer(Beast &q) {
-    if (vec3 g; r.chance(.4f) && stroll(q, 2, 9, 40, g)) {
+    const Beast *l = q.lead >= 0 && b[q.lead].on && b[q.lead].kind == q.kind ? &b[q.lead] : nullptr;
+    if (l && len(l->p - q.p) > 9) q.home = l->p;
+    if (q.kind == AN_DEER && !l && hero.veh < 0 && r.chance(.08f) && crosses(q, NATURE[AN_DEER].trot)) return;
+    if (vec3 g; r.chance(l && len(l->p - q.p) > 9 ? .9f : .4f) && stroll(q, 2, 9, l ? 9 : 40, g)) {
       q.next = BP_FEED;
       return go(q, g, NATURE[q.kind].walk * r.r(.5f, .9f));
     }
@@ -71519,7 +71680,14 @@ struct Fauna {
       case AN_CAT: return cat(q);
       case AN_DOG:
       case AN_FOX: return dogDay(q);
+      case AN_BEAR:
       case AN_DEER: return grazer(q);
+      case AN_OWL:  // it sits, and turns its head
+        if (vec3 g; r.chance(.10f) && seat(q.p, 12, 60, g)) return fly(q, g);
+        q.eye = q.p + yawDir(q.yaw + r.r(-1.9f, 1.9f)) * 9.f, q.eyeT = r.r(2, 7);
+        return settle(q, BP_FOLD, r.r(4, 16));
+      case AN_TURKEY:
+      case AN_HERON:
       case AN_DUCK:
       case AN_GOOSE:
       case AN_SWAN:
@@ -71546,13 +71714,44 @@ struct Fauna {
         return frighten(q, from, 6);
       }
     }
+    if (q.kind == AN_BEAR && (tick + i) % 6 == 0) warns(q, dt * 6);
+    if (q.kind == AN_DEER && (tick + i) % 40 == 0) watches(q);
     switch (q.doing) {
+      case DO_CHARGE: {  // wary: the time it still means it. It stops short of him, or does not
+        const vec3 e = flat(hero.p - q.p);
+        const float L = len(e);
+        const bool earnest = q.lift > 0;
+        q.goal = earnest ? hero.p : hero.p - norm(e) * 2.9f;
+        walk(q, dt, .5f);
+        q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+        if (q.doing == DO_LEAP) break;
+        if (earnest && L < 1.9f && fabsf(hero.p.y - q.p.y) < 1.6f && hero.veh < 0 && !hero.dead) {
+          player.thrown(norm(e) * 6.5f + vec3{0, 3.4f, 0}, vec3{r.r(-2, 2), 0, r.r(-2, 2)});
+          hero.hurt(.34f, &q.p);
+          player.shake = std::max(player.shake, .7f);
+          say(q, SX_SNORT, 1, .42f), leaves(q);
+        } else if (q.t < 12 || (!earnest && L < 3.6f)) {
+          q.want = 0, settle(q, BP_UP, 1.8f), say(q, SX_SNORT, .9f, .5f);
+          q.eye = hero.p + vec3{0, 1.2f, 0}, q.eyeT = 3;
+        }
+        break;
+      }
+      case DO_SOAR: {  // round and round on a warm wind above the slope; home: the middle, tall: how high, round: where on the circle
+        const float R = 34 + 9 * sinf(gTime * .13f + q.id), v = 8.5f;
+        q.round += v / R * dt;
+        if (const vec3 e = flat(me - q.home); len(e) > 60) q.home += norm(e) * (2.2f * dt);
+        const vec3 g{q.home.x + cosf(q.round) * R, 0, q.home.z + sinf(q.round) * R};
+        q.p = {g.x, damp(q.p.y, std::max(terrainY(q.home.x, q.home.z), terrainY(g.x, g.z) - 12) + q.tall + 5 * sinf(gTime * .21f + q.id), .5f, dt), g.z};
+        q.yaw = wrapPi(q.round + PI / 2), q.sp = v, q.wing = 1, q.look = .42f, q.pitch = .02f;
+        q.pose = q.was = BP_LEAP, q.mix = 1;
+        return;
+      }
       case DO_REST:
         q.sp = damp(q.sp, 0, 8, dt);
         q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
         if (q.pose == BP_GO && q.sp > .02f) walk(q, dt, 0);
         if (q.kind == AN_CAT && greets(q)) break;
-        if (q.t <= 0) q.fear > 0 ? frighten(q, q.foe, q.fear) : idle(q);
+        if (q.t <= 0) q.fear > 0 ? frighten(q, q.foe, q.fear, q.wheel, q.rush) : idle(q);
         break;
       case DO_GO:
       case DO_STALK: {
@@ -71626,11 +71825,12 @@ struct Fauna {
         q.poseT = u;
         q.pitch = damp(q.pitch, 0, 8, dt);
         if (q.airT >= q.air) {
+          const float v = std::min(q.want, len(flat(q.b - q.a)) / q.air);
           q.p = q.b, q.a = q.p;
           q.sp = 0;
           strike(q, BP_GO);
-          if (q.then == DO_FLEE) q.doing = DO_FLEE, q.sp = q.want * .7f;
-          else if (q.then == DO_GO) q.doing = DO_GO;
+          if (q.then == DO_FLEE) q.doing = DO_FLEE, q.sp = std::max(v, q.want * .7f);
+          else if (q.then == DO_GO) q.doing = DO_GO, q.sp = v;
           else settle(q, q.high ? (r.chance(.5f) ? BP_SIT : r.chance(.6f) ? BP_LOAF : BP_WASH) : BP_GO, q.high ? r.r(14, 50) : .6f);
           if (q.fear > 0 && q.doing == DO_REST) q.t = .05f;
         }
@@ -71645,6 +71845,52 @@ struct Fauna {
       default: break;
     }
     if (q.doing != DO_CLIMB) head(q, dt);
+  }
+  // Grazing, it lifts its head whenever something moves out there, and looks at it for a while; it may be the first of the herd to see him.
+  void watches(Beast &q) {
+    const vec3 e = me - q.p;
+    const float L = len(e), quick = len(flat(mv));
+    if (q.fear <= 0 && q.doing == DO_REST && q.lead < 0 && hero.veh >= 0 && dot(mv, e) < 0 && L < 170 && L > 20 + 4 * quick && r.chance(.12f) && crosses(q, NATURE[AN_DEER].run * .6f)) return;  // before a car, but the last of them is over when it comes
+    if (q.fear > 0 || q.doing != DO_REST || L > (hero.veh >= 0 ? 110 : 34 + 5 * quick) || quick < .4f || !r.chance(.35f)) return;
+    q.eye = me + vec3{0, 1.4f, 0}, q.eyeT = r.r(1.5f, 4);
+    if (q.pose == BP_FEED) settle(q, BP_GO, q.eyeT);
+  }
+  // ---- the bear and the player ----
+  // It minds its own business. Whoever comes near is warned: it looks up, rises on its hind legs and blows, makes a rush at him that stops short. Only who stays after all that is knocked
+  // down, and then it goes its way. air: how much it has had of him, lift: above 0 it means it. However fast he comes, it stands there for a moment each time, so that he can think again.
+  void leaves(Beast &q) {
+    const vec3 d = norm(flat(q.p - hero.p) + vec3{.01f, 0, 0});
+    for (float L : {26.f, 17.f, 9.f}) {
+      vec3 g = q.p + yawDir(yawOf(d) + r.r(-.7f, .7f)) * L;
+      g.y = W.ground(g.x, g.z, q.p.y + 6).y;
+      q.next = BP_FEED, q.home = g, q.air = -.6f, q.lift = 0;
+      go(q, g, NATURE[AN_BEAR].trot * .8f);
+      if (room(q.p, g, .5f)) break;
+    }
+  }
+  void warns(Beast &q, float dt) {
+    const vec3 e = hero.p - q.p;
+    const float L = len(flat(e));
+    if (q.fear > 0 || q.doing == DO_CHARGE || q.doing == DO_LEAP || q.doing == DO_FLEE) return;
+    if (hero.dead || hero.veh >= 0 || hero.mode == PM_RAGDOLL || L > 24 || fabsf(e.y) > 5) {
+      q.air = std::max(std::min(q.air, 0.f), q.air - .12f * dt);
+      if (q.air < 0) q.air = std::min(0.f, q.air + .05f * dt);
+      return;
+    }
+    const float comes = L > .1f ? -dot(flat(hero.v), flat(e)) / L : 0;
+    const float was = q.air;
+    if (comes < -.8f && L > 3 && was > 0)  // he has taken the hint and goes: that is all it wanted
+      q.air = std::max(0.f, was - .30f * dt);
+    else
+      q.air += dt * ((L < 5 ? 1.2f : L < 10 ? .42f : L < 16 ? .15f : .03f) + (comes > .5f ? .05f * comes : 0));
+    if (q.pose == BP_UP && q.poseT < 1.6f) q.air = std::min(q.air, was < 1.15f ? 1.14f : 1.89f);
+    if (q.air > .12f) q.eye = hero.p + vec3{0, 1.3f, 0}, q.eyeT = .6f;
+    auto face = [&] { q.yaw += clampf(wrapPi(yawOf(e) - q.yaw), -2.5f * dt, 2.5f * dt); };
+    if (was < .40f && q.air >= .40f) return settle(q, BP_UP, 3.2f), say(q, SX_SNORT, .8f, .55f);
+    if (q.pose == BP_UP) face();
+    if (was < 1.15f && q.air >= 1.15f) return q.lift = 0, go(q, hero.p, NATURE[AN_BEAR].run * .8f, DO_CHARGE), say(q, SX_SNORT, 1, .45f);
+    if (q.air >= 1.9f || (L < 2.2f && q.air > .5f && (q.pose != BP_UP || q.poseT > .8f))) q.lift = 1, q.air = 0, go(q, hero.p, NATURE[AN_BEAR].run, DO_CHARGE), say(q, SX_SNORT, 1, .40f);
+    else if (q.air >= .40f && q.doing == DO_REST && q.t < .1f && L > 9) leaves(q);
   }
   // ---- cats and the player ----
   // He stands quietly, or crouches: a tame one comes, rubs along his legs, purrs, and sits down to look up at him.
@@ -71699,7 +71945,7 @@ struct Fauna {
     return S_;
   }
   static bool open_(vec3 p, float room_) {
-    if (len(vec2{p.x, p.z} - POND) > POND_R - 5 - room_) return false;
+    if (const Pool &P = pool(p); len(vec2{p.x, p.z} - P.c) > P.R - 5 - room_) return false;
     for (const vec3 *s = snags(); s->z > 0; s++)
       if (len(vec2{p.x - s->x, p.z - s->y}) < s->z + room_ * .5f) return false;
     return true;
@@ -71737,13 +71983,14 @@ struct Fauna {
   // Afloat: they paddle about, dabble, preen and sleep; the young ones stay with their leader. When somebody stands at the shore they come and beg.
   void swim(Beast &q, float dt) {
     const Nature &n = NATURE[q.kind];
+    const Pool &P = pool(q.p);
     const Beast *l = q.lead >= 0 && b[q.lead].on && b[q.lead].kind == q.kind && b[q.lead].doing == DO_SWIM ? &b[q.lead] : nullptr;
     q.wing = damp(q.wing, 0, 6, dt), q.pitch = damp(q.pitch, 0, 6, dt);
     const vec3 e = flat(q.goal - q.p);
     const float L = len(e);
     if (q.t <= 0) {
-      const float c = r.f(), shore = len(vec2{me.x, me.z} - POND);
-      const bool beg = still > 2 && shore < POND_R + 9 && q.kind != AN_SWAN && q.wary <= 0;
+      const float c = r.f(), shore = len(vec2{me.x, me.z} - P.c);
+      const bool beg = still > 2 && shore < P.R + 9 && q.kind != AN_SWAN && q.wary <= 0;
       q.t = r.r(3, 8);
       if (l) {
         const float row = 1 + ((q.id * 7) & 3) * .5f, side_ = ((q.id & 1) ? 1.f : -1.f) * (.35f + .25f * ((q.id >> 1) & 3));
@@ -71752,29 +71999,29 @@ struct Fauna {
         if (l->want <= 0 && c < .35f) q.want = 0, q.t = r.r(4, 9), strike(q, c < .18f ? BP_FEED : BP_WASH);
         else strike(q, BP_FOLD);
       } else if (beg) {
-        const vec2 d = norm(vec2{me.x, me.z} - POND);
-        q.goal = {POND.x + d.x * (POND_R - 6.5f), POND_Y, POND.y + d.y * (POND_R - 6.5f)};
+        const vec2 d = norm(vec2{me.x, me.z} - P.c);
+        q.goal = {P.c.x + d.x * (P.R - 6.5f), P.y, P.c.y + d.y * (P.R - 6.5f)};
         q.want = L > 2 || len(flat(q.goal - q.p)) > 2 ? n.trot : 0, q.eye = me + vec3{0, 1.5f, 0}, q.eyeT = 4, q.t = 2;
         strike(q, BP_FOLD);
       } else if (c < .55f) {
         for (int k = 0; k < 10; k++) {
           const vec3 g = q.p + yawDir(q.yaw + r.r(-1.8f, 1.8f)) * r.r(4, 15);
           if (!open_(g, 1.5f) || !open_(lerp(q.p, g, .5f), 1.2f)) continue;
-          q.goal = {g.x, POND_Y, g.z}, q.want = n.walk * r.r(.8f, 1.3f), q.t = len(g - q.p) / std::max(.1f, q.want) + 1;
+          q.goal = {g.x, P.y, g.z}, q.want = n.walk * r.r(.8f, 1.3f), q.t = len(g - q.p) / std::max(.1f, q.want) + 1;
           break;
         }
         strike(q, BP_FOLD);
       } else
         q.want = 0, q.t = r.r(5, 16), strike(q, c < .72f ? BP_FEED : c < .88f ? BP_WASH : BP_LOAF);
-      if (q.sayT < 0 && r.chance(.5f)) say(q, q.kind == AN_DUCK ? SX_QUACK : SX_HONK, q.kind == AN_SWAN ? .16f : .36f, q.kind == AN_SWAN ? .7f : r.r(.92f, 1.1f)), q.sayT = r.r(14, 45);
+      if (q.sayT < 0 && r.chance(.5f)) say(q, voice(q.kind).sfx, q.kind == AN_SWAN ? .16f : .36f, voice(q.kind).pitch * r.r(.92f, 1.1f)), q.sayT = r.r(14, 45);
     }
     const float want = L > .35f ? q.want : 0, err = L > .35f ? wrapPi(yawOf(e) - q.yaw) : 0;
     q.yaw += clampf(err * 2, -1.1f, 1.1f) * dt * (want > 0 ? 1 : 0);
     q.sp = damp(q.sp, want * sat(.35f + cosf(err)), 1.4f, dt);
     q.p += yawDir(q.yaw) * (q.sp * dt);
-    if (const vec2 d = vec2{q.p.x, q.p.z} - POND; len(d) > POND_R - 5.5f) {
-      const vec2 k = norm(d) * (POND_R - 5.5f);
-      q.p.x = POND.x + k.x, q.p.z = POND.y + k.y;
+    if (const vec2 d = vec2{q.p.x, q.p.z} - P.c; len(d) > P.R - 5.5f) {
+      const vec2 k = norm(d) * (P.R - 5.5f);
+      q.p.x = P.c.x + k.x, q.p.z = P.c.y + k.y;
     }
     auto aside = [&](float x, float z, float R) {  // round boats, the jetty and one another
       const vec2 d{q.p.x - x, q.p.z - z};
@@ -71787,17 +72034,19 @@ struct Fauna {
     if ((tick + q.id) % 2 == 0)
       for (const Beast &o : b)
         if (o.on && &o != &q && o.doing == DO_SWIM) aside(o.p.x, o.p.z, (n.wide + NATURE[o.kind].wide) * 2.1f);
-    q.p.y = damp(q.p.y, POND_Y, 6, dt);
+    q.p.y = damp(q.p.y, P.y, 6, dt);
   }
-  void onFoot(Beast &q) {  // birds on the ground: a few steps, a bite, a look round
+  void onFoot(Beast &q) {  // birds on the ground: a few steps, a bite, a look round. A flock stays together
+    if (q.lead >= 0 && b[q.lead].on && b[q.lead].kind == q.kind && b[q.lead].doing != DO_SWIM && b[q.lead].doing != DO_FLY) q.home = b[q.lead].p;
     if (vec3 g; r.chance(.5f) && stroll(q, .8f, 4, 16, g)) {
       q.next = r.chance(.7f) ? BP_FEED : BP_FOLD;
       go(q, g, NATURE[q.kind].walk * r.r(.8f, 1.2f));
       strike(q, BP_FOLD);
       return;
     }
-    settle(q, r.chance(.6f) ? BP_FEED : r.chance(.4f) ? BP_WASH : BP_FOLD, r.r(2, 8));
-    if (q.sayT < 0) say(q, q.kind == AN_CROW ? SX_CROW : q.kind == AN_DUCK ? SX_QUACK : SX_HONK, .34f, r.r(.94f, 1.08f)), q.sayT = r.r(18, 60);
+    if (q.kind == AN_HERON) settle(q, r.chance(.12f) ? BP_FEED : r.chance(.1f) ? BP_WASH : BP_FOLD, r.r(6, 26));  // it waits, and waits
+    else settle(q, r.chance(.6f) ? BP_FEED : r.chance(.4f) ? BP_WASH : BP_FOLD, r.r(2, 8));
+    if (q.sayT < 0) say(q, voice(q.kind).sfx, .34f, voice(q.kind).pitch * r.r(.94f, 1.08f)), q.sayT = r.r(18, 60);
   }
 
   // ---- carriage horses ----
@@ -71891,15 +72140,15 @@ struct Fauna {
   }
   // Those who belong to a place are there whenever the place is.
   void residents() {
-    const bool pond = live({POND.x, 0, POND.y}), stand = live(standAt(0));
-    int birds = 0, horses = 0, coaches = 0;
+    const bool stand = live(standAt(0)), wet[2] = {live({POND.x, 0, POND.y}), live({LAKE.x, 0, LAKE.y})};
+    int birds[2] = {}, horses = 0, coaches = 0;
     for (Beast &q : b) {
       if (!q.on || !q.own) continue;
       if (q.kind == AN_HORSE) {
         if (q.doing == DO_STAND) horses |= 1 << q.lead, q.on = stand;
         else coaches++, q.on = len(q.p - me) < 240;
-      } else
-        birds++, q.on = pond;
+      } else if (q.kind >= AN_FEET && q.link >= 0)
+        birds[q.link]++, q.on = wet[q.link];  // link: which water is its own
     }
     auto born = [&](Beast &q, int kind, vec3 p, float yaw, int coat) {
       q.on = q.own = true, q.id = ++ids & 0x7fff, q.kind = kind, q.coat = (uint8_t)coat, q.p = q.a = q.home = q.last = q.goal = p, q.yaw = yaw, q.t = r.r(0, 4), q.sayT = r.r(4, 40);
@@ -71912,7 +72161,14 @@ struct Fauna {
             const vec3 p = standAt(i) + vec3{-Coach::HITCH, 0, 0};
             born(*q, AN_HORSE, {p.x, W.ground(p.x, p.z, 1).y, p.z}, PI, i), q->lead = i, q->doing = DO_STAND;
           }
-    if (pond && !birds) {
+    if (wet[1] && !birds[1])  // on the lake a few ducks, and they keep away from people
+      for (int i = 0, first = -1; i < 5; i++)
+        if (Beast *q = fresh()) {
+          born(*q, AN_DUCK, {LAKE.x + 30 + r.r(-4, 4), LAKE_Y, LAKE.y - 20 + r.r(-3, 3)}, r.r(-PI, PI), i);
+          q->doing = DO_SWIM, q->lead = first, q->link = 1;
+          if (first < 0) first = (int)(q - b);
+        }
+    if (wet[0] && !birds[0]) {
       int duck = -1, goose = -1, swan = -1;
       for (int i = 0; i < 12; i++) {
         const int kind = i < 6 ? AN_DUCK : i < 9 ? AN_GOOSE : AN_SWAN;
@@ -71924,7 +72180,7 @@ struct Fauna {
         Beast *q = fresh();
         if (!q) break;
         born(*q, kind, p, r.r(-PI, PI), i);
-        q->doing = land ? DO_REST : DO_SWIM, q->lead = l;
+        q->doing = land ? DO_REST : DO_SWIM, q->lead = l, q->link = 0;
         if (l < 0) l = (int)(q - b);
       }
     }
@@ -72000,7 +72256,17 @@ struct Fauna {
     const float night = gEnv.night(), dry = 1 - gEnv.rain;
     const int ds = districtAt(me);
     const float h = me.y - terrainY(me.x, me.z);
-    if (inRiver(me.x) || ds == DS_BRIDGE || h > 14) return;
+    const bool hills_ = ds == DS_HILLS || ds == DS_LAKE;
+    if (inRiver(me.x) || ds == DS_BRIDGE || h > (hills_ ? 70 : 14)) return;  // out there one looks for them from a helicopter
+    if (hills_) {
+      const float hr = gEnv.hour, dusk = std::max(smooth(15.5f, 18, hr) * smooth(22, 20, hr), smooth(4.5f, 6, hr) * smooth(10, 8, hr));
+      w[AN_DEER] = 2 + (int)(2.6f * dusk), w[AN_FOX] = night > .3f || dusk > .6f, w[AN_RACCOON] = night > .5f, w[AN_RABBIT] = 2;
+      if (night < .4f && dry > .5f) w[AN_SQUIRREL] = 4, w[AN_CROW] = 2, w[AN_TURKEY] = 4, w[AN_HAWK] = 1;
+      w[AN_HERON] = ds == DS_LAKE && night < .7f, w[AN_OWL] = night > .6f;
+      static const vec2 DENS[] = {{-2790, -985}, {-3440, -300}, {-2909, 328}, {-2560, -1180}};  // where a bear is at home
+      for (const vec2 &d : DENS) w[AN_BEAR] |= len(vec2{me.x, me.z} - d) < 300;
+      return;
+    }
     const float busy = Life::bustle(me);
     const bool green = ds == DS_PARK, town = ds == DS_JERSEY;
     w[AN_CAT] = green ? 1 : (int)(1.6f + 4.2f * sat(1.05f - busy) * (.55f + .45f * dry));
@@ -72010,8 +72276,54 @@ struct Fauna {
     if (night < .3f && green) w[AN_CROW] = 2;
     w[AN_DOG] = ((int)(gTime / 240) * 7 + ds) % 3 == 0 && !green;
   }
+  // Does the wood stand between him and that place, or does he look elsewhere?
+  bool screened(vec3 p) const {
+    const vec3 e = p - me;
+    const float L = len(e);
+    if (L > 150 || (L > 13 && dot(flat(e) / L, norm(flat(hero.look))) < .30f)) return true;
+    float thick = 0;
+    for (int i = 1; i < 12; i++) {
+      const vec3 q = me + e * (i / 12.f);
+      if (terrainY(q.x, q.z) > lerp(me.y + 2, p.y + 1, i / 12.f)) return true;
+      thick += hillSpot(q.x, q.z).wood * L / 12;
+    }
+    return thick > 46;
+  }
+  // The same in the hills: each kind where it likes to be, a herd together, and ahead of him when he drives.
+  bool wild(int kind, Beast &q) {
+    const float sight = NATURE[kind].seen, sp = len(flat(mv));
+    int lead = -1;
+    for (int i = 0; i < BEAST_N && (kind == AN_DEER || kind == AN_TURKEY || kind == AN_CROW); i++)
+      if (b[i].on && b[i].kind == kind && b[i].lead < 0 && &b[i] != &q) lead = i;
+    const float a = sp > 5 && r.chance(.7f) ? yawOf(mv) + r.r(-.7f, .7f) : r.r(0, TAU);
+    vec3 p = lead >= 0 ? b[lead].p + yawDir(r.r(0, TAU)) * r.r(2.5f, 7) : me + yawDir(a) * r.r(std::min(30.f, sight * .5f), std::min(sight + 10, 140.f));
+    if (kind == AN_HERON) {
+      const float d = yawOf(me - vec3{LAKE.x, 0, LAKE.y}) + r.r(-1.2f, 1.2f);
+      float R = 60;
+      while (R < 220 && hills().y(LAKE.x + cosf(d) * R, LAKE.y + sinf(d) * R) < LAKE_Y - .24f) R += .5f;
+      p = {LAKE.x + cosf(d) * R, 0, LAKE.y + sinf(d) * R};
+    }
+    if (kind == AN_OWL && !seat(p, 0, 26, p)) return false;
+    if (p.x > HILL_X - 6 || p.x < Hills::X0 + 60 || p.z < Hills::Z0 + 60 || p.z > Hills::Z1 - 60) return false;
+    const HillSpot s = hillSpot(p.x, p.z);
+    if (kind != AN_OWL && (s.steep > (kind == AN_CROW ? .8f : .5f) || lane(p))) return false;
+    if ((kind == AN_BEAR && s.wood < .4f) || (kind == AN_RABBIT && s.wood > .5f) || (kind == AN_DEER && lead < 0 && s.wood > .85f) || (kind == AN_TURKEY && s.wood < .15f)) return false;
+    if (kind != AN_HAWK && (len(p - me) < 14 || !screened({p.x, terrainY(p.x, p.z), p.z}))) return false;
+    const Ground g = W.ground(p.x, p.z, terrainY(p.x, p.z) + .5f);
+    if (kind != AN_OWL) p.y = g.y;
+    if (kind != AN_HERON && kind != AN_HAWK && (!live(p) || g.y < waterY(p.x, p.z) + .1f)) return false;
+    vec3 nn, c = p;
+    if (kind != AN_HAWK && kind != AN_OWL && W.collide(c, NATURE[kind].wide, .2f, .3f, nn)) p = c;
+    q = Beast();
+    q.on = true, q.id = ++ids & 0x7fff, q.kind = kind, q.coat = (uint8_t)r.i(256), q.lead = lead;
+    q.p = q.home = q.last = q.a = p, q.yaw = r.r(-PI, PI), q.t = r.r(0, 3), q.sayT = r.r(5, 40);
+    q.pose = q.was = kind >= AN_FEET ? BP_FOLD : BP_GO;
+    if (kind == AN_HAWK) q.doing = DO_SOAR, q.tall = r.r(38, 55), q.p.y += q.tall, q.round = r.r(0, TAU);
+    return true;
+  }
   // A place where one of the kind may be found, out of the player's sight. Fills in where it lives and how it stands there.
   bool place(int kind, Beast &q) {
+    if (me.x < HILL_X && kind != AN_RACCOON && kind != AN_SQUIRREL) return wild(kind, q);
     const float sight = NATURE[kind].seen, R = r.r(9, std::min(sight + 14, 58.f));
     vec3 p = me + yawDir(r.r(0, TAU)) * R;
     if (kind == AN_RAT || kind == AN_RACCOON) {  // where there is something to eat
