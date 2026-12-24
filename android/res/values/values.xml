@@ -2,4 +2,6 @@
 <resources>
   <string name="name">Gridlock \'02</string>
   <color name="plate">#fbb51c</color>
+  <!-- The whole screen, also where the camera looks out of it: otherwise the system cuts that strip off the picture. The word for it is as old as Android 9 (values-v28), the one for every side as Android 11 (values-v30). -->
+  <style name="Game" parent="@android:style/Theme.NoTitleBar.Fullscreen" />
 </resources>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- No line of Java: the system's own NativeActivity loads libgridlock.so and calls ANativeActivity_onCreate in app.cpp.
-     Target 34: from 35 on the picture would have to reach under the camera hole, and from 36 on the back button would no longer arrive.
+     Target 34: from 36 on the back button would no longer arrive.
      Resizeable, because the system frames an app that is not with black bars as soon as anything about the screen changes. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="game.gridlock02" android:versionCode="1" android:versionName="1.0">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
@@ -15,7 +15,7 @@
       android:appCategory="game"
       android:allowBackup="true"
       android:extractNativeLibs="false"
-      android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+      android:theme="@style/Game">
     <activity
         android:name="android.app.NativeActivity"
         android:exported="true"

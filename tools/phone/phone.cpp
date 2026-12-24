@@ -28,10 +28,10 @@ static void send(AInputEvent *e) {
     std::lock_guard<std::mutex> g(queue->m);
     queue->ev.push_back(e);
   }
-  if (theLooper) theLooper->cv.notify_all();
+  if (ALooper *l = queue->at) l->cv.notify_all();
 }
 static std::vector<AInputEvent::P> held;
-static void finger(int what, int id, float fx, float fy) {  // 0 down, 1 move, 2 up; shares of the screen
+static void finger(int what, int id, float fx, float fy) {  // 0 down, 1 move, 2 up, 3 taken away by the system; shares of the screen
   AInputEvent *e = new AInputEvent;
   e->type = AINPUT_EVENT_TYPE_MOTION, e->source = AINPUT_SOURCE_TOUCHSCREEN;
   size_t i = 0;
@@ -41,7 +41,8 @@ static void finger(int what, int id, float fx, float fy) {  // 0 down, 1 move, 2
   e->p = held;
   const int ix = (int)i << AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
   e->action = what == 1 ? AMOTION_EVENT_ACTION_MOVE : held.size() == 1 ? (what ? AMOTION_EVENT_ACTION_UP : AMOTION_EVENT_ACTION_DOWN) : (what ? AMOTION_EVENT_ACTION_POINTER_UP : AMOTION_EVENT_ACTION_POINTER_DOWN) | ix;
-  if (what == 2) held.erase(held.begin() + i);
+  if (what == 3) e->action = AMOTION_EVENT_ACTION_CANCEL;
+  if (what > 1) held.erase(held.begin() + i);
   send(e);
 }
 static void key(int code, int source = AINPUT_SOURCE_KEYBOARD) {
@@ -107,7 +108,18 @@ static void live() {
   gwSleep(.4);
   W = w, H = h;
   cb.onNativeWindowResized(&act, (ANativeWindow *)(uintptr_t)xw);
-  if (!ok(until([] { return heard("loaded in"); }, 900), "loaded")) return;
+  // whoever touches the screen while the city is being built gets no answer yet, but Android has to get one, or it calls the app dead
+  float worst = 0;
+  const bool there = until(
+      [&] {
+        finger(0, 0, .98f, .02f);
+        finger(3, 0, 0, 0);
+        worst = std::max(worst, took([] { until([] { return queue->idle(); }, 60); }));
+        return heard("loaded in");
+      },
+      900);
+  if (!ok(there, "loaded")) return;
+  ok(worst < 250, "a touch while it loads is answered within %.0f ms", worst);
   frames(4);
   ok(bw > bh, "the picture is wide after the phone was turned: %dx%d", bw, bh);
   ok(picture("phone_title") > 8, "the title is not black");
@@ -227,7 +239,7 @@ static void live() {
   frames(3);
   ok(gTouch, "a finger brings the buttons back");
   say("worst sound callback %.2f ms, drawn at %.0f%%, lite %d, every %d", gSpeaker.worst.load(), R.scale * 100, R.lite, ::window.gov.every);
-  ok(queue->open == 0, "every touch was answered");
+  ok(until([] { return queue->idle(); }, 1), "every touch was answered");
   // the end: the system closes the app in the middle of the game
   cb.onPause(&act);
   window(false);

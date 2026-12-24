@@ -93,8 +93,10 @@ struct AInputQueue {
   std::mutex m;
   std::deque<AInputEvent *> ev;
   int open = 0, handled = 0;
+  std::atomic<ALooper *> at{nullptr};  // whose thread takes them out
+  bool idle() { return std::lock_guard<std::mutex>(m), ev.empty() && !open; }
 };
-static ALooper *theLooper = nullptr;
+static thread_local ALooper *myLooper = nullptr;  // every thread has its own
 static const double BEAT = 1 / 120.;
 extern "C" {
 int32_t ANativeWindow_getWidth(ANativeWindow *) { return phone::W; }
@@ -105,14 +107,14 @@ int32_t ANativeWindow_setBuffersGeometry(ANativeWindow *, int32_t w, int32_t h, 
   XSync(phone::x, 0);
   return 0;
 }
-ALooper *ALooper_prepare(int) { return theLooper = theLooper ? theLooper : new ALooper; }
+ALooper *ALooper_prepare(int) { return myLooper = myLooper ? myLooper : new ALooper; }
 void ALooper_wake(ALooper *l) {
   std::lock_guard<std::mutex> g(l->m);
   l->woken = true;
   l->cv.notify_all();
 }
 int ALooper_pollOnce(int ms, int *, int *, void **) {
-  ALooper &l = *theLooper;
+  ALooper &l = *myLooper;
   const double until = gwNow() + ms * .001;
   std::unique_lock<std::mutex> g(l.m);
   for (;;) {
@@ -137,19 +139,22 @@ int ALooper_pollOnce(int ms, int *, int *, void **) {
     l.cv.wait_for(g, std::chrono::duration<double>(std::max(.0005, std::min(l.beat ? l.next - t : 1, ms < 0 ? 1 : until - t))));
   }
 }
-AChoreographer *AChoreographer_getInstance() { return (AChoreographer *)theLooper; }
-void AChoreographer_postFrameCallback(AChoreographer *, AChoreographer_frameCallback f, void *) {
-  std::lock_guard<std::mutex> g(theLooper->m);
-  theLooper->beat = f;
-  theLooper->next = (floor(gwNow() / BEAT) + 1) * BEAT;
+AChoreographer *AChoreographer_getInstance() { return (AChoreographer *)myLooper; }
+void AChoreographer_postFrameCallback(AChoreographer *c, AChoreographer_frameCallback f, void *) {
+  ALooper *l = (ALooper *)c;
+  std::lock_guard<std::mutex> g(l->m);
+  l->beat = f;
+  l->next = (floor(gwNow() / BEAT) + 1) * BEAT;
 }
 void AInputQueue_attachLooper(AInputQueue *q, ALooper *l, int ident, ALooper_callbackFunc, void *) {
   std::lock_guard<std::mutex> g(l->m);
-  l->q = q, l->ident = ident;
+  l->q = q, l->ident = ident, q->at = l;
 }
-void AInputQueue_detachLooper(AInputQueue *) {
-  std::lock_guard<std::mutex> g(theLooper->m);
-  theLooper->q = nullptr;
+void AInputQueue_detachLooper(AInputQueue *q) {
+  ALooper *l = q->at.exchange(nullptr);
+  if (!l) return;
+  std::lock_guard<std::mutex> g(l->m);
+  l->q = nullptr;
 }
 int32_t AInputQueue_getEvent(AInputQueue *q, AInputEvent **e) {
   std::lock_guard<std::mutex> g(q->m);
