@@ -541,6 +541,7 @@ struct Finish {
   vec3 col{.8f, .8f, .8f};
   Mat mat = M_PLAIN;
   float rough = .7f, emis = 0, param = 0;
+  bool own = false;  // each instance brings a colour for it: see Renderer::inst
 };
 struct Mesh {
   std::vector<Vtx> v;
@@ -582,7 +583,7 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
     v.c[0] = b8(st.col.x);
     v.c[1] = b8(st.col.y);
     v.c[2] = b8(st.col.z);
-    v.c[3] = 255;
+    v.c[3] = st.own ? 0 : 255;
     v.m[0] = st.mat;
     v.m[1] = b8(st.rough);
     v.m[2] = b8(st.emis);
@@ -996,7 +997,7 @@ out vec3 vB; out vec3 vK;
 void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.5); if(aDef>.5){ bend(p,n,sq,amt); if(m==19||m==6) p+=normalize(n)*min(.16*(sq.x+sq.y+sq.z)+.02*amt,.035); } vec4 q=vec4(p,1.),w=vec4(dot(aI0,q),dot(aI1,q),dot(aI2,q),1.); if(m==12){ float g=uGust,a=.035+.03*sin(g*.43+w.x*.031+w.z*.023); w.x+=a*sin(g*1.9+w.x*.55+w.z*.37+w.y*.6)+.012*sin(g*6.3+dot(w.xyz,vec3(2.1,3.3,1.7))); w.z+=a*cos(g*1.6+w.x*.41-w.z*.52+w.y*.5); w.y+=.5*a*sin(g*2.7+w.x*.9+w.z*.7); }      // foliage stirs in the wind
   gl_Position=uVP*w;
 #ifdef COLOUR
-  vN=vec4(dot(aI0.xyz,n),dot(aI1.xyz,n),dot(aI2.xyz,n),amt); vec3 c=aC.rgb; if((m==17||m==12)&&aTint.w>0.) c*=aTint.rgb; if(aTint.w<0.) c=mix(c,vec3(.11,.105,.10),-aTint.w); if(m!=33){ c=pow(c,vec3(2.2)); c*=.94-.30*pow(dot(c,vec3(.33)),1.5); } vC=vec4(c,aM.y);
+  vN=vec4(dot(aI0.xyz,n),dot(aI1.xyz,n),dot(aI2.xyz,n),amt); vec3 c=aC.rgb; if((m==17||m==12||(aC.w<.5&&m!=29))&&aTint.w>0.) c*=aTint.rgb; if(aTint.w<0.) c=mix(c,vec3(.11,.105,.10),-aTint.w); if(m!=33){ c=pow(c,vec3(2.2)); c*=.94-.30*pow(dot(c,vec3(.33)),1.5); } vC=vec4(c,aM.y);
   if(m==19||m==6) gl_Position.z-=gl_Position.w*5e-7;                 // paint and posters win over the surface they lie on, however far away
 #endif
 #if defined(P_BASE)&&defined(COLOUR)
@@ -1139,6 +1140,14 @@ vec3 puddle(vec2 p){                               // the skate block's own pudd
   L+=(nsl(p*.13,3.)-.5)*.75+(nsl(p*.43+.3,2.)-.5)*.34-.08;
   return vec3(smoothstep(-.42,.02,L)*(.75+.5*nsl(p*.9,2.)),smoothstep(.0,.11,L),clamp(L*2.2,0.,1.));
 }
+// Where cars have slid through mud: pairs of tracks along slow curves, three ways across one another. x: how deep, y: what they pushed up beside them
+#ifdef P_RICH
+vec2 ruts(vec2 p,float f){
+  const vec2 D[3]=vec2[3](vec2(.26,.966),vec2(.90,-.436),vec2(-.72,.694)); vec2 o=vec2(0.); float far=1.-smoothstep(.06,.25,f); if(far<=0.) return o;
+  for(int i=0;i<3;i++){ float u=dot(p,D[i]),v=dot(p,vec2(-D[i].y,D[i].x))+5.*sin(u*.083+float(i)*2.1)+1.3*sin(u*.29+float(i)*4.),c=floor(v/4.6),s=h21(vec2(c,float(i)*7.)),t=abs(abs(v-(c+.35+.3*s)*4.6)-.76),a=smoothstep(.40,.62,textureLod(uNoise,vec2(u*.013+s*5.,c*.37+float(i)*.21),0.).r);
+    o=max(o,a*vec2(smoothstep(.17+f,.06,t),smoothstep(.10+f,.0,abs(t-.24)))); }
+  return o*far; }
+#endif
 // Leaves lying about: in some of the cells one, turned any way. rgb: its colour, a: its cover. Too far away to be seen one by one they leave their mean tone.
 #ifdef P_RICH
 // The floor of a wood in the fall: leaves upon leaves, the freshest on top. a: how much of the soil they leave to be seen
@@ -1310,7 +1319,7 @@ vec3 screenCol(int ch,vec2 u,float a,float seed){
 void main(){
   vec3 Ng=normalize(cross(dFdx(vP),dFdy(vP))); vec3 V=uCam-vP; float dist=length(V); V/=dist; if(dot(Ng,V)<0.) Ng=-Ng;
   vec3 N=normalize(vN.xyz); if(dot(N,Ng)<0.) N=-N;
-  int id=vId&255; float par=float((vId>>8)&255)/255.; vec3 alb=vC.rgb; float rough=vC.a, metal=0., em=float((vId>>16)&255)/255.*8.*uGain, alpha=1., spec=.04, clear=0., wrap=0.; vec3 emi=alb*em; vec2 uv=vUV; vec3 wet=vec3(0.),film=vec3(0.);
+  int id=vId&255; float par=float((vId>>8)&255)/255.; vec3 alb=vC.rgb; float rough=vC.a, metal=0., em=float((vId>>16)&255)/255.*8.*uGain, alpha=1., spec=.04, clear=0., wrap=0.; vec3 emi=alb*em; vec2 uv=vUV; vec3 wet=vec3(0.),film=vec3(0.); float pond=0.;
   vec2 f2=max(abs(dFdx(uv)),abs(dFdy(uv)))+1e-6, fp=max(abs(dFdx(vP.xz)),abs(dFdy(vP.xz))); float fw=max(f2.x,f2.y), fg=max(fp.x,fp.y);     // pixel footprint in uv and on the ground
   float close=1.-smoothstep(.008,.05,fw),bh=0.,bk=0.;      // bh, bk: height and depth of the relief a material asks for; it is applied once, after the branches
   float ao=1.;                                             // share of the light from all round that a material's own hollows let through
@@ -1537,7 +1546,7 @@ void main(){
     vec3 w=pow(abs(N),vec3(4.)); w/=w.x+w.y+w.z; vec4 a=texture(uNoise,vP.zy*.63)*w.x+texture(uNoise,vP.xz*.63)*w.y+texture(uNoise,vP.xy*.63)*w.z,b=texture(uNoise,vP.zy*2.7+.3)*w.x+texture(uNoise,vP.xz*2.7+.3)*w.y+texture(uNoise,vP.xy*2.7+.3)*w.z;
     float cr=smoothstep(.052,.0,abs(a.a-.5)),ms=smoothstep(.36,.62,N.y*.72+(a.r-.5)*1.1+(b.r-.5)*.5); alb*=(.60+.55*a.r+.35*(b.r-.5))*(.72+.56*b.b)*(1.-.45*cr); alb=mix(alb,alb*vec3(1.25,1.22,1.12),smoothstep(.55,.75,a.g)); alb=mix(alb,mix(vec3(.050,.066,.020),vec3(.088,.104,.034),b.r)*(.6+.8*b.b),ms*.85); rough=mix(.92,.5,uWet*.7*(1.-ms)); if(hi){ bh=a.r*.8+b.r*.45+b.b*.15-cr*.4+ms*.3; bk=.030*(1.-smoothstep(.02,.25,fg)); }
   } else if(id==26){ alb=rock(alb,N,fg,bh,bk); rough=mix(.90,.45,uWet*.8);
-  } else if(id==33){                               // the ground of the hills. vC: how many leaves lie there, how much of it is bare rock, -, how bright it is; uv: metres to the edge of the asphalt and of the nearest track. par: it is the roof of the wood as seen from afar, uv.x its height above the ground
+  } else if(id==33){                               // the ground of the hills. vC: how many leaves lie there, how much of it is bare rock, how much is mud, how bright it is; uv: metres to the edge of the asphalt and of the nearest track. par: it is the roof of the wood as seen from afar, uv.x its height above the ground
     vec2 p=vP.xz,X=Qx.xz,Y=Qy.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,tu=ns(p*.71+.2),peb=ns(p*1.15+.1)*.55+ns(mat2(.819,.574,-.574,.819)*p*.77+.4)*.45,h=0.,gv_=0.; vec3 a=vec3(0.); wrap=.25; rough=.92; bk=.012;
     if(par<.5){
       float bl=1.-smoothstep(.006,.03,fg),b=.5,b2=.5,tone=.70+.55*vC.a,eR=uv.x+(q-.5)*.9+(tu-.5)*.4,eD=uv.y+(q-.5)*.8+(tu-.5)*.5; if(bl>0.){ mat2 M=mat2(.8,.6,-.6,.8); b=nq(p,X,Y,vec2(.92,.23),vec2(0.)).b; b2=nq(M*p,M*X,M*Y,vec2(.27,.85),vec2(.4)).b; }
@@ -1551,6 +1560,8 @@ void main(){
       float gv=gv_=smoothstep(1.75,.95,eR),dr=smoothstep(.30,-.25,eD),rut=0.; if(uv.y<0.){ float t=-uv.y; rut=exp(-pow((t-1.72)/.30,2.)); dr*=1.-.62*smoothstep(2.05,2.45,t+(tu-.5)*.3); }      // on the fire road two ruts and a strip of grass between them
       if(gv>0.){ vec3 c=mix(vec3(.150,.134,.110),vec3(.215,.198,.170),peb)*(.55+.9*g)*(.8+.4*l); a=mix(a,c,gv*(1.-.35*lv*tu)); h=mix(h,g*.8+peb*.6,gv); }
       if(dr>0.){ vec3 c=mix(vec3(.118,.086,.056),vec3(.172,.134,.094),peb*.6+.4*l)*(.62+.76*g)*(1.-.34*rut)*(.85+.3*q); vec4 lt=litter(p+1.3,.10+.22*vC.r*(1.-rut),fg); c=mix(c,lt.rgb,lt.a); a=mix(a,c,dr); h=mix(h,g*.6+peb*.5-.5*rut,dr); }
+      if(vC.b>0.){ float m_=vC.b*smoothstep(.30,-.6,eD); vec2 ru=ruts(p+(vec2(tu,q)-.5)*.14,fg); float po=smoothstep(.560,.592,ns(p*.043+.2)*.72+q*.28+.030*ru.x+.05*uWet);
+        vec3 c=mix(vec3(.034,.024,.015),vec3(.078,.056,.036),clamp(peb*.6+.75*g-.2,0.,1.))*(1.-.38*ru.x)*(1.+.30*ru.y)*(.75+.5*l); a=mix(a,mix(c,vec3(.044,.032,.021),po),m_); rough=mix(rough,mix(mix(.58,.36,ru.x),.05,po),m_); h=mix(h,mix(g*.45+peb*.45-1.1*ru.x+.6*ru.y,0.,po),m_); bk=mix(bk,.034,m_); pond=po*smoothstep(.3,.6,m_); }      // watered and churned up by tyres, and in its hollows the water stands
       float by=vP.y+(q-.5)*.35-47.,sh=smoothstep(1.05,.55,by)*step(length((p-vec2(-2430.,235.))*vec2(.8,1.)),150.),ws=smoothstep(.42,.12,by); if(sh>0.){ vec3 c=mix(vec3(.170,.142,.104),vec3(.112,.104,.094),smoothstep(.45,.62,peb))*(.65+.7*g)*mix(1.,.46,ws); a=mix(a,c,sh); rough=mix(rough,.42,ws*sh); h=mix(h,peb,sh); }      // sand and pebbles, dark where the water has just been
     }
     else {                                         // seen from the side one looks in between the trunks near its edge, and as long as every tree stands before it for itself it is no more than the dark below them. The wood as one sees it from above: its crowns, in the colours of its trees. vC.r: which colours those are (Woods::hue), vC.g: how many of them are firs
@@ -1613,6 +1624,7 @@ void main(){
      rough=id==8?.75:.55; if(hi) { bh=gr*close-j; bk=.0016; };
     if(id==9){ float sc=smoothstep(.56,.72,texture(uNoise,uv*vec2(.12,1.9)).r); alb=mix(alb,alb*.58,sc*.5); alb*=1.-.35*smoothstep(.55,.8,ns(uv*.17+.2)); } }
   } else if(id==11&&((vId>>8&31)==0||(vId>>16&255)==0)){ float w=ns(uv*2.3); alb=desat(alb,.76)*(.80+.10*w+.08*ns(uv*7.1)); wrap=.30; rough=.95; spec=.03; if((vId>>16&255)==1&&uBurntN>0) alb=mix(alb,vec3(.024,.020,.017)*(.5+1.1*w),smoothstep(.12,.55,burntAt(vP,vec2(.8))*1.15-w*.4));           // cloth; what hangs out of doors can have burnt
+    if((vId>>16&255)==1&&uSunCol.g>.002){ float th=max(-dot(N,uSun),0.); if(th>0.) emi+=alb*sqrt(alb)*uSunCol*(th*.95*shadowAt(vP+uSun*.22,uSun)); }      // and it is thin: from behind one sees the sun in it, in a deeper colour
   } else if(id==11){                               // clothes. The parameter says what they are made of (Fabric) and which part of them this is (Garb), the roughness how far they are pushed together here, the glow byte how many centimetres they measure round
     const vec4 FB[12]=vec4[12](vec4(1.,.2,.25,.24),vec4(1.35,.2,.25,.24),vec4(1.15,0.,.10,.30),vec4(.75,1.2,.45,.20),vec4(.95,1.2,.55,.20),vec4(.50,.6,0.,.26),vec4(.90,.8,.40,.22),vec4(1.3,0.,0.,.32),vec4(1.,.3,.25,.24),vec4(0.),vec4(1.25,.1,.10,.26),vec4(1.4,.2,0.,.24));      // by fabric: how strong the folds are, how much softer than drawn, fibres on the edge, darkness of the hollows
     int fk=min(vId>>8&31,11),pt=vId>>13&7; vec4 fb=FB[fk]; float G=float(vId>>16&255)*.01,s=vC.a,t=uv.x,b=uv.y; vec2 f=vec2(f2.x*G,f2.y); if(pt==5){ t*=1.25; b*=.4; f*=vec2(1.25,.4); } t=fract(t); bool back=t>.5;
@@ -1686,7 +1698,7 @@ void main(){
 #endif
 
   // ---- lighting
-  float damp=max(min(wet.x,1.),film.x), mw=0.;
+  float damp=max(min(wet.x,1.),film.x), mw=hi&&pond>0.?(.04+.96*pow(1.-max(V.y,0.),5.))*pond:0.;      // in standing water the screen-space pass adds what it mirrors
   if(damp>0.){ alb*=mix(1.,.46,damp); alb=desat(alb,1.+.25*damp); rough=mix(rough,mix(.38,.27,film.x),damp*.85); spec=mix(spec,.05,damp); N=normalize(mix(N,vec3(0.,1.,0.),damp*.6+.35*film.y)); }
 #if defined(P_BASE)||defined(P_WALL)
   if(uWet>0.){ float k=uWet*smoothstep(.1,.7,(id==11?N.y:Ng.y)+.12); alb*=1.-.35*k; rough=mix(rough,min(rough,.42),k); }
@@ -1700,7 +1712,7 @@ void main(){
   if(film.x>0.&&Ng.y>.6){ mw=(.04+.96*pow(1.-clamp(dot(normalize(mix(N,vec3(0,1,0),film.y)),V),0.,1.),mix(3.6,5.,film.y)))*mix(film.x*.95,1.,film.y)*(1.-wet.y); c*=1.-.35*film.y*film.z; } else if(hi&&uNight>.01&&Ng.y>.6) mw=uNight*(id==2||id==19?.36:.14)*pow(1.-max(V.y,0.),3.)*(1.-wet.y)*(.55+.9*ns(vP.xz*.05));      // the reflection itself is added by the screen-space pass
   if(!hi||mw==0.||film.x<=0.)
 #endif
-  if(rough<(hi?.86:.62)||metal>.3) c+=ENV(R,rough)*Fe*(mix(.55,1.,metal)*(1.-rough*.55)*mix(.3,1.,ao));
+  if(rough<(hi?.86:.62)||metal>.3) c+=ENV(R,rough)*Fe*(mix(.55,1.,metal)*(1.-rough*.55)*mix(.3,1.,ao)*(hi?1.-pond:1.));
 #ifdef P_BASE
   if(clear>0.){ float Fc=pow(1.-nv,5.),gr=mix(.05,.20,uNight),e=420.,g=5.; vec3 r=R;
     if(id==17){ float b=clamp(rb*1.3,.05,.40); Fc=.085+.915*Fc; vec2 o=nsl(vB.xy*.55+vB.z*.4,2.)-vec2(.5,nsl(vB.zy*.55+vB.x*.3+.4,2.)); r=normalize(R+vec3(o.x,o.y*.5,-o.x)*.05); gr=min((b-.05)*4.+.055,1.); e=1.4/(b*b); g=min(.012*e,7.); }      // lacquer over sheet metal that is never quite flat
@@ -1861,9 +1873,9 @@ in vec2 q; out vec4 o; uniform sampler2D uTex,uZ; uniform mat4 uVP; uniform vec3
 vec3 at(vec2 u,float z){ return uCam+(uFwd+uRight*(u.x*2.-1.)+uUp*(u.y*2.-1.))*z; }
 void main(){ float m=texelFetch(uTex,ivec2(gl_FragCoord.xy),0).a; if(m<.004){ o=vec4(0.); return; } float z=texelFetch(uZ,ivec2(gl_FragCoord.xy),0).r; vec3 p=at(q,z),V=normalize(uCam-p); float d=length(uCam-p); ivec2 t4=ivec2(gl_FragCoord.xy)&3; int b4=(t4.x^t4.y)&1,c4=t4.y&1,d4=((t4.x^t4.y)>>1)&1,e4=t4.y>>1; vec2 r=(vec2(b4*8+c4*4+d4*2+e4,e4*8+d4*4+c4*2+b4)+h21(gl_FragCoord.xy+7.))/16.;      // sixteen directions in every 4 x 4 pixels, which the pass that adds the reflections averages
   vec3 n; float rg;
-  bool lake=p.x<-1985.&&abs(p.y-47.)<.4&&length(p.xz-vec2(-2430.,235.))<190.,sea=lake||p.y<-1.2||(p.y<-.2&&length(p.xz-vec2(655.,-1010.))<52.);
+  bool lake=p.x<-1985.&&abs(p.y-47.)<.4&&length(p.xz-vec2(-2430.,235.))<190.,bowl=abs(p.y-40.)<.3&&max(abs(p.x+1467.)-36.,abs(p.z-640.)-104.)<0.,sea=lake||p.y<-1.2||(p.y<-.2&&length(p.xz-vec2(655.,-1010.))<52.);
   if(sea){ vec4 w=river(p.xz,bite(p.xz),(p.y<-1.2?1.:.34)+.22*uRain); if(p.y<-1.2) w.xy+=ships(p.xz).xy; n=normalize(vec3(-w.x,1.,-w.y)); n=normalize(n+V*max(.03-dot(n,V),0.)); rg=sqrt(w.z)*.8; }      // open water
-  else { vec3 k=pools(p.xz); float g=nsl(p.xz*1.7,0.); vec2 b=(vec2(texture(uNoise,p.xz*2.3).b,texture(uNoise,p.zx*2.3+.4).b)-.5)*.16*(1.-k.y)/(1.+d*.05); if(uRain>.02) b+=dropRings(p.xz,.42,1.7)*.07*uRain*k.y/(1.+d*.12); n=normalize(vec3(b.x,1.,b.y)); rg=mix(mix(.34,.10+.05*g,min(k.x*1.6,1.)),.006,k.y); }
+  else { vec3 k=bowl?vec3(1.):pools(p.xz); float g=nsl(p.xz*1.7,0.); vec2 b=(vec2(texture(uNoise,p.xz*2.3).b,texture(uNoise,p.zx*2.3+.4).b)-.5)*.16*(1.-k.y)/(1.+d*.05); if(uRain>.02) b+=dropRings(p.xz,.42,1.7)*.07*uRain*k.y/(1.+d*.12); n=normalize(vec3(b.x,1.,b.y)); rg=mix(mix(.34,.10+.05*g,min(k.x*1.6,1.)),.006,k.y); }
   vec3 f=normalize(vec3(-V.x,0.,-V.z)+1e-5); n=normalize(n+f*(r.x-.5)*rg*1.2+cross(f,vec3(0,1,0))*(r.y-.5)*rg*.22);                   // roughness smears along the line of sight, which is what draws lamps out into long streaks
   vec3 R=reflect(-V,n); if(R.y<.01) R=normalize(vec3(R.x,.01,R.z)); vec3 c=lake?envHills(R,.12):sea?envOpen(R,.12):envAt(R,.12,p+vec3(0.,1.,0.)),c0=c; float got=0.,t=.12+z*.012,s0=0.,L=0.; bool hit=false,hid=false; float grow=uGrow+.06*r.x;
   for(int i=0;i<uSteps;i++){ vec3 w=p+R*t; vec4 h=uVP*vec4(w,1.); if(h.w<.1) break; vec2 u=h.xy/h.w*.5+.5; if(min(u.x,u.y)<0.||max(u.x,u.y)>1.) break; float zz=textureLod(uZ,u,0.).r,dz=h.w-zz; if(dz>0.&&dz<.6+(t-s0)*1.5){ hit=true; L=t; break; } hid=hid||dz>0.; s0=t; t=t*grow+.10; if(t>900.) break; }
@@ -2977,7 +2989,7 @@ struct Renderer {
   std::vector<Inst> insts;
   vec4 wood[6];  // see WOOD_GLSL
   int thin = 0, casts = 3;  // thin: how many of a pixel's four samples to leave out, for things that stand in the way of the camera. casts: into how many of the shadow maps, from the nearest on
-  // Queue a mesh for this frame. tint.rgb multiplies car paint (tint.w > 0 turns it on); def is a row of the deformation texture, or -1.
+  // Queue a mesh for this frame. tint.rgb multiplies car paint and whatever was built with Finish::own (tint.w > 0 turns it on); def is a row of the deformation texture, or -1.
   void inst(const GpuMesh *m, const mat4 &x, vec4 tint = {1, 1, 1, 0}, int def = -1) { insts.push_back({m, x, tint, def, thin, casts}); }
   // Uploads one vehicle's lattice for this frame (displacement of each node in the body frame, metres; node (i, j, k) is at index (i * LY + j) * LZ + k) and
   // returns the row to pass to inst(), or -1 when the frame is full.
@@ -7588,6 +7600,196 @@ struct Woods {
 };
 
 // ============================================================================
+//  30. THE FAIR: ITS PLAN
+//      Clifftop Fair, on the meadow between the quarry and the edge of the
+//      cliff. Where everything stands is said here and nowhere else: the tile
+//      builder builds it, people walk and sit on it, the shows play on it and
+//      the city plan draws it.
+// ============================================================================
+namespace fair {
+static const float Y = NJ_Y, X0 = -1575, X1 = NjLand::CX0, Z0 = 406.5f, Z1 = 752;  // its ground
+static inline bool in(float x, float z) { return x > X0 && x < X1 && z > Z0 && z < Z1; }
+static bool open(float h) { return h >= 12 || h < 1.5f; }
+
+struct Box {
+  float x, z, hx, hz;  // middle and half sizes
+  float to(float a, float b) const {  // metres to its edge, negative inside
+    const float u = fabsf(a - x) - hx, v = fabsf(b - z) - hz;
+    return len(vec2{std::max(u, 0.f), std::max(v, 0.f)}) + std::min(std::max(u, v), 0.f);
+  }
+};
+struct Lane {
+  std::vector<vec2> p;
+  float hw;
+  float to(float x, float z) const {
+    float d = 1e9f;
+    for (size_t i = 1; i < p.size(); i++) {
+      const vec2 e = p[i] - p[i - 1], q = vec2{x, z} - p[i - 1];
+      d = std::min(d, len(q - e * sat(dot(q, e) / dot(e, e))));
+    }
+    return d - hw;
+  }
+};
+
+// ---- the arena ----  a bowl of dirt with its corners cut off, long from north to south
+static constexpr float AX = -1467, AZ = 640, AHX = 23, AHZ = 39, CUT = 10, GATE = 3.6f;  // GATE: half the opening in the south, through which the cars come
+static float ring(float x, float z) {  // metres to its wall, negative inside
+  const float u = fabsf(x - AX) - AHX, v = fabsf(z - AZ) - AHZ;
+  return std::max(std::max(u, v), (u + v + CUT) * .7071f);
+}
+static std::vector<vec3> corners(float out = 0) {  // of a ring that far outside the wall, clockwise as seen from above, from the west side of the gate on
+  const float a = AHX + out, b = AHZ + out, c = CUT - out * .586f;
+  return {{AX - a + c, Y, AZ + b}, {AX - a, Y, AZ + b - c}, {AX - a, Y, AZ - b + c}, {AX - a + c, Y, AZ - b}, {AX + a - c, Y, AZ - b}, {AX + a, Y, AZ - b + c}, {AX + a, Y, AZ + b - c}, {AX + a - c, Y, AZ + b}};
+}
+static const vec3 TOWER{AX, Y, 594.4f}, MAST[4] = {{-1497.4f, Y + 17, 599}, {-1438.4f, Y + 17, 603}, {-1498.5f, Y + 17, 682}, {-1438.4f, Y + 17, 679}};  // the announcer's; the floodlights
+
+// ---- where people sit ----
+struct Stand {
+  float x, z0, z1, face, y0, rise, deep;  // x: the front edge of the first row; face: 1 looks east, -1 west; y0: the first floor above the ground
+  int rows;
+  std::vector<float> aisle;
+  bool roof;
+  float floor(int row) const { return Y + y0 + rise * row; }
+  float at(float back) const { return x - face * back; }  // so far behind the front edge
+};
+static const Stand &stand(int i) {
+  static const Stand s[2] = {{-1495, 604, 676, 1, 1.25f, .40f, .86f, 8, {616, 640, 664}, true}, {-1439.4f, 607, 673, -1, .85f, .40f, .86f, 4, {623.5f, 640, 656.5f}, false}};
+  return s[i];
+}
+static constexpr float AISLE = .75f, WALK = 1.7f, BENCH = .43f;  // half an aisle, the walk before the first row, how high one sits
+struct Seat {
+  vec3 p;                // on the bench
+  float yaw, rank, way;  // rank, 0 to 1: how early it is taken; way: metres on foot from behind the stand
+  uint8_t stand, row, aisle, end;
+};
+static vec3 path(const Seat &s, float d, vec3 *dir = nullptr) {  // where somebody is who has d metres left to his seat
+  const Stand &S = stand(s.stand);
+  const float n = s.end ? 1.f : -1.f, e = s.end ? S.z1 : S.z0, y1 = S.floor(-1), xr = s.p.x - S.face * .1f, xw = S.at(-WALK * .5f), za = S.aisle[s.aisle];
+  const vec3 q[] = {{s.p.x, S.floor(s.row), s.p.z}, {xr, S.floor(s.row), za}, {S.at(0), y1, za}, {xw, y1, za}, {xw, y1, e}, {xw, Y, e + n * 2.2f}, {S.at(S.deep * S.rows + 2.5f), Y, e + n * 2.6f}};
+  for (int i = 0; i < 6; i++) {
+    const vec3 v = q[i] - q[i + 1];
+    const float L = len(v);
+    if (d < L || i == 5) {
+      if (dir) *dir = norm(flat(v));
+      return q[i] - v * std::min(1.f, d / std::max(L, .01f));
+    }
+    d -= L;
+  }
+  return q[6];
+}
+static const std::vector<Seat> &seats() {
+  static const std::vector<Seat> all = [] {
+    std::vector<Seat> o;
+    Rng r(2002);
+    for (int k = 0; k < 2; k++) {
+      const Stand &S = stand(k);
+      for (int row = 0; row < S.rows; row++)
+        for (float z = S.z0 + .45f; z < S.z1 - .3f; z += .56f) {
+          int a = 0;
+          for (int i = 1; i < (int)S.aisle.size(); i++)
+            if (fabsf(z - S.aisle[i]) < fabsf(z - S.aisle[a])) a = i;
+          if (fabsf(z - S.aisle[a]) < AISLE + .25f) continue;
+          Seat s;
+          s.p = {S.at(S.deep * row + .56f) + r.r(-.04f, .04f), S.floor(row) + BENCH, z + r.r(-.05f, .05f)};
+          s.yaw = (S.face > 0 ? 0 : PI) + r.r(-.12f, .12f);
+          s.rank = r.f(), s.stand = (uint8_t)k, s.row = (uint8_t)row, s.aisle = (uint8_t)a, s.end = S.aisle[a] > AZ + 1 || (S.aisle[a] > AZ - 1 && z > AZ), s.way = 0;
+          for (float d = 0;; d += 1) {  // the way ends where nothing moves any more
+            if (len(path(s, d + 1) - path(s, d)) < .5f) break;
+            s.way = d + 1;
+          }
+          o.push_back(s);
+        }
+    }
+    return o;
+  }();
+  return all;
+}
+
+// ---- the midway ----
+enum Trade { TR_DOGS, TR_CAKE, TR_FLOSS, TR_LEMON, TR_SAUSAGE, TR_BOTTLES, TR_RINGS, TR_DARTS, TR_DUCKS, TR_HOOPS, TR_TICKETS, TR_N };
+struct Stall {
+  vec2 p;
+  float yaw;  // its counter looks that way
+  int trade;
+  unsigned a, b;  // the stripes of its roof
+};
+static const Stall STALL[] = {
+    {{-1481.9f, 437}, PI, TR_TICKETS, 0xb8241c, 0xf0ead8},    {{-1496.1f, 437}, 0, TR_LEMON, 0xe8b820, 0xf6f2e4},      {{-1481.9f, 445.5f}, PI, TR_BOTTLES, 0x1f5fa8, 0xf0ead8},
+    {{-1496.1f, 445.5f}, 0, TR_DOGS, 0xc8341c, 0xf2d27a},     {{-1481.9f, 454}, PI, TR_RINGS, 0x2a7a4a, 0xf0ead8},     {{-1496.1f, 454}, 0, TR_DARTS, 0x7a2a7a, 0xf0ead8},
+    {{-1481.9f, 462.5f}, PI, TR_CAKE, 0xd86a1c, 0xf6f2e4},    {{-1496.1f, 462.5f}, 0, TR_DUCKS, 0x1f8a92, 0xf2e6b0},   {{-1481.9f, 471}, PI, TR_HOOPS, 0xb8241c, 0xe8e4d8},
+    {{-1496.1f, 471}, 0, TR_FLOSS, 0xd8508a, 0xf6f2e4},       {{-1466, 480.6f}, PI / 2, TR_SAUSAGE, 0xb8241c, 0xf0ead8}, {{-1457, 480.6f}, PI / 2, TR_BOTTLES, 0x6a2a8a, 0xf2d27a},
+    {{-1448, 480.6f}, PI / 2, TR_LEMON, 0x2a7a4a, 0xf6f2e4},  {{-1439, 480.6f}, PI / 2, TR_RINGS, 0xd86a1c, 0xf0ead8}};
+static const vec3 ARCH{-1489, Y, 428}, HUB{-1409.5f, Y + 19.2f, 487.5f}, SWING{-1446, Y, 531}, CAROUSEL{-1489, Y, 519};  // the gate; the big wheel's axle; the chairs that fly; the horses
+static constexpr float WHEEL_R = 16.6f, RIM = 2.1f;  // RIM: from the middle to each of its two hoops. Whoever rides is seen from between them
+static const int TUBS = 16;
+struct Cord {
+  vec3 a, b;
+  float sag;
+};
+static vec3 hang(const Cord &c, float t) { return lerp(c.a, c.b, t) - vec3{0, c.sag * 4 * t * (1 - t), 0}; }
+static const std::vector<vec3> &poles() {  // the tops of the poles between the stalls
+  static const std::vector<vec3> p = [] {
+    std::vector<vec3> o;
+    for (int i = 0; i < 6; i++)
+      for (float s : {-1.f, 1.f}) o.push_back({-1489 + s * 5.6f, Y + 4.9f, 430.7f + i * 8.5f});
+    for (int i = 0; i < 6; i++)
+      for (float s : {-1.f, 1.f}) o.push_back({-1472.9f + i * 9.f, Y + 4.9f, 490 + s * 7.6f});
+    return o;
+  }();
+  return p;
+}
+static const std::vector<Cord> &cords() {  // strings of bulbs, to and fro over the heads
+  static const std::vector<Cord> c = [] {
+    std::vector<Cord> o;
+    const auto &p = poles();
+    for (int k = 0; k < 2; k++)
+      for (int i = 0; i < 6; i++) {
+        const int a = k * 12 + i * 2;
+        o.push_back({p[a], p[a + 1], .55f});
+        if (i < 5) o.push_back({p[a + (i & 1)], p[a + 2 + !(i & 1)], .7f}), o.push_back({p[a], p[a + 2], .4f}), o.push_back({p[a + 1], p[a + 3], .4f});
+      }
+    return o;
+  }();
+  return c;
+}
+
+// ---- the ground ----
+static const std::vector<Lane> &walks() {  // trodden paths, and the lines people follow
+  static const std::vector<Lane> w = {{{{-1489, 409}, {-1489, 428}, {-1489, 446}, {-1489, 464}, {-1489, 484}}, 4.3f},
+                                      {{{-1489, 484}, {-1476, 490}, {-1458, 490}, {-1440, 490}, {-1424, 489}}, 4.3f},
+                                      {{{-1489, 484}, {-1474, 504}, {-1472, 522}, {-1474, 540}, {-1484, 558}, {-1500, 576}, {-1507.5f, 598}}, 2.6f},
+                                      {{{-1440, 490}, {-1434, 512}, {-1431, 540}, {-1432, 570}, {-1433.5f, 601}}, 2.2f},
+                                      {{{-1484, 558}, {-1466, 565}, {-1448, 566}, {-1432, 570}}, 2.2f},
+                                      {{{-1511, 441.5f}, {-1498, 441.5f}, {-1489, 446}}, 1.7f}};
+  return w;
+}
+static const Box FIELD{-1538.5f, 443.5f, 30, 27.5f}, PITS{-1467, 713, 24, 31};  // where the cars of the guests stand, and those of the drivers
+static const float PARKED[] = {421, 432, 437.5f, 449.5f, 455, 466};             // the rows in it
+static const Lane &service() {  // round the back of the stand to the pits
+  static const Lane l = {{{-1503.5f, 408}, {-1503.5f, 446}, {-1505, 474}, {-1520, 500}, {-1523, 540}, {-1523, 690}, {-1512, 710}, {-1492, 716}, {-1470, 716}}, 3.1f};
+  return l;
+}
+static float gravel(float x, float z) {  // metres to the nearest, negative on it; likewise the next two
+  float d = service().to(x, z);
+  for (float q : {426.5f, 443.5f, 460.5f}) d = std::min(d, Box{-1535, q, 31, 2.9f}.to(x, z));
+  const float r = ring(x, z);
+  return std::min(d, std::max(r - 3.4f, -r));
+}
+static float trodden(float x, float z) {
+  float d = std::min(ring(x, z), PITS.to(x, z));
+  for (const Lane &l : walks()) d = std::min(d, l.to(x, z));
+  d = std::min(d, len(vec2{x - HUB.x, (z - HUB.z) * .8f}) - 12), d = std::min(d, len(vec2{x - SWING.x, z - SWING.z}) - 10.5f), d = std::min(d, len(vec2{x - CAROUSEL.x, z - CAROUSEL.z}) - 9);
+  return std::min(d, std::max(FIELD.to(x, z), .12f));  // tyres have thinned the grass of the field
+}
+static float clear(float x, float z) {  // metres to the nearest thing that no tree may stand in the way of
+  static const Box b[] = {FIELD, PITS, {-1489, 446, 12, 42}, {-1445, 508, 58, 42}, {-1475, 628, 42, 58}, {-1411, 640, 26, 56}};  // the last one: from the big stand one sees the river and the city behind it
+  float d = service().to(x, z);
+  for (const Box &q : b) d = std::min(d, q.to(x, z));
+  return d;
+}
+}  // namespace fair
+
+// ============================================================================
 //  5. THE WORLD
 //     The city is cut into tiles. Worker threads build a tile's mesh, solids,
 //     grindable edges and props with a Kit; the World keeps the tiles around
@@ -8121,6 +8323,7 @@ struct Kit {
     const int n = std::max(1, (int)lroundf((b - a) / 2.6f));
     for (int i = 0; i < n && !farView; i++) emit.push_back({EM_AWNING, xform(m.X, {lerp(a, b, (i + .5f) / n), 2.5f, d})});
   }
+  static float shape(vec4 uv) { return fabsf((uv.z - uv.x) / (uv.w - uv.y)); }  // how wide a picture of the atlas is for its height
   static void decal(MB &m, vec3 a, vec3 r, vec3 u, vec4 uv, float emis = 0, vec3 tint = {1, 1, 1}) {
     m.st = S(tint, M_SIGN, .55f, emis);
     m.quadUV(a, a + r, a + r + u, a + u, uv);
@@ -16438,7 +16641,7 @@ struct Kit {
   }
   // Letters on a dark raceway, for names over doors and along roofs.
   void wName(const WWall &w, float cx, float y, float h, vec4 uv, float em, float z = .12f) {
-    float W = h * fabsf((uv.z - uv.x) / (uv.w - uv.y));
+    float W = h * shape(uv);
     MB m = wAt(w);
     decal(m, {cx - W * .5f, y, z}, {W, 0, 0}, {0, h, 0}, uv, em);
   }
@@ -27251,7 +27454,7 @@ struct Kit {
         Rng r((int)(x * 31) * 1009 + (int)(z * 17));
         float a = x + r.r(0, k), b = z + r.r(0, k);
         const float wild = landNoise(a * .035f + 7, b * .035f);
-        if (!t.has(a, b) || a >= x1 || b >= z1 || inPit(a, b)) continue;
+        if (!t.has(a, b) || a >= x1 || b >= z1 || inPit(a, b) || (fair::in(a, b) && fair::clear(a, b) < 4)) continue;
         if (wild < .36f) {
           if (fine) {
             MB m = mb();
@@ -27736,15 +27939,15 @@ struct Kit {
         if (has && (fine || !((int)(x * 4) & 7))) tinCar({x + 1.38f, y + .03f, rowsZ[q]}, rev ? PI / 2 : -PI / 2, kind, tint, fine);
       }
   }
-  void poleSign(vec3 p, float yaw, float w, float h, vec4 uv, float up, bool fine) {
+  void poleSign(vec3 p, float yaw, float w, float h, vec4 uv, float up, bool fine, float glow = .45f) {
     MB m = mb();
     m.X = mAt(p, yaw);
     m.st = S(0x8a9092, M_METAL, .5f);
     for (float s : {-w * .3f, w * .3f}) m.cyl({s, 0, 0}, {s, up, 0}, .13f, .13f, fine ? 8 : 4, false);
     m.st = S(0x2a2c30, M_METAL, .5f);
     m.box({0, up + h * .5f, 0}, {w * .5f + .12f, h * .5f + .12f, .24f});
-    decal(m, {-w * .5f, up, .25f}, {w, 0, 0}, {0, h, 0}, uv, .45f);
-    decal(m, {w * .5f, up, -.25f}, {-w, 0, 0}, {0, h, 0}, uv, .45f);
+    decal(m, {-w * .5f, up, .25f}, {w, 0, 0}, {0, h, 0}, uv, glow);
+    decal(m, {w * .5f, up, -.25f}, {-w, 0, 0}, {0, h, 0}, uv, glow);
     if (fine)
       for (float s : {-w * .3f, w * .3f}) {
         vec3 q = xform(m.X, {s, 0, 0});
@@ -28624,6 +28827,599 @@ struct Kit {
     }
   }
 
+  // ---- the fair ----  what of it stands on one tile; the plan is in namespace fair
+  enum FairSign { FS_ARCH, FS_BOWL, FS_NIGHT, FS_PITS, FS_RIDE, FS_PARK, FS_TRADE, FS_N = FS_TRADE + fair::TR_N };
+  inline static vec4 tFair[FS_N];
+  static void paintFair() {
+    Atlas &A = gAtlas;
+    const unsigned cream = 0xf6efdc, red = 0xb8241c, gold = 0xf2c23a, blue = 0x16325c;
+    tFair[FS_ARCH] = A.add(820, 128, [=](Paint &p) {
+      p.all(blue), p.frame(gold, 7, 5);
+      p.text("CLIFFTOP FAIR", F_ROCK, 84, 410, 66, cream, 700, 0, red, 9);
+      star(p, gold, 46, 64, 26, 5), star(p, gold, 774, 64, 26, 5);
+    });
+    tFair[FS_BOWL] = A.add(820, 104, [=](Paint &p) {
+      p.all(0x1c3a26), p.frame(cream, 6, 4);
+      p.text("THE MUD BOWL", F_IMPACT, 74, 410, 53, cream, 760);
+    });
+    tFair[FS_NIGHT] = A.add(560, 220, [=](Paint &p) {
+      p.all(0xe8b01a);
+      for (int i = -1; i < 16; i++) p.poly(0x17171a, {{i * 40.f, 0}, {i * 40.f + 20, 0}, {i * 40.f + 40, 22}, {i * 40.f + 20, 22}}), p.poly(0x17171a, {{i * 40.f, 198}, {i * 40.f + 20, 198}, {i * 40.f + 40, 220}, {i * 40.f + 20, 220}});
+      p.text("CRUNCH NIGHT", F_IMPACT, 92, 280, 138, 0x17171a, 520);
+      p.text("LAST CAR RUNNING WINS   EVERY NIGHT FROM 6", F_COND, 32, 280, 58, red, 520);
+    });
+    tFair[FS_PITS] = A.add(400, 104, [=](Paint &p) {
+      p.all(cream), p.frame(0x17171a, 5, 4);
+      p.text("PITS", F_IMPACT, 50, 200, 72, red, 360);
+      p.text("DRIVERS SIGN IN HERE", F_COND, 28, 200, 25, 0x17171a, 370);
+    });
+    tFair[FS_RIDE] = A.add(400, 104, [=](Paint &p) {
+      p.all(red), p.frame(gold, 5, 4);
+      p.text("THE BIG VIEW", F_ROCK, 44, 200, 68, cream, 370);
+      p.text("ONE RIDE $5   HOLD ON TO YOUR HAT", F_HELV, 18, 200, 24, gold, 370);
+    });
+    tFair[FS_PARK] = A.add(400, 104, [=](Paint &p) {
+      p.all(0x1f5a34), p.frame(cream, 5, 4);
+      p.text("FAIR PARKING", F_HELV, 42, 200, 66, cream, 360);
+      p.text("FREE   NOT RESPONSIBLE FOR ANYTHING", F_HELV, 17, 200, 24, cream, 360);
+    });
+    static const struct {
+      const char *s, *font;
+      unsigned bg, fg;
+    } T[fair::TR_N] = {{"CORN DOGS", F_ROCK, 0xf2c23a, 0xb8241c},    {"FUNNEL CAKE", F_BRUSH, 0x8a3a1c, 0xf6efdc}, {"COTTON CANDY", F_BRUSH, 0xf6d2e2, 0xc02a6a},  {"LEMONADE", F_ROCK, 0xf6e23a, 0x1f5a34},
+                       {"SAUSAGE & PEPPERS", F_COND, 0xb8241c, 0xf6efdc}, {"MILK BOTTLES", F_IMPACT, 0x16325c, 0xf6efdc}, {"RING TOSS", F_IMPACT, 0x1f5a34, 0xf2c23a}, {"BALLOON DARTS", F_IMPACT, 0x5a2a7a, 0xf6efdc},
+                       {"DUCK POND", F_ROCK, 0x1f8a92, 0xf6e23a},    {"HOOP SHOT", F_IMPACT, 0xd86a1c, 0xf6efdc},  {"TICKETS", F_ROCK, 0xb8241c, 0xf2c23a}};
+    for (int i = 0; i < fair::TR_N; i++)
+      tFair[FS_TRADE + i] = A.add(340, 50, [&](Paint &p) {
+        p.all(T[i].bg), p.frame(T[i].fg, 4, 2.5f);
+        p.text(T[i].s, T[i].font, 34, 170, 25, T[i].fg, 304);
+      });
+  }
+  struct Showground {
+    Kit &k;
+    Rect t;
+    bool fine;
+    const float Y = fair::Y;
+    bool here(float x, float z) const { return t.has(x, z); }
+    static Finish canvas(unsigned c) { return S(c, M_CLOTH, .9f, HUNG); }
+    static Finish steel(unsigned c = 0x8f979a) { return S(c, M_METAL, .5f, 0, .4f); }
+    static Finish planks(unsigned c, float worn = .5f) { return S(c, M_WOOD, .9f, 0, worn); }
+
+    void ground() {
+      const float a = std::max(t.x0, fair::X0), b = std::min(t.x1, fair::X1), c = std::max(t.z0, fair::Z0), d = std::min(t.z1, fair::Z1), g = fine ? 2.4f : 9.f;
+      if (b - a < .1f || d - c < .1f) return;
+      const int nx = std::max(1, (int)ceilf((b - a) / g)), nz = std::max(1, (int)ceilf((d - c) / g));
+      MB m = k.mb();
+      std::vector<uint32_t> id;
+      for (int j = 0; j <= nz; j++)
+        for (int i = 0; i <= nx; i++) {
+          const float x = lerp(a, b, (float)i / nx), z = lerp(c, d, (float)j / nz), n = landNoise(x * .09f, z * .09f), earth = fair::trodden(x, z);
+          const float mud = std::max(smooth(1.2f, -1.5f, fair::ring(x, z)), .45f * smooth(1, -4, fair::PITS.to(x, z)));  // the bowl is watered before every show
+          m.st = S(vec3{.55f * smooth(1, 9, fair::clear(x, z) + 6 * (n - .5f)), 0, mud}, M_LAND, .35f + .4f * n);  // leaves lie below the trees
+          id.push_back(m.vert({x, Y, z}, {0, 1, 0}, {std::max(0.f, fair::gravel(x, z) + 1.3f), std::max(-1.1f, earth)}));  // see M_LAND in the shader: how far it is to gravel and to bare earth
+        }
+      for (int j = 0; j < nz; j++)
+        for (int i = 0; i < nx; i++) {
+          const uint32_t p = id[j * (nx + 1) + i], q = p + nx + 1;
+          m.tri(p, q, q + 1), m.tri(p, q + 1, p + 1);
+        }
+    }
+    // A striped roof of canvas over a rectangle: four slopes that meet in a ridge along z, and a scalloped edge. The sun shines through it.
+    void canopy(MB &m, float hx, float hz, float y, float up, unsigned c0, unsigned c1) {
+      const float rz = std::max(0.f, hz - hx * .8f), drop = .24f;
+      auto slope = [&](vec3 a, vec3 b, vec3 r0, vec3 r1, int n, int from) {
+        for (int i = 0; i < n; i++) {
+          const float u = (float)i / n, v = (float)(i + 1) / n;
+          const vec3 p = lerp(a, b, u), q = lerp(a, b, v), s = lerp(r0, r1, v), w = lerp(r0, r1, u), d{0, -drop, 0}, e = (p + q) * .5f + d * 1.35f;
+          m.st = canvas((i + from) & 1 ? c0 : c1);
+          m.quad(p, q, s, w);
+          if (!fine) continue;
+          m.quad(q, p, w, s);
+          m.quad(p + d, q + d, q, p), m.quad(q + d, p + d, p, q);
+          const vec3 o = norm(cross(q - p, vec3{0, 1, 0}));
+          for (float f : {1.f, -1.f}) {
+            const uint32_t t0 = m.vert(f > 0 ? p + d : q + d, o * f, {0, 0});
+            m.vert(e, o * f, {.5f, 0}), m.vert(f > 0 ? q + d : p + d, o * f, {1, 0}), m.tri(t0, t0 + 1, t0 + 2);
+          }
+        }
+      };
+      const vec3 A{hx, y, hz}, B{hx, y, -hz}, C{-hx, y, -hz}, D{-hx, y, hz}, R0{0, y + up, rz}, R1{0, y + up, -rz};
+      const int n = fine ? std::max(3, (int)lroundf(hz * 4) | 1) : 3, e = fine ? std::max(3, (int)lroundf(hx * 3) | 1) : 1;
+      slope(A, B, R0, R1, n, 0), slope(C, D, R1, R0, n, 0), slope(B, C, R1, R1, e, 0), slope(D, A, R0, R0, e, 0);
+    }
+    void stall(const fair::Stall &s, int seed) {
+      if (!here(s.p.x, s.p.y)) return;
+      const vec3 p{s.p.x, Y, s.p.y};
+      MB m = k.mb();
+      m.X = mAt(p, s.yaw);
+      Rng r(seed * 31 + 7);
+      const bool box = s.trade == fair::TR_TICKETS;
+      canopy(m, 1.72f, 2.3f, 2.62f, .92f, s.a, s.b);
+      m.st = planks(s.a, .1f);
+      m.bbox({.92f, .06f, -2.05f}, {1.16f, box ? 1.15f : .98f, 2.05f}, 4);
+      m.bbox({-1.3f, 0, -2.05f}, {-1.22f, 2.6f, 2.05f}, 4);
+      if (!fine) return;
+      for (float z : {-2.05f, 1.99f}) m.bbox({-1.22f, 0, z}, {.95f, .98f, z + .06f}, 4);
+      m.st = planks(0x9a7a52, .3f);
+      m.bbox({.80f, .98f, -2.12f}, {1.30f, 1.03f, 2.12f});
+      m.bbox({-1.2f, 0, -2}, {.92f, .06f, 2}, 4);
+      m.st = S(0xf0ead8, M_WOOD, .7f, 0, .1f);
+      for (float x : {-1.22f, 1.14f})
+        for (float z : {-2.05f, 2.05f}) m.bbox({x - .035f, 0, z - .035f}, {x + .035f, 2.66f, z + .035f}, 12);
+      decal(m, {1.79f, 2.36f, 1.7f}, {0, 0, -3.4f}, {0, .5f, 0}, tFair[FS_TRADE + s.trade], .10f);
+      m.st = S(0x2a2c30, M_METAL, .5f);
+      m.bbox({1.72f, 2.33f, -1.74f}, {1.785f, 2.89f, 1.74f}, 2);
+      goods(m, s.trade, r);
+      const vec3 f = yawDir(s.yaw);
+      k.solid(SOL_BOX, p + f * 1.04f, {.13f, 0, 2.08f}, s.yaw, Y - .1f, Y + 1.03f, Y + 1.03f, SF_WOOD);
+      k.solid(SOL_BOX, p - f * 1.26f, {.05f, 0, 2.08f}, s.yaw, Y - .1f, Y + 2.62f, Y + 2.62f, SF_WOOD);
+      for (float z : {-2.02f, 2.02f}) k.solid(SOL_BOX, p + vec3{-f.z, 0, f.x} * z - f * .14f, {1.1f, 0, .04f}, s.yaw, Y - .1f, Y + .98f, Y + .98f, SF_WOOD);
+      for (int i = 0; i < 2; i++) k.emit.push_back({EM_AWNING, xform(m.X, {1.4f, 2.4f, i ? 1.f : -1.f})});
+    }
+    // What a stall sells or gives away. Local frame of the stall, its counter at x = 1.
+    void goods(MB &m, int trade, Rng &r) {
+      static const unsigned toy[] = {0xd8508a, 0xf2c23a, 0x3a7ac8, 0x7a4a2a, 0x3a9a5a, 0xe8e4da};
+      auto plush = [&](vec3 p, float s, unsigned c) {  // a bear, more or less
+        m.st = S(c, M_CLOTH, .95f);
+        m.ball(p, {s * .8f, s, s * .85f}, 8, 6), m.ball(p + vec3{s * .15f, s * 1.45f, 0}, {s * .66f, s * .62f, s * .68f}, 8, 6);
+        for (float z : {-1.f, 1.f}) m.ball(p + vec3{.1f * s, s * 2.f, z * s * .5f}, {s * .2f, s * .24f, s * .24f}, 6, 4), m.ball(p + vec3{s * .7f, -s * .55f, z * s * .6f}, {s * .45f, s * .28f, s * .28f}, 6, 4);
+      };
+      auto prizes = [&] {
+        for (int j = 0; j < 2; j++)
+          for (int i = 0; i < 7; i++)
+            if (r.chance(.85f)) plush({-1.0f, 1.62f + j * .56f, -1.65f + i * .55f}, .15f + r.f() * .03f, toy[r.i(6)]);
+      };
+      switch (trade) {
+        case fair::TR_BOTTLES:
+          prizes();
+          m.st = planks(0xe8dcc0, .2f), m.bbox({-.85f, 0, -1.7f}, {-.35f, .95f, 1.7f}, 4);
+          m.st = S(0xf2f0ea, M_PLAIN, .35f);
+          for (int g = 0; g < 3; g++)
+            for (int i = 0; i < 6; i++) {
+              const int row = i < 3 ? 0 : i < 5 ? 1 : 2;
+              const vec3 q{-.6f, .95f + row * .27f, -1.15f + g * 1.15f + ((i < 3 ? i : i < 5 ? i - 3 : 0) - (2 - row) * .5f) * .16f};
+              lathe(m, q, {0, 1, 0}, {{.065f, 0}, {.065f, .13f}, {.03f, .19f}, {.032f, .25f}}, 8);
+            }
+          break;
+        case fair::TR_RINGS:
+          prizes();
+          for (int i = 0; i < 24; i++) {
+            const vec3 q{-.85f + (i % 4) * .30f, .55f + (i % 4) * .05f, -1.6f + (i / 4) * .62f};
+            m.st = S(i % 3 ? 0x2a6a3a : 0x8a2a1c, M_PLAIN, .15f);
+            m.cyl(q, q + vec3{0, .24f, 0}, .045f, .045f, 8, false), m.cyl(q + vec3{0, .24f, 0}, q + vec3{0, .36f, 0}, .04f, .016f, 8);
+          }
+          m.st = planks(0x7a5a38, .4f), m.bbox({-1.05f, 0, -1.85f}, {.35f, .55f, 1.85f}, 4);
+          break;
+        case fair::TR_DARTS:
+          for (int j = 0; j < 6; j++)
+            for (int i = 0; i < 14; i++) {
+              if (r.chance(.14f)) continue;
+              m.st = S(toy[r.i(6)], M_PLAIN, .22f);
+              m.ball({-1.12f, 1.15f + j * .22f, -1.7f + i * .26f}, {.07f, .10f, .085f}, 7, 5);
+            }
+          break;
+        case fair::TR_DUCKS:
+          m.st = S(0x2a6a9a, M_PLAIN, .5f), m.bbox({-.7f, 0, -1.6f}, {.45f, .72f, 1.6f}, 4);
+          m.st = S(0x3a8ab0, M_PLAIN, .06f), m.quad({-.62f, .725f, 1.52f}, {.37f, .725f, 1.52f}, {.37f, .725f, -1.52f}, {-.62f, .725f, -1.52f});
+          m.st = S(0xf2c81c, M_PLAIN, .4f);
+          for (int i = 0; i < 14; i++) {
+            const vec3 q{r.r(-.5f, .28f), .76f, -1.4f + i * .21f};
+            m.ball(q, {.085f, .055f, .06f}, 8, 5), m.ball(q + vec3{.06f, .075f, 0}, {.036f, .036f, .034f}, 7, 5);
+          }
+          prizes();
+          break;
+        case fair::TR_HOOPS:
+          prizes();
+          for (float z : {-.95f, .95f}) {
+            m.st = S(0xf0ede4, M_PLAIN, .5f), m.bbox({-1.15f, 1.65f, z - .42f}, {-1.10f, 2.25f, z + .42f});
+            m.st = S(0xd85a1c, M_METAL, .4f, 0, .5f);
+            std::vector<vec3> o;
+            for (int i = 0; i <= 14; i++) o.push_back({-.88f + cosf(TAU * i / 14) * .2f, 1.76f, z + sinf(TAU * i / 14) * .2f});
+            m.tube(o, .012f, 5);
+          }
+          m.st = S(0xc8641c, M_RUBBER, .8f);
+          for (int i = 0; i < 5; i++) m.ball({.55f, .20f, -1.2f + i * .5f}, {.12f, .12f, .12f}, 10, 7);
+          break;
+        case fair::TR_TICKETS:
+          m.st = S(0x24343a, M_METAL, .15f, 0, .8f);
+          m.bbox({1.02f, 1.15f, -1.95f}, {1.05f, 2.55f, -.45f}, 12), m.bbox({1.02f, 1.15f, .45f}, {1.05f, 2.55f, 1.95f}, 12);
+          break;
+        default: {  // something to eat
+          m.st = S(0xb8bcbe, M_METAL, .35f, 0, .8f), m.bbox({-1.18f, 0, -1.9f}, {-.55f, .92f, 1.9f}, 4);
+          const unsigned c = trade == fair::TR_FLOSS ? 0xf2a6c8 : trade == fair::TR_LEMON ? 0xf2dc3a : trade == fair::TR_CAKE ? 0xd89a4a : 0xa85a2a;
+          for (int i = 0; i < 9; i++) {
+            const vec3 q{.95f + (i % 2) * .16f, 1.05f, -1.75f + i * .3f + (i > 4 ? .9f : 0)};
+            m.st = S(c, trade == fair::TR_FLOSS ? M_CLOTH : M_PLAIN, trade == fair::TR_FLOSS ? .95f : .5f);
+            if (trade == fair::TR_FLOSS)
+              m.ball(q + vec3{0, .33f, 0}, {.13f, .17f, .13f}, 9, 7);
+            else if (trade == fair::TR_LEMON)
+              m.ball(q + vec3{0, .05f, 0}, {.05f, .045f, .045f}, 8, 5);
+            else
+              m.roundBox(q + vec3{0, .035f, 0}, {.10f, .035f, .045f}, .02f);
+          }
+          m.st = S(0x1c1c1e, M_PLAIN, .8f), m.bbox({-1.21f, 1.35f, -1.6f}, {-1.19f, 2.3f, -.3f}, 1);
+          m.st = S(0xf0ede4, M_PAINT, .8f);
+          for (int i = 0; i < 6; i++) m.bbox({-1.188f, 2.12f - i * .13f, -1.45f}, {-1.186f, 2.15f - i * .13f, -1.45f + r.r(.5f, 1.05f)}, 1);
+          m.st = S(0xd8dcde, M_METAL, .3f, 0, .85f), m.cyl({-.9f, .92f, .9f}, {-.9f, 1.4f, .9f}, .22f, .22f, 14);
+          if (trade == fair::TR_DOGS || trade == fair::TR_SAUSAGE) k.emit.push_back({3, xform(m.X, {-.8f, 1.5f, -.2f})});
+        }
+      }
+    }
+    void midway() {
+      for (const fair::Stall &s : fair::STALL) stall(s, (int)(&s - fair::STALL));
+      MB m = k.mb();
+      if (here(fair::ARCH.x, fair::ARCH.z)) {
+        const vec3 c = fair::ARCH;
+        for (float s : {-1.f, 1.f}) {
+          const vec3 q = c + vec3{s * 5.3f, 0, 0};
+          m.st = S(0xb8241c, M_METAL, .5f);
+          for (float a : {-.32f, .32f})
+            for (float b : {-.32f, .32f}) m.cyl(q + vec3{a, 0, b}, q + vec3{a, 6.7f, b}, .045f, .045f, 6, false);
+          if (fine)
+            for (int i = 0; i < 9; i++) {
+              const float y = i * .74f, w = i & 1 ? .32f : -.32f;
+              for (float b : {-.32f, .32f}) strut(m, q + vec3{w, y, b}, q + vec3{-w, y + .74f, b}, .03f, .03f), strut(m, q + vec3{b, y, w}, q + vec3{b, y + .74f, -w}, .03f, .03f);
+            }
+          m.st = S(0xa8a296, M_STONE, .9f, 0, 1), m.bbox(q + vec3{-.5f, 0, -.5f}, q + vec3{.5f, .35f, .5f}, 4);
+          m.st = S(0xf2c23a, M_METAL, .3f, 0, .7f), m.ball(q + vec3{0, 7.f, 0}, {.3f, .3f, .3f}, 12, 8);
+          if (fine) k.solid(SOL_BOX, q, {.45f, 0, .45f}, 0, Y - .2f, Y + 6.7f, Y + 6.7f, SF_METAL);
+        }
+        m.st = S(0x16325c, M_METAL, .5f), m.bbox(c + vec3{-5.0f, 4.95f, -.12f}, c + vec3{5.0f, 6.55f, .12f});
+        decal(m, c + vec3{4.95f, 5.0f, -.13f}, {-9.9f, 0, 0}, {0, 1.5f, 0}, tFair[FS_ARCH], .12f);
+        decal(m, c + vec3{-4.95f, 5.0f, .13f}, {9.9f, 0, 0}, {0, 1.5f, 0}, tFair[FS_ARCH], .12f);
+      }
+      for (const vec3 &p : fair::poles()) {
+        if (!here(p.x, p.z)) continue;
+        m.st = S(0xe8e2d0, M_WOOD, .8f, 0, .1f);
+        m.cyl({p.x, Y - .2f, p.z}, p, .065f, .05f, fine ? 8 : 4, false);
+        if (fine) k.solid(SOL_CYL, p, {.065f, 0, .065f}, 0, Y - .2f, p.y, p.y, SF_WOOD, true);
+      }
+      if (fine)
+        for (const fair::Cord &c : fair::cords()) {
+          const vec3 mid = (c.a + c.b) * .5f;
+          if (!here(mid.x, mid.z)) continue;
+          std::vector<vec3> w;
+          for (int i = 0; i <= 8; i++) w.push_back(fair::hang(c, i / 8.f));
+          m.st = S(0x1a1a1c, M_RUBBER, .8f), m.tube(w, .011f, 4);
+        }
+      if (fine && here(-1500.5f, 409.5f)) k.poleSign({-1499, Y, 409.5f}, PI, 3.0f, .78f, tFair[FS_PARK], 1.7f, true, .10f);
+      if (!fine) return;
+      const vec2 table[] = {{-1463, 499.5f}, {-1458, 503}, {-1465, 506}, {-1458.5f, 510}, {-1466, 513}};
+      for (vec2 q : table)
+        if (here(q.x, q.y)) picnic({q.x, Y, q.y}, landNoise(q.x, q.y) * 3);
+      static const struct {
+        int kind;
+        vec2 p;
+        float yaw;
+      } P[] = {{PR_HOTDOG, {-1477.5f, 498.5f}, 2.6f}, {PR_CART, {-1428, 496.5f}, -PI / 2}, {PR_CART, {-1513, 597}, 0},        {PR_TRASH, {-1483.6f, 441.8f}, 0},  {PR_TRASH, {-1494.4f, 458.4f}, 0}, {PR_TRASH, {-1461.6f, 497}, 0},
+               {PR_TRASH, {-1434.6f, 497.5f}, 0},     {PR_TRASH, {-1510.5f, 590}, 0},          {PR_BENCH, {-1479.6f, 481.5f}, PI / 2}, {PR_BENCH, {-1497.5f, 484}, 0},     {PR_BENCH, {-1396.5f, 512}, 0},    {PR_BENCH, {-1396.5f, 520}, 0},
+               {PR_BENCH, {-1396.5f, 528}, 0},        {PR_PHONE, {-1499, 432.5f}, 0},          {PR_VIEWER, {-1393.5f, 516}, 0},        {PR_VIEWER, {-1393.5f, 524}, 0},    {PR_AFRAME, {-1485.4f, 431}, 1.2f}};
+      for (auto &q : P)
+        if (here(q.p.x, q.p.y)) k.prop(q.kind, {q.p.x, Y, q.p.y}, q.yaw);
+      for (int i = 0; i < 4; i++) {  // conveniences
+        const vec3 q{-1512.5f, Y, 480 + i * 1.5f};
+        if (!here(q.x, q.z)) continue;
+        m.st = S(0x2a6a9a, M_PLAIN, .6f), m.bbox(q + vec3{-.55f, 0, -.55f}, q + vec3{.55f, 2.15f, .55f}, 4);
+        m.st = S(0xe8e8e4, M_PLAIN, .5f), m.bbox(q + vec3{-.58f, 2.15f, -.58f}, q + vec3{.58f, 2.3f, .58f}), m.bbox(q + vec3{.55f, .15f, -.42f}, q + vec3{.57f, 2.05f, .42f}, 1);
+        k.solidBox(q + vec3{-.55f, 0, -.55f}, q + vec3{.57f, 2.3f, .55f}, SF_WOOD);
+      }
+    }
+    void picnic(vec3 p, float yaw) {
+      MB m = k.mb();
+      m.X = mAt(p, yaw);
+      m.st = planks(0x8a6a44);
+      m.bbox({-.92f, .72f, -.38f}, {.92f, .77f, .38f});
+      for (float s : {-1.f, 1.f}) {
+        m.bbox({-.92f, .43f, s * .72f - .14f}, {.92f, .47f, s * .72f + .14f});
+        for (float x : {-.65f, .65f}) strut(m, {x, 0, s * .72f}, {x, .74f, s * .18f}, .05f, .09f);
+        const vec3 a = xform(m.X, {-.8f, .47f, s * .72f}), b = xform(m.X, {.8f, .47f, s * .72f});
+        k.rail({a, b}, SF_WOOD, "Picnic Table");
+      }
+      for (float x : {-.65f, .65f}) m.bbox({x - .025f, .38f, -.72f}, {x + .025f, .45f, .72f});
+      k.solid(SOL_BOX, p, {.92f, 0, .38f}, yaw, p.y, p.y + .77f, p.y + .77f, SF_WOOD, true);
+    }
+    // What stands still of the rides: the legs of the wheel, its stage, the fences. What turns is drawn by the shows.
+    void rides() {
+      MB m = k.mb();
+      const vec3 h = fair::HUB;
+      if (here(h.x, h.z)) {
+        for (float s : {-1.f, 1.f}) {
+          const vec3 top = h + vec3{s * (fair::RIM + .65f), 0, 0};
+          for (float d : {-1.f, 1.f}) {
+            const vec3 foot{h.x + s * (fair::RIM + 2.1f), Y, h.z + d * 7.4f};
+            m.st = S(0xf0ead8, M_METAL, .45f), strut(m, foot, top, .34f, .46f);
+            m.st = S(0xa8a296, M_STONE, .9f, 0, 1), m.bbox(foot + vec3{-.7f, -.1f, -.8f}, foot + vec3{.7f, .45f, .8f}, 4);
+            if (fine) {
+              k.solidBox(foot + vec3{-.7f, -.1f, -.8f}, foot + vec3{.7f, .45f, .8f}, SF_CONCRETE);
+              k.solid(SOL_CYL, foot + vec3{0, 0, -d * .7f}, {.32f, 0, .32f}, 0, Y, Y + 3, Y + 3, SF_METAL);
+              for (float f : {.34f, .62f}) m.st = S(0xb8241c, M_METAL, .45f), strut(m, lerp(vec3{foot.x, Y, h.z - 7.4f}, top, f), lerp(vec3{foot.x, Y, h.z + 7.4f}, top, f), .16f, .2f);
+            }
+          }
+          m.st = S(0xb8241c, M_METAL, .4f, 0, .4f), m.cyl(top, top + vec3{s * .35f, 0, 0}, .62f, .5f, fine ? 18 : 8);
+        }
+        m.st = steel(0x6a7074), m.cyl(h - vec3{fair::RIM + .7f, 0, 0}, h + vec3{fair::RIM + .7f, 0, 0}, .3f, .3f, fine ? 14 : 6, false);
+        // the stage where one climbs in, its ramp towards the midway, and the man's booth
+        m.st = planks(0x9a7e58, .35f), m.bbox({h.x - 2.9f, Y, h.z - 2.6f}, {h.x + 2.4f, Y + .5f, h.z + 2.6f}, 4);
+        m.quad({h.x - 5.0f, Y + .01f, h.z + 1.5f}, {h.x - 2.9f, Y + .5f, h.z + 1.5f}, {h.x - 2.9f, Y + .5f, h.z - 1.5f}, {h.x - 5.0f, Y + .01f, h.z - 1.5f});
+        if (fine) {
+          k.solidBox({h.x - 2.9f, Y - .2f, h.z - 2.6f}, {h.x + 2.4f, Y + .5f, h.z + 2.6f}, SF_WOOD);
+          k.slope({h.x - 5.0f, Y, h.z}, {h.x - 2.9f, Y + .5f, h.z}, 1.5f, .3f, 0, SF_WOOD);
+          for (float s : {-1.f, 1.f}) k.fence({h.x - 5.3f, Y, h.z + s * 2.3f}, {h.x - 5.3f, Y, h.z + s * 9.6f}, 1.1f), k.fence({h.x - 5.3f, Y, h.z + s * 9.6f}, {h.x + 5.3f, Y, h.z + s * 9.6f}, 1.1f);
+          k.fence({h.x + 5.3f, Y, h.z - 9.6f}, {h.x + 5.3f, Y, h.z + 9.6f}, 1.1f);
+          m.st = planks(0xb8241c, .1f), m.bbox({h.x - 6.9f, Y, h.z + 3.2f}, {h.x - 5.7f, Y + 1.05f, h.z + 4.6f}, 4);
+          k.solidBox({h.x - 6.9f, Y, h.z + 3.2f}, {h.x - 5.7f, Y + 1.05f, h.z + 4.6f}, SF_WOOD);
+          k.poleSign({h.x - 6.1f, Y, h.z - 4.2f}, -PI / 2, 3.0f, .78f, tFair[FS_RIDE], 2.2f, true, .12f);
+        }
+      }
+      for (const vec3 &c : {fair::SWING, fair::CAROUSEL}) {
+        if (!here(c.x, c.z)) continue;
+        const bool horses = c.x == fair::CAROUSEL.x;
+        const float R = horses ? 5.6f : 3.0f, F = horses ? 6.6f : 9.4f;
+        m.st = planks(horses ? 0xb8241c : 0x1f5fa8, .1f), m.cyl({c.x, Y, c.z}, {c.x, Y + .3f, c.z}, R, R, fine ? 32 : 10);
+        if (!fine) continue;
+        k.solid(SOL_CYL, c, {R, 0, R}, 0, Y - .2f, Y + .3f, Y + .3f, SF_WOOD);
+        if (horses) k.solid(SOL_CYL, c, {5.45f, 0, 5.45f}, 0, Y, Y + .52f, Y + .52f, SF_WOOD);  // the floor that turns: Fairground::FLOOR, DECK
+        k.solid(SOL_CYL, c, {horses ? 1.3f : .7f, 0, horses ? 1.3f : .7f}, 0, Y, Y + 5, Y + 5, SF_WOOD);
+        const int n = 16;
+        for (int i = 0; i < n; i++) {
+          if (i == n / 2) continue;  // the way in
+          const float a = TAU * i / n, b = TAU * (i + 1) / n;
+          k.fence({c.x + cosf(a) * F, Y, c.z + sinf(a) * F}, {c.x + cosf(b) * F, Y, c.z + sinf(b) * F}, 1.05f);
+        }
+      }
+      if (fine)  // a fence at the edge of the cliff, for whoever only has eyes for the view
+        for (float z = std::max(t.z0, 440.f); z < std::min(t.z1, 700.f); z += 9)
+          if (here(-1390, z)) k.fence({-1390, Y, z}, {-1390, Y, std::min(700.f, z + 9)}, 1.15f);
+    }
+    static vec4 sponsor(int i) {  // the town's own shops pay for the paint
+      static const int ad[] = {29, 19, 1, 26, 20, 8, 10, 24, 28, 16, 14, 25};
+      return tTown[ad[i % 12]];
+    }
+    void bowl() {
+      MB m = k.mb();
+      const auto c = fair::corners(.25f);
+      for (int i = 0; i < 8; i++) {  // blocks of concrete all round, tyres before them in the corners
+        const vec3 a = c[i], b = c[(i + 1) % 8], d = norm(b - a), in{d.z, 0, -d.x};
+        const float L = len(b - a), yaw = atan2f(d.z, d.x);
+        const int n = std::max(1, (int)lroundf(L / 3.4f));
+        for (int q = 0; q < n; q++) {
+          const vec3 o = a + d * (L * (q + .5f) / n);
+          if (!here(o.x, o.z) || (i == 7 && fabsf(o.x - fair::AX) < fair::GATE + L / n * .5f - .2f)) continue;
+          m.X = mAt(o, yaw);
+          const float w = L / n * .5f - .03f;
+          m.st = S(rgb((q + i) & 1 ? 0xa8a49a : 0x9c978c) * (.9f + .2f * landNoise(o.x, o.z)), M_STONE, .92f, 0, 1);
+          if (fine)
+            for (float s : {-1.f, 1.f}) m.quad({-w * s, 0, s * .32f}, {w * s, 0, s * .32f}, {w * s, .3f, s * .22f}, {-w * s, .3f, s * .22f}), m.quad({-w * s, .3f, s * .22f}, {w * s, .3f, s * .22f}, {w * s, 1.05f, s * .12f}, {-w * s, 1.05f, s * .12f});
+          else
+            m.bbox({-w, 0, -.2f}, {w, 1.05f, .2f}, 4);
+          m.quad({-w, 1.05f, .12f}, {w, 1.05f, .12f}, {w, 1.05f, -.12f}, {-w, 1.05f, -.12f});
+          if (fine && L > fair::CUT * 1.6f && (q & 1)) {  // every other one on the long sides is painted, on the slope that looks at the cars
+            const vec4 uv = sponsor(q / 2 + i * 3);
+            const float a_ = shape(uv), h = std::min(.58f, w * 1.8f / a_), y0 = .675f - h * .5f, z0 = .26f - y0 * (.1f / .75f);
+            decal(m, {h * a_ * .5f, y0, -z0 - .007f}, {-h * a_, 0, 0}, {0, h, h * (.1f / .75f)}, uv, 0, {.86f, .84f, .80f});
+          }
+          m.X = mat4();
+          if (fine) k.solid(SOL_BOX, o, {L / n * .5f, 0, .26f}, yaw, Y - .3f, Y + 1.05f, Y + 1.05f, SF_CONCRETE);
+        }
+        if (fine && L < fair::CUT * 1.6f)
+          for (int q = 0; q * .68f < L - .5f; q++) {
+            const vec3 o = a + d * (.5f + q * .68f) + in * .72f;
+            if (!here(o.x, o.z)) continue;
+            for (int h = 0; h < 2; h++) m.st = S(q % 6 == 0 ? 0xd8d4c8 : 0x202022, M_RUBBER, .95f), m.cyl(o + vec3{0, h * .25f, 0}, o + vec3{0, h * .25f + .24f, 0}, .33f, .33f, 12);
+          }
+        if (fine && L < fair::CUT * 1.6f)
+          if (const vec3 o = (a + b) * .5f + in * .72f; here(o.x, o.z)) k.solid(SOL_BOX, o, {L * .5f - .3f, 0, .34f}, yaw, Y - .3f, Y + .5f, Y + .5f, SF_DIRT, true);
+      }
+      for (const vec3 &q : fair::MAST) {
+        if (!here(q.x, q.z)) continue;
+        m.st = steel(), m.cyl({q.x, Y - .2f, q.z}, q, .22f, .13f, fine ? 10 : 5, false);
+        m.st = S(0xa8a296, M_STONE, .9f, 0, 1), m.bbox({q.x - .6f, Y, q.z - .6f}, {q.x + .6f, Y + .5f, q.z + .6f}, 4);
+        const vec3 f = norm(flat(vec3{fair::AX, 0, fair::AZ} - q)), s{-f.z, 0, f.x};
+        m.st = S(0x5a6064, M_METAL, .5f), strut(m, q - s * 2.f, q + s * 2.f, .12f, .12f, true), strut(m, q - s * 2.f - vec3{0, .8f, 0}, q + s * 2.f - vec3{0, .8f, 0}, .12f, .12f, true);
+        for (int i = 0; i < 8; i++) {
+          const vec3 o = q + s * (-1.65f + (i % 4) * 1.1f) - vec3{0, i / 4 * .8f, 0} + f * .22f;
+          m.st = S(0x3a3e42, M_METAL, .5f), m.cyl(o - f * .2f, o + f * .16f - vec3{0, .12f, 0}, .16f, .30f, fine ? 12 : 6, false);
+          m.st = S(0xe8f0ff, M_LENS, .2f), m.cyl(o + f * .13f - vec3{0, .1f, 0}, o + f * .15f - vec3{0, .115f, 0}, .28f, .28f, fine ? 12 : 6);
+        }
+        if (fine) k.solid(SOL_CYL, q, {.3f, 0, .3f}, 0, Y - .2f, q.y, q.y, SF_METAL);
+      }
+      if (const vec3 q = fair::TOWER; here(q.x, q.z)) {  // where the announcer sits, with a balcony and the name of the show
+        m.st = planks(0xe8dfc8, .15f), m.bbox(q + vec3{-3, 0, -1.7f}, q + vec3{3, 3.3f, 1.7f}, 4), m.bbox(q + vec3{-3, 3.5f, -1.7f}, q + vec3{3, 4.4f, 1.7f}, 12);
+        m.st = planks(0x1c3a26, .15f), m.bbox(q + vec3{-3.5f, 3.3f, -2.1f}, q + vec3{3.5f, 3.5f, 2.9f}), m.bbox(q + vec3{-3.4f, 5.9f, -2.1f}, q + vec3{3.4f, 6.1f, 2.6f});
+        for (float x : {-2.95f, -1.f, 1.f, 2.95f})
+          for (float z : {-1.65f, 1.65f}) m.bbox(q + vec3{x - .06f, 4.4f, z - .06f}, q + vec3{x + .06f, 5.9f, z + .06f}, 12);
+        m.st = S(0x24343a, M_METAL, .12f, 0, .85f), m.bbox(q + vec3{-2.9f, 4.4f, -1.62f}, q + vec3{2.9f, 5.9f, 1.62f}, 12);
+        m.st = S(0x17171a, M_METAL, .5f), m.bbox(q + vec3{-3.3f, 6.1f, -.12f}, q + vec3{3.3f, 8.75f, .12f});
+        decal(m, q + vec3{-3.2f, 6.15f, .13f}, {6.4f, 0, 0}, {0, 2.51f, 0}, tFair[FS_NIGHT], .12f);
+        decal(m, q + vec3{3.2f, 6.15f, -.13f}, {-6.4f, 0, 0}, {0, 2.51f, 0}, tFair[FS_NIGHT], .12f);
+        if (fine) {
+          m.st = S(0xe8e2d0, M_METAL, .5f);
+          for (float x = -3.4f; x < 3.5f; x += .85f) m.cyl(q + vec3{x, 3.5f, 2.8f}, q + vec3{x, 4.5f, 2.8f}, .025f, .025f, 6, false);
+          m.cyl(q + vec3{-3.4f, 4.5f, 2.8f}, q + vec3{3.4f, 4.5f, 2.8f}, .035f, .035f, 8);
+          m.st = S(0x8a8e90, M_METAL, .5f);
+          for (float s : {-1.f, 1.f}) m.cyl(q + vec3{s * 2.8f, 5.6f, 2.3f}, q + vec3{s * 3.2f, 5.5f, 3.0f}, .08f, .32f, 14, false);  // loudspeakers
+          k.solidBox(q + vec3{-3, 0, -1.7f}, q + vec3{3, 6.1f, 1.7f}, SF_WOOD), k.solidBox(q + vec3{-3.5f, 3.3f, -2.1f}, q + vec3{3.5f, 3.5f, 2.9f}, SF_WOOD);
+          for (float x : {-3.3f, 3.3f}) m.st = planks(0x1c3a26, .15f), m.cyl(q + vec3{x, 0, 2.7f}, q + vec3{x, 3.3f, 2.7f}, .09f, .09f, 8, false), k.solid(SOL_CYL, q + vec3{x, 0, 2.7f}, {.09f, 0, .09f}, 0, Y, Y + 3.3f, Y + 3.3f, SF_WOOD, true);
+        }
+      }
+    }
+    // Rows of planks on steel, the walk before them behind a wall of boards, and over the big one a roof on posts.
+    void tiers(int which) {
+      const fair::Stand &S_ = fair::stand(which);
+      MB m = k.mb();
+      const float F = S_.face, deep = S_.deep, back = deep * S_.rows, top = S_.floor(S_.rows - 1);
+      const int bays = (int)lroundf((S_.z1 - S_.z0) / 6);
+      const float w = (S_.z1 - S_.z0) / bays;
+      auto X = [&](float b) { return S_.at(b); };
+      auto B = [&](float b0, float b1, float y0, float y1, float z0, float z1, int skip = 0) { m.bbox({std::min(X(b0), X(b1)), y0, z0}, {std::max(X(b0), X(b1)), y1, z1}, skip); };
+      auto box = [&](float b0, float b1, float y0, float y1, float z0, float z1, int surf, bool thin = false) { k.solidBox({std::min(X(b0), X(b1)), y0, z0}, {std::max(X(b0), X(b1)), y1, z1}, surf, thin); };
+      for (int q = 0; q < bays; q++) {
+        const float a = S_.z0 + q * w, b = a + w, mid = (a + b) * .5f;
+        if (!here(X(back * .5f), mid)) continue;
+        std::vector<vec2> free_{{a, b}};  // where benches go: not across an aisle
+        for (float s : S_.aisle)
+          for (size_t i = 0; i < free_.size(); i++) {
+            vec2 g = free_[i];
+            if (s + fair::AISLE <= g.x || s - fair::AISLE >= g.y) continue;
+            free_.erase(free_.begin() + (long)i--);
+            if (s - fair::AISLE > g.x + .1f) free_.push_back({g.x, s - fair::AISLE}), i = free_.size();
+            if (s + fair::AISLE < g.y - .1f) free_.push_back({s + fair::AISLE, g.y}), i = free_.size();
+          }
+        for (int row = 0; row < S_.rows; row++) {
+          const float y = S_.floor(row), x0 = deep * row;
+          m.st = planks(row & 1 ? 0x8e8474 : 0x988d7b, .55f), B(x0, x0 + deep, y - .06f, y, a, b, fine ? 0 : 4);
+          m.st = planks(0x5e574c, .5f), B(x0 - .03f, x0, y - S_.rise, y, a, b, 48);
+          for (vec2 g : free_) {
+            m.st = planks(which ? 0x9a8a68 : 0x2f6a48, .45f), B(x0 + .42f, x0 + .70f, y + fair::BENCH - .06f, y + fair::BENCH, g.x, g.y);
+            if (!fine) continue;
+            m.st = steel(0x6a6e70);
+            for (float z = g.x + .3f; z < g.y; z += 1.9f) B(x0 + .54f, x0 + .58f, y, y + fair::BENCH - .06f, z - .02f, z + .02f, 12);
+            box(x0 + .42f, x0 + .70f, y, y + fair::BENCH, g.x, g.y, SF_WOOD, true);
+          }
+          if (fine) box(x0, x0 + deep, Y - .2f, y, a, b, SF_WOOD);
+        }
+        const float y1 = S_.floor(-1);
+        m.st = planks(0x8e8474, .55f), B(-fair::WALK, 0, y1 - .08f, y1, a, b, fine ? 0 : 4);
+        m.st = planks(0x1c3a26, .2f), B(-fair::WALK - .08f, -fair::WALK, Y, y1 + 1.02f, a, b, 4);
+        if (fine) {
+          box(-fair::WALK, 0, Y - .2f, y1, a, b, SF_WOOD), box(-fair::WALK - .08f, -fair::WALK, Y - .2f, y1 + 1.02f, a, b, SF_WOOD);
+          m.st = planks(0xe8dfc8, .1f), B(-fair::WALK - .14f, -fair::WALK + .06f, y1 + 1.02f, y1 + 1.09f, a, b);
+          if (!which) {  // above the blocks of the bowl, where they can be read from the other side
+            const vec4 uv = sponsor(q);
+            const float r = shape(uv), h = std::min(.76f, 5.3f / r), l = h * r, yb = y1 + .19f + (.76f - h) * .5f;
+            m.st = S(0xf0ead8, M_PAINT, .8f), B(-fair::WALK - .10f, -fair::WALK - .08f, y1 + .14f, y1 + 1.0f, mid - 2.8f, mid + 2.8f, 48);
+            decal(m, {X(-fair::WALK - .115f), yb, mid + F * l * .5f}, {0, 0, -F * l}, {0, h, 0}, uv);
+          }
+        }
+        if (S_.roof) {
+          const float yb = Y + 7.7f, yf = Y + 9.0f;
+          m.st = S(0x3c6a50, M_CORRUGATE, .6f, 0, .5f);
+          m.quad({X(-2.3f), yf, F > 0 ? b : a}, {X(-2.3f), yf, F > 0 ? a : b}, {X(back + .7f), yb, F > 0 ? a : b}, {X(back + .7f), yb, F > 0 ? b : a});
+          m.st = S(0xb8b2a0, M_CORRUGATE, .7f, 0, .2f);
+          m.quad({X(-2.3f), yf - .05f, F > 0 ? a : b}, {X(-2.3f), yf - .05f, F > 0 ? b : a}, {X(back + .7f), yb - .05f, F > 0 ? b : a}, {X(back + .7f), yb - .05f, F > 0 ? a : b});
+          m.st = planks(0x1c3a26, .1f), B(-2.38f, -2.3f, yf - .55f, yf + .35f, a, b);
+          m.st = S(0xe8dfc8, M_CORRUGATE, .8f, 0, .2f), B(back + .02f, back + .1f, Y, yb - .05f, a, b, 12);
+          m.st = steel(0xe8e2d0);
+          if (!(q & 1)) {
+            m.cyl({X(3.05f), Y, a + .05f}, {X(3.05f), yf - .75f, a + .05f}, .09f, .09f, fine ? 10 : 5, false);
+            strut(m, {X(3.05f), yf - 1.9f, a + .05f}, {X(-1.6f), yf - .25f, a + .05f}, .08f, .12f), strut(m, {X(3.05f), yf - 1.9f, a + .05f}, {X(back), yb - .2f, a + .05f}, .08f, .12f);
+            if (fine) k.solid(SOL_CYL, {X(3.05f), 0, a + .05f}, {.09f, 0, .09f}, 0, Y, yf - .8f, yf - .8f, SF_METAL, true);
+          }
+          if (fine) {
+            strut(m, {X(back), yb - .15f, a + .05f}, {X(-2.3f), yf - .15f, a + .05f}, .08f, .18f);
+            box(back + .02f, back + .1f, Y - .2f, yb, a, b, SF_METAL);
+            k.solid(SOL_WEDGE, {X(back * .5f - .8f), 0, mid}, {back * .5f + 1.5f, 0, w * .5f}, F > 0 ? 0 : PI, yb - .1f, yb, yf, SF_METAL);
+          }
+        } else {
+          m.st = steel(0x7a8084);
+          for (float h : {.5f, 1.f}) m.cyl({X(back), top + h, a}, {X(back), top + h, b}, .025f, .025f, 6, false);
+          m.cyl({X(back), Y, a}, {X(back), top + 1, a}, .035f, .035f, 6, false);
+          if (fine) box(back - .03f, back + .03f, Y, top + 1, a, b, SF_METAL, true);
+        }
+      }
+      // both ends: a wall of boards under the rows, rails, and the steps down
+      for (int e = 0; e < 2; e++) {
+        const float z = e ? S_.z1 : S_.z0, n = e ? 1.f : -1.f, y1 = S_.floor(-1);
+        if (!here(X(back * .5f), z - n * .5f)) continue;
+        m.st = planks(which ? 0x7a7468 : 0x1c3a26, .3f);
+        for (int row = 0; row < S_.rows; row++) B(deep * row, deep * (row + 1), Y, S_.floor(row), std::min(z, z + n * .06f), std::max(z, z + n * .06f), 12);
+        B(-fair::WALK, 0, Y, y1 - .3f, std::min(z, z + n * .06f), std::max(z, z + n * .06f), 12);
+        if (!fine) continue;
+        m.st = planks(0x8e8474, .55f);
+        for (int i = 0; i < 5; i++) {
+          const float zz = z + n * (.22f + i * .44f), y = y1 * (1 - i / 5.f) + Y * (i / 5.f) - .02f;
+          B(-fair::WALK, 0, y - .05f, y, zz - .24f, zz + .24f);
+        }
+        k.slope({X(-fair::WALK * .5f), Y, z + n * 2.2f}, {X(-fair::WALK * .5f), y1, z}, fair::WALK * .5f, .4f, 0, SF_WOOD);
+        m.st = steel(0xe8e2d0);
+        for (float b : {-fair::WALK, 0.f}) m.tube({{X(b), Y + .9f, z + n * 2.2f}, {X(b), y1 + .95f, z}}, .025f, 6), m.cyl({X(b), Y, z + n * 2.2f}, {X(b), Y + .9f, z + n * 2.2f}, .025f, .025f, 6, false);
+        for (int row = 0; row < S_.rows; row++) m.cyl({X(deep * (row + .5f)), S_.floor(row), z}, {X(deep * (row + .5f)), S_.floor(row) + 1, z}, .02f, .02f, 6, false);
+        m.tube({{X(0), S_.floor(0) + 1, z}, {X(back), top + 1.1f, z}}, .028f, 6);
+      }
+      if (S_.roof)
+        for (int i = 0; i < 2; i++) {
+          const float z = i ? 658.f : 622.f;
+          if (!here(X(-2), z)) continue;
+          decal(m, {X(-2.42f), Y + 8.5f, z + F * 3.3f}, {0, 0, -F * 6.6f}, {0, .84f, 0}, tFair[FS_BOWL], .10f);
+          decal(m, {X(back + .115f), Y + 4.4f, z - F * 7.f}, {0, 0, F * 14.f}, {0, 1.78f, 0}, tFair[FS_BOWL]);
+        }
+    }
+    void trailer(vec3 p, float yaw) {  // two axles, a deck of planks, ramps let down behind; its hitch is at +x
+      MB m = k.mb();
+      m.X = mAt(p, yaw);
+      m.st = planks(0x7a6a50, .6f), m.bbox({-2.4f, .52f, -.98f}, {2.2f, .60f, .98f});
+      m.st = S(0x24282c, M_METAL, .5f, 0, .2f);
+      for (float z : {-1.f, 1.f}) m.bbox({-2.42f, .44f, z - .05f}, {2.24f, .72f, z + .05f}), strut(m, {2.2f, .5f, z * .9f}, {3.35f, .5f, 0}, .07f, .09f);
+      for (float z : {-.62f, .62f}) strut(m, {-2.4f, .56f, z}, {-4.0f, .04f, z}, .34f, .05f, true);
+      for (float x : {-.75f, .15f})
+        for (float z : {-1.16f, 1.16f}) {
+          m.st = S(0x1c1c1e, M_RUBBER, .95f), m.cyl({x, .33f, z - .10f}, {x, .33f, z + .10f}, .33f, .33f, 18);
+          m.st = S(0xb8bcbe, M_METAL, .35f, 0, .8f), m.cyl({x, .33f, z - .11f}, {x, .33f, z + .11f}, .17f, .17f, 12);
+        }
+      for (float z : {-1.16f, 1.16f}) m.st = S(0x24282c, M_METAL, .5f, 0, .2f), m.bbox({-1.2f, .70f, z - .13f}, {.6f, .74f, z + .13f});
+      k.solid(SOL_BOX, p, {2.4f, 0, 1.2f}, yaw, Y - .2f, Y + .60f, Y + .60f, SF_WOOD);
+    }
+    void field() {
+      Rng r(77);
+      for (float z : fair::PARKED)
+        for (float x = fair::FIELD.x - fair::FIELD.hx + 1.6f; x < fair::FIELD.x + fair::FIELD.hx - 1; x += 2.9f) {
+          const bool full = r.chance(.30f), turn = r.chance(.5f);
+          const unsigned tint = carTint(r);
+          const float yaw = (turn ? PI / 2 : -PI / 2) + r.r(-.06f, .06f), off = r.r(-.3f, .3f);
+          const int kind = r.chance(.8f) ? 1 : 3;
+          if (full && here(x, z)) k.tinCar({x, Y, z + off}, yaw, kind, tint, fine);
+        }
+      const vec3 p{-1467, Y, 713};
+      if (!here(p.x, p.z)) return;
+      MB m = k.mb();
+      // the pits: a tent for the tools, tyres, drums, the board of the entries
+      m.X = mAt(p + vec3{-14, 0, 14}, 0);
+      canopy(m, 3, 4, 2.7f, 1.3f, 0xf0ead8, 0xf0ead8);
+      m.st = steel();
+      for (float x : {-2.9f, 2.9f})
+        for (float z : {-3.9f, 3.9f}) m.cyl({x, 0, z}, {x, 2.7f, z}, .04f, .04f, 6, false);
+      m.X = mat4();
+      if (!fine) return;
+      const vec3 c = p + vec3{-14, 0, 14};
+      for (float x : {-2.9f, 2.9f})
+        for (float z : {-3.9f, 3.9f}) k.solid(SOL_CYL, c + vec3{x, 0, z}, {.05f, 0, .05f}, 0, Y, Y + 2.7f, Y + 2.7f, SF_METAL, true);
+      m.st = S(0xb8241c, M_METAL, .45f), m.bbox(c + vec3{-2.4f, 0, -3.2f}, c + vec3{-1.7f, 1.1f, -1.6f}, 4), k.solidBox(c + vec3{-2.4f, 0, -3.2f}, c + vec3{-1.7f, 1.1f, -1.6f}, SF_METAL);
+      m.st = planks(0x8a6a44), m.bbox(c + vec3{-2.4f, .82f, .2f}, c + vec3{-1.6f, .88f, 3.2f}), k.solidBox(c + vec3{-2.4f, 0, .2f}, c + vec3{-1.6f, .88f, 3.2f}, SF_WOOD);
+      for (float z : {.3f, 3.1f}) m.bbox(c + vec3{-2.3f, 0, z - .04f}, c + vec3{-1.7f, .82f, z + .04f}, 12);
+      for (int i = 0; i < 5; i++) {
+        const vec3 o = p + vec3{17.5f + (i % 2) * .8f, 0, 6 + i * .75f};
+        for (int h = 0; h < 3 + i % 3; h++) m.st = S(0x222224, M_RUBBER, .95f), m.cyl(o + vec3{0, h * .23f, 0}, o + vec3{0, h * .23f + .22f, 0}, .34f, .34f, 14);
+        k.solid(SOL_CYL, o, {.34f, 0, .34f}, 0, Y, Y + (3 + i % 3) * .23f, Y + (3 + i % 3) * .23f, SF_DIRT, true);
+      }
+      for (int i = 0; i < 4; i++) {
+        const vec3 o = p + vec3{17.2f + (i % 2) * .7f, 0, 14 + i * .6f};
+        m.st = S(i & 1 ? 0x2a5a8a : 0xb8501c, M_METAL, .5f), m.cyl(o, o + vec3{0, .88f, 0}, .29f, .29f, 16);
+        k.solid(SOL_CYL, o, {.29f, 0, .29f}, 0, Y, Y + .88f, Y + .88f, SF_METAL, true);
+      }
+      k.poleSign(p + vec3{-9, 0, -26}, 0, 3.0f, .78f, tFair[FS_PITS], 1.9f, true, .10f);
+      static const struct {  // they came with trailers and with trucks, and a fence keeps the curious out
+        vec2 at;
+        float yaw;
+        int kind;
+        unsigned tint;
+      } CAME[] = {{{16, 24}, PI, VK_SUV, 0x3a4a5c}, {{16, 18.5f}, PI, VK_SUV, 0x6a2a20}, {{-6, 26.5f}, PI / 2, VK_TRUCK, 0xd8d2c0}, {{-1.5f, 26.5f}, PI / 2, VK_VAN, 0x8a7a58}, {{3, 26.5f}, PI / 2, VK_TRUCK, 0x2f5a46}};
+      for (auto &q : CAME) k.lotCar(p + vec3{q.at.x, 0, q.at.y}, q.yaw, q.kind, q.tint);
+      for (int i = 0; i < 2; i++) trailer(p + vec3{21.6f, 0, i ? 18.5f : 24}, PI);
+      const float x0 = p.x - 24, x1 = p.x + 26, z0 = p.z - 30, z1 = p.z + 31;
+      for (const auto &[a, b] : {std::pair<vec2, vec2>{{x1, z0}, {x1, p.z}}, {{x1, p.z}, {x1, z1}}, {{x1, z1}, {p.x, z1}}, {{p.x, z1}, {x0, z1}}, {{x0, z1}, {x0, p.z + 9}}, {{x0, p.z - 3}, {x0, z0}}}) k.fence({a.x, Y, a.y}, {b.x, Y, b.y}, 1.9f);
+      k.prop(PR_TRASH, p + vec3{-9.5f, 0, 9});
+    }
+    void build() {
+      if (!t.meets(fair::X0, fair::X1, fair::Z0, fair::Z1)) return;
+      ground(), midway(), rides(), bowl(), tiers(0), tiers(1), field();
+    }
+  };
+
+  // What lies on the level ground of the Jersey side where nothing is built: the town is paved, the country round it is not.
+  static int plateau(float x, float z) {
+    if (fair::in(x, z)) return fair::ring(x, z) < 0 || fair::gravel(x, z) < 0 || fair::trodden(x, z) < 0 ? SF_DIRT : SF_GRASS;
+    return z < NJ_ST[0] - NJ_HW || z > NJ_ST[9] + NJ_HW ? SF_GRASS : SF_ASPHALT;
+  }
   // ---- everything on one tile of the Jersey side ----
   void jersey(const Rect &t, bool fine) {
     const float Y = NJ_Y, HW = NJ_HW, xe = NjLand::CX0, ZN = NJ_ST[0] - HW, ZS = NJ_ST[9] + HW;
@@ -28638,11 +29434,13 @@ struct Kit {
     auto land = [&](float a, float b, float c, float d) { grass(std::max(a, t.x0), std::min(b, px1), std::max(c, t.z0), std::min(d, t.z1), Y); };
     land(-1960, xe, -1500, ZN);
     if (t.z1 > ZS) {
-      land(-1960, xe, ZS, PIT_Z0);
+      land(-1960, fair::X0, ZS, PIT_Z0);
       land(-1960, PIT_X0, PIT_Z0, PIT_Z1);
-      land(PIT_X1, xe, PIT_Z0, PIT_Z1);
+      land(PIT_X1, fair::X0, PIT_Z0, PIT_Z1);
+      land(fair::X0, xe, fair::Z1, PIT_Z1);
       land(-1960, xe, PIT_Z1, 1200);
       quarry(t, fine);
+      Showground{*this, t, fine}.build();
       m.st = S(0x9a7448, M_ROOF, .95f);
       if (t.has(-1790, 425)) {
         m.quad({-1806, Y + .02f, 453}, {-1794, Y + .02f, 453}, {-1735, Y + .02f, 412}, {-1747, Y + .02f, 405});
@@ -31224,7 +32022,7 @@ struct World {
   }
   // The highest surface at (x, z) that is not above yMax; the land itself when nothing stands there.
   Ground ground(float x, float z, float yMax) const {
-    Ground g{terrainY(x, z), terrainN(x, z), inPark(x, z) ? Kit::parkSurf(x, z) : x < HILL_X ? Kit::Highlands::surface(x, z) : terrainFlat(x, z) ? SF_ASPHALT : SF_DIRT, -1};
+    Ground g{terrainY(x, z), terrainN(x, z), inPark(x, z) ? Kit::parkSurf(x, z) : x < HILL_X ? Kit::Highlands::surface(x, z) : !terrainFlat(x, z) ? SF_DIRT : x < NjLand::CX0 ? Kit::plateau(x, z) : SF_ASPHALT, -1};
     for (int i : cell[cz(z) * GX + cx(x)]) {
       const Solid &s = sol[i];
       float u, v;
@@ -31767,6 +32565,7 @@ struct World {
       k.paintWest();
       k.paintEast();
       k.paintJersey();
+      k.paintFair();
       Kit::Highlands::paint();
     }
     CarSigns::paint();
@@ -33987,6 +34786,33 @@ static Skel walkSkel(vec3 p, float yaw, float phase, float speed, float react, f
 }
 // Wardrobe: a character type first, then colours and extras that suit it.
 enum Role { RL_ANY, RL_COP, RL_WORKER, RL_TOURIST, RL_COOK, RL_NURSE, RL_DOORMAN, RL_COURIER, RL_CLERK, RL_N };
+// ---- on a seat ----
+// For whoever is carried by what he sits on. In the frame of the seat: where one sits is the origin, +x ahead; the feet are where this kind of seat has room for them, the hands at what there is to hold.
+enum Sit { SIT_EASY, SIT_LEAN, SIT_CHAINS, SIT_ASTRIDE, SIT_N };  // on a bench; there, elbows on the knees; on a chair that hangs from chains; on a carved horse, hands round its pole
+static const vec3 SIT_CHAIN{.144f, .62f, .24f}, SIT_POLE{.30f, .34f, 0};  // where the hands go, for those who build the seats
+static Skel sitSkel(const Look &L, int how, vec3 gaze) {
+  const vec3 F{1, 0, 0}, U{0, 1, 0};
+  const bool hangs = how == SIT_CHAINS, rides = how == SIT_ASTRIDE, leans = how == SIT_LEAN;
+  BodyIn b;
+  const float turn = clampf(atan2f(gaze.z, gaze.x), -1.9f, 1.9f), nod = clampf(gaze.y / std::max(.2f, sqrtf(gaze.x * gaze.x + gaze.z * gaze.z)), -.9f, .7f);
+  b.shW = L.fem ? .158f : .185f, b.up = U;
+  b.pelvis = U * .115f - F * .02f;
+  b.hipR = {0, 0, 1};
+  b.shR = yawDir(PI / 2 + turn * (hangs || rides ? .10f : .28f));  // whoever looks far round turns his shoulders with it
+  b.spine = norm(U + F * ((leans ? .72f : hangs ? -.12f : rides ? .02f : -.06f) - .03f * L.belly));
+  b.look = norm(yawDir(turn * .86f) + U * nod);
+  for (int q = 0; q < 2; q++) {
+    const float o = q ? 1.f : -1.f;
+    const vec3 out{0, 0, o}, an = rides ? vec3{.08f, -.40f, o * .255f} : hangs ? vec3{.50f + .03f * o, -.33f, o * .10f} : vec3{.42f - .06f * q, -.43f + ANKLE, o * .13f};
+    (q ? b.anR : b.anL) = an;
+    (q ? b.toeR : b.toeL) = an + norm(F + out * .22f - U * (hangs ? .30f : 0)) * .15f;
+    (q ? b.kneeR : b.kneeL) = U * (rides ? .1f : 1) + F * (rides ? 1.f : .4f) + out * (rides ? .55f : .15f);
+    (q ? b.haR : b.haL) = hangs ? vec3{SIT_CHAIN.x, SIT_CHAIN.y, o * SIT_CHAIN.z} : rides ? SIT_POLE + vec3{-.02f, .13f * q, o * .035f} : leans ? vec3{.47f, .13f, o * .05f} : b.pelvis + F * .33f + out * .11f + U * .10f;
+    (q ? b.elbR : b.elbL) = hangs || rides ? -U + out * .7f - F * .2f : F * -.3f - U + out * .5f;
+    (q ? b.pmR : b.pmL) = hangs ? norm(out + U * .2f) * .05f : rides ? norm(F + out * -.6f) * .06f : leans ? norm(out * -1.f + F * .4f) * .06f : U * -.07f;
+  }
+  return sized(solveBody(b), {0, 0, 0}, L.scale);
+}
 static Look citizenLook(Rng &r);
 // Someone dressed for a job. Police wear a uniform of our own: dark blue, peaked cap, brass shield, blue and gold shoulder patch.
 static Look roleLook(int role, Rng &r) {
@@ -38718,8 +39544,9 @@ enum PMode {
   PM_RAGDOLL,
   PM_SWIM,
   PM_ENTER,
-  PM_CHUTE
-};  // PM_BIKE: motorcycles and bicycles. PM_ENTER: climbing in or out, nobody steers. PM_CHUTE: falling with a parachute on his back, or hanging under it
+  PM_CHUTE,
+  PM_SEAT
+};  // PM_BIKE: motorcycles and bicycles. PM_ENTER: climbing in or out, nobody steers. PM_CHUTE: falling with a parachute on his back, or hanging under it. PM_SEAT: something carries him, see seatOf
 struct NpcS {
   vec3 p;
   float yaw = 0, phase = 0, speed = 0, react = 0, cheer = 0, phone = 0, talk = 0, clap = 0, gaze = 0;
@@ -38780,6 +39607,13 @@ enum PoseKind {
   PK_FALLEN,
   PK_ENTER
 };  // NpcS::pose. RAGDOLL: a = index into Snap::rag
+enum FairRide { RD_WHEEL, RD_CHAIRS, RD_HORSES, RD_N };
+struct FairS {
+  float wheel = 0, spin[2] = {0, 0}, speed[2] = {0, 0}, rest[2] = {0, 0}, lamps = 0;
+  int16_t turns = 0, load[2] = {0, 0}, mine = -1;
+  uint8_t full[fair::TUBS + 4] = {};
+};  // the fair: how far the big wheel has turned, and how often; how far the flying chairs and the carousel, how fast they go, and while they stand how much of their load has changed over, 0..1. lamps:
+    // 0..1. load: which people. full: how well each tub, the chairs and the carousel were visited when these people got on, and at the end of it the ones who take the seats of these two next. mine: where the player sits, 100 for each ride and the seat, -1: nowhere
 struct Snap {
   float t = 0, hour = 17;
   Skel sk;
@@ -38802,6 +39636,7 @@ struct Snap {
   FarS far[FAR_N];
   BeastS beast[BEAST_N];
   LawS law;
+  FairS fair;
 };
 static float lerpAng(float a, float b, float t) { return a + wrapPi(b - a) * t; }
 static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
@@ -38827,6 +39662,8 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
   o.wing = lerp(a.wing, b.wing, t), o.fold = lerp(a.fold, b.fold, t);
   o.aim = lerp(a.aim, b.aim, t);
   o.grip = lerp(a.grip, b.grip, len(a.grip - b.grip) > 1 ? 1 : t);
+  o.fair = n.fair, o.fair.turns = a.fair.turns, o.fair.wheel = a.fair.wheel + wrapPi(b.fair.wheel - a.fair.wheel) * t;
+  for (int q = 0; q < 2; q++) o.fair.spin[q] = lerpAng(a.fair.spin[q], b.fair.spin[q], t), o.fair.speed[q] = lerp(a.fair.speed[q], b.fair.speed[q], t);
   for (int i = 0; i < NPC_ALL; i++) {
     const NpcS &x = a.npc[i], &y = b.npc[i];
     NpcS &z = o.npc[i];
@@ -51049,7 +51886,7 @@ struct Ears {
       o.air = !(s.flags & (SNF_GROUND | SNF_GRIND | SNF_BAIL)) ? sat(sp / 8) : 0;
     }
     // wind in the ears: falling, flying off a ramp, or a motorcycle at speed
-    dive = damp(dive, s.mode == PM_CHUTE && s.wing > .3f ? .12f + .010f * len(s.vel) : s.mode == PM_FOOT || s.mode == PM_RAGDOLL || s.mode == PM_CHUTE || (own && s.mode == PM_BIKE) ? sat((-s.vel.y - 5) / 22) : 0, 6, dt);
+    dive = damp(dive, s.mode == PM_CHUTE && s.wing > .3f ? .12f + .010f * len(s.vel) : s.mode == PM_SEAT ? .024f * len(s.vel) : s.mode == PM_FOOT || s.mode == PM_RAGDOLL || s.mode == PM_CHUTE || (own && s.mode == PM_BIKE) ? sat((-s.vel.y - 5) / 22) : 0, 6, dt);
     o.fall = (dive + (own && s.mode == PM_BIKE ? .35f * sat((sp - 9) / 40) * sat((sp - 9) / 40) : 0)) * cold;
     if (s.mode == PM_SWIM && !paused) {
       strokeT -= dt * (.55f + sp * .5f);
@@ -64743,6 +65580,7 @@ struct Arsenal {
   }
 };
 static Arsenal arsenal;
+static mat4 seatOf();  // where the seat is that carries him, and how it stands: the middle of it, x ahead
 
 struct Player {
   // ---- state ----
@@ -64859,6 +65697,31 @@ struct Player {
     sk8.manDead = true;
     snd.play(SX_LAND, .4f);
   }  // SHIFT still held from the sprint is no manual
+  // On something that carries him, a ride at the fair: see seatOf. He can look about, and his hands are taken.
+  int sitHow = SIT_EASY;
+  vec3 gaze{1, 0, 0}, seatUp{0, 1, 0};  // where he looks, as seen from the seat
+  void sitDown(int how) {
+    mode(PM_SEAT);
+    sitHow = how;
+    act = A_MOVE;
+    clip = nullptr;
+    aiming = sneaking = false;
+    aimW = visY = mixD = 0;
+    slide = {0, 0, 0};
+    plat = nearVeh = -1;
+    carry(0);
+  }
+  void carry(float dt) {  // wherever the seat is now, that is where he is
+    const mat4 X = seatOf();
+    const vec3 p = xform(X, {0, -.43f, 0}), a{X.m[0], X.m[1], X.m[2]}, b{X.m[4], X.m[5], X.m[6]}, c{X.m[8], X.m[9], X.m[10]};
+    hero.v = dt > 0 ? (p - hero.p) / dt : vec3{0, 0, 0};
+    hero.p = p, hero.yaw = atan2f(a.z, a.x), seatUp = b;
+    const vec3 g{dot(hero.look, a), dot(hero.look, b), dot(hero.look, c)};
+    gaze = dt > 0 ? damp(gaze, g.x > -.25f ? g : vec3{1, 0, 0}, 5, dt) : vec3{1, 0, 0};  // nobody turns his head right round, then he looks ahead
+    sk = sitSkel(look, sitHow, norm(gaze));
+    for (vec3 &j : sk.j) j = xform(X, j);
+    loc = moved(sk, base(), hero.yaw, {0, 0, 0}, 0);
+  }
   void leaveBoard() {
     vec3 v = flat(sk8.vel);
     float y = sk8.yaw;
@@ -67719,6 +68582,8 @@ struct Player {
       limp(k, dt);
     else if (hero.mode == PM_CHUTE)
       gliding(k, dt);
+    else if (hero.mode == PM_SEAT)
+      clocks(dt), idle(dt);
     if (hero.mode != PM_BOARD) pose(dt);
     hang(dt);
   }
@@ -67983,6 +68848,11 @@ struct Player {
       stow = 1;
       return;
     }
+    if (hero.mode == PM_SEAT) {
+      carry(dt);
+      stow = 1;
+      return;
+    }
     Skel t;
     if (hero.mode == PM_ENTER && target >= 0 && stage != S_WALK)
       t = doorway(cars.v[target]);
@@ -68050,10 +68920,10 @@ struct Player {
   }  // the board rides under the left arm
   // Where the carried skateboard is: under the arm, or across the back when both hands are busy.
   bool inHand() const { return hero.mode == PM_FOOT && act != A_CLIMB && act != A_VAULT && act != A_FENCE && throwT <= .11f; }  // what he carries shows
-  mutable bool put = false;  // the board is with the car or strapped to the bike, and stays there when he is thrown off
+  mutable bool put = false;  // the board is with the car, strapped to the bike or left with the man at the gate, and stays there when he is thrown off
   bool carried(vec3 &p, quat &q) const {
     if (hero.weapon == WP_DECK && inHand()) return false;  // it is drawn like a weapon
-    if (hero.riding())
+    if (hero.riding() || hero.mode == PM_SEAT)
       put = true;
     else if (hero.mode != PM_RAGDOLL)
       put = false;
@@ -68140,7 +69010,7 @@ struct Player {
     drawPerson(b, k, look, 0, &hold);
     if (has) showItem(k, X, s.item, 0, len(s.aim) > .1f);
     if (has && (s.item & IT_KIND) == WP_DECK) R.inst(&life.boardMesh, X);
-    if (s.mode != PM_CAR && s.mode != PM_BIKE && s.mode != PM_SWIM) fx.feet(s.sk, len(s.pos - v.eye));
+    if (s.mode != PM_CAR && s.mode != PM_BIKE && s.mode != PM_SWIM && s.mode != PM_SEAT) fx.feet(s.sk, len(s.pos - v.eye));
     fx.aflame(s.sk, s.fire, 5);
   }
   // The way a thrown thing will take, a point every twentieth of a second, as far as where it first comes down. Returns whether it comes down at all.
@@ -68210,7 +69080,7 @@ struct Player {
     s.sk = sk;
     s.pos = hero.mode == PM_FOOT ? base() : hero.p;
     s.vel = hero.v;
-    s.up = {0, 1, 0};
+    s.up = hero.mode == PM_SEAT ? seatUp : vec3{0, 1, 0};
     s.heading = hero.yaw;
     s.flags = hero.mode == PM_FOOT && ground ? SNF_GROUND : 0;
     if (hero.mode == PM_RAGDOLL && rag.upT < 0) s.flags |= SNF_BAIL;
@@ -73970,7 +74840,7 @@ struct ModeCam {
         back = 0, over = 0, lift = 0, blend = 1, clock = 0;
   vec3 eye, piv, oldEye, oldAt, relEye, relAt;
   float oldFov = 1, seat = 0, seen = 0, spin = 0, hd0 = 0, clear = 0, calm = 0, haul = 0;  // calm: the speed of the car, following slowly; haul: metres the camera falls back under power
-  bool init = false;
+  bool init = false, held = false;  // held: in a seat that carries him
   bool through = false;
   int mode = 0, was = -1;  // mode: C key, 0 normal 1 far 2 close. lift: looking down on him when his back is to a wall. climb: looking over the car behind his.
                            // dodge: a step sideways when something slim hides him. over: seconds since it all ended
@@ -74033,17 +74903,21 @@ struct ModeCam {
     vec3 o = vs                     ? vs->p + vec3{0, VEH[vs->kind].cy + tall * .55f + (bike ? .55f : .25f), 0}
              : s.mode == PM_RAGDOLL ? lerp(s.sk.j[J_PELVIS] + vec3{0, .55f, 0}, s.sk.j[J_HEAD] + vec3{0, .1f, 0}, .5f)
              : s.mode == PM_SWIM    ? s.pos + vec3{0, 1.75f, 0}
+             : s.mode == PM_SEAT    ? s.sk.j[J_HEAD] + vec3{0, .10f, 0}
              : s.mode == PM_CHUTE   ? s.pos + vec3{0, 1.2f + 1.6f * smooth(.2f, 1, s.wing), 0}
                                     : s.pos + vec3{0, 1.52f, 0};
     const int kind = (vs ? 1 + mode : s.mode == PM_ENTER ? 0 : 10 + mode) + (ended ? 100 : 0);
     const float gap = gTime - seen;
     seen = gTime;
-    if (!init || len(o - piv) > 8 + sp * dt * 2) {
+    const bool cut = (s.mode == PM_SEAT) != held;  // he sits down and gets up in the dark
+    if (cut || !init || len(o - piv) > 8 + sp * dt * 2) {
       piv = o;
       init = true;
-      if (gap < .2f || len(cam.eye - o) > 14) {
+      held = s.mode == PM_SEAT;
+      hd0 = s.heading;
+      if (cut || gap < .2f || len(cam.eye - o) > 14) {
         blend = 1;
-        yaw = s.heading;
+        yaw = held && s.fair.mine / 100 == RD_WHEEL ? 0 : s.heading;  // up there one looks at Manhattan
         pitch = .15f;
         lift = 0;
         dist = 3.5f;
@@ -74068,6 +74942,7 @@ struct ModeCam {
     }  // coming from the skate camera, or from another of these
     const float fall = 2 * std::max(0.f, -s.vel.y - 6);
     piv = vs ? vec3{damp(piv.x, o.x, 34, dt), damp(piv.y, o.y, 13 + fall, dt), damp(piv.z, o.z, 34, dt)}
+         : held ? o
              : vec3{damp(piv.x, o.x, 20, dt), damp(piv.y, o.y, 11 + fall, dt), damp(piv.z, o.z, 20, dt)};
     replay.back += dt;
     View v;
@@ -74075,6 +74950,7 @@ struct ModeCam {
     vec3 F = yawDir(s.heading);
     float D, wantFov = 1.05f, wantSide = 0, wantRoll = 0, vy = yaw;
     bool hood = false;
+    const bool own = held && mode == 2 && !ended;  // through his own eyes
     if (vs) {
       seat += dt;
       if (seat < 4 && freeT < 0 && sp <= 1.2f && !ended)
@@ -74143,6 +75019,13 @@ struct ModeCam {
         D = 4.6f;
         wantSide = 0;
       }
+      if (held) {  // it goes round with him, and he can look wherever he likes
+        static const float AWAY[RD_N][2] = {{1.32f, 6.0f}, {2.5f, 7.0f}, {3.2f, 5.4f}};  // on the wheel between its rims or well outside of them, on the chairs before the next one or behind some of them
+        yaw = wrapPi(yaw + wrapPi(s.heading - hd0));
+        hd0 = s.heading;
+        D = AWAY[std::max(0, s.fair.mine / 100)][mode == 1];
+        wantSide = 0;
+      }
       if (aim) {
         const int w = hero.weapon;
         D = !deadly(w) ? 2.9f : w == WP_ROCKET ? 2.3f : 1.9f;
@@ -74155,7 +75038,7 @@ struct ModeCam {
           pitch = damp(pitch, clampf(.10f - d.y / std::max(1.f, len(flat(d))), -.5f, .7f), 6, dt);
           freeT = -1;
         }
-      } else if (freeT < 0 && !ended && sp > .5f && s.mode != PM_RAGDOLL && s.mode != PM_CHUTE) {
+      } else if (freeT < 0 && !ended && sp > .5f && s.mode != PM_RAGDOLL && s.mode != PM_CHUTE && !held) {
         float d = wrapPi(atan2f(s.vel.z, s.vel.x) - yaw);
         yaw = wrapPi(yaw + sinf(d) * smooth(-.97f, -.3f, cosf(d)) * 1.45f * sat(sp / 3.5f) * dt);
         pitch = damp(pitch, .15f, .8f, dt);
@@ -74197,6 +75080,12 @@ struct ModeCam {
       at = eye + f * 6 - vec3{0, freeT > 0 ? pitch * 3 : .35f, 0};
       v.up = norm(lerp(vec3{0, 1, 0}, qrot(vs->q, {0, 1, 0}), .85f));
       if (freeT < 0) yaw = s.heading;
+      dist = 2;
+    } else if (own) {
+      const vec3 f{cosf(vy) * cosf(pitch), -sinf(pitch), sinf(vy) * cosf(pitch)};
+      eye = s.sk.j[J_HEAD] + f * .10f + s.up * .06f - cross(yawDir(s.heading), s.up) * (s.fair.mine / 100 == RD_HORSES ? .13f : 0);  // past the pole of his horse
+      at = eye + f * 6;
+      v.up = norm(lerp(vec3{0, 1, 0}, s.up, .7f));
       dist = 2;
     } else {
       {
@@ -74293,7 +75182,7 @@ struct ModeCam {
       v.fov = lerp(oldFov, fov, w);
       vec3 e = v.eye - piv;
       float l = len(e);
-      if (l > .3f && !hood) v.eye = piv + e * (std::min(l, std::max(.3f, W.ray(piv, e / l, l + .2f) - .2f)) / l);
+      if (l > .3f && !hood && !own) v.eye = piv + e * (std::min(l, std::max(.3f, W.ray(piv, e / l, l + .2f) - .2f)) / l);
       oldEye = v.eye;
       oldAt = v.at;
     }
@@ -74324,7 +75213,7 @@ struct ModeCam {
     }
     v.keep = piv;
     v.low = vs && !bike ? .3f + tall * .7f : .5f;
-    v.live = !hood;
+    v.live = !hood && !own;
     return v;
   }
 };
@@ -78519,6 +79408,638 @@ struct Places {
 };
 static Places places;
 // ============================================================================
+//  31. THE FAIR: RIDES, LAMPS AND WHOEVER SITS THERE
+//      What stands still of the fair is built by Kit::Showground. Here is what
+//      turns, shines and sits. All that is drawn follows from the few numbers
+//      of FairS in the snapshot, so that a replay shows the same.
+// ============================================================================
+
+// People by the hundred: a few bodies frozen in a few poses and drawn as instances. What is grey on them takes the colour that each one brings along.
+struct Extras {
+  enum { CLOSE, MIDDLE, AWAY, LODS };
+  static const int BODIES = 6;
+  GpuMesh mesh[BODIES][SIT_N][LODS];
+  Look look[BODIES];
+  int made = 0;
+  bool rich = false;  // made for a better quality than LOW
+  void dress() {
+    static const uint8_t top[BODIES] = {1, 5, 2, 0, 6, 1}, hat[BODIES] = {2, 1, 0, 0, 0, 5}, hair[BODIES] = {0, 1, 0, 4, 2, 5};
+    for (int b = 0; b < BODIES; b++) {
+      Rng r(910 + b * 77);
+      Look &l = look[b] = citizenLook(r);
+      l.fem = b & 1, l.topT = top[b], l.hatT = hat[b], l.hairT = hair[b];
+      l.bag = l.hold = l.wear = l.shoeT = 0, l.skirt = l.stripes = l.phones = false, l.longS = true;
+      if (l.fem) l.beard = 0, l.bulk *= .93f;
+      static const unsigned cap[BODIES] = {0x1c2a48, 0x2c2a2e, 0, 0, 0, 0x4a4338};
+      l.hat = rgb(cap[b]);
+      l.top = {.62f, .62f, .62f};
+      for (vec3 *c : {&l.pants, &l.shoe, &l.sole, &l.hat, &l.hair, &l.top2, &l.trim})
+        if (c->x == c->y && c->y == c->z) c->x += .024f;  // only what he wears on top may be grey
+    }
+  }
+  bool due() const { return made < BODIES * SIT_N; }
+  // One more of them, a millisecond or two. The picture that needs them is some way off when this begins.
+  void make() {
+    if (rich != (R.tier > 0)) rich = R.tier > 0, made = 0;
+    if (!due()) return;
+    if (!made) dress();
+    const int b = made % BODIES, f = made / BODIES;
+    const Skel k = sitSkel(look[b], f, norm(vec3{1, -.10f, b % 3 * .25f - .25f}));
+    for (int d = 0; d < LODS; d++) {
+      Mesh m;
+      MB mb(&m);
+      if (d == AWAY)
+        drawFar(mb, k, look[b]);
+      else
+        drawPerson(mb, k, look[b], d == CLOSE && rich ? 1 : 2);
+      for (Vtx &v : m.v)
+        if (v.m[0] == M_CLOTH && v.c[0] == v.c[1] && v.c[1] == v.c[2]) v.c[3] = 0;
+      mesh[b][f][d].upload(m);
+    }
+    made++;
+  }
+  static vec3 shade(uint32_t h) {  // what somebody wears in the fall: dark and warm, now and then something loud
+    static const unsigned c[] = {0x3a3f4a, 0x5a2a26, 0x2f4a3a, 0x6a5a44, 0x24385c, 0x8a8478, 0x1e1f24, 0x7a3c2a, 0xa82a24, 0xd8a22c, 0x2f6ab0, 0xd8d2c4, 0x4a3a5c, 0xb85a24, 0x3f4a2c, 0x5a6a7a};
+    return rgb(c[h % 16]) / .62f;
+  }
+  // The body of whoever has the number h, null as long as it is not made; top: the colour he brings along.
+  const GpuMesh *pick(uint32_t h, int pose, float dist, vec4 &top) const {
+    const int b = (int)(h % BODIES);
+    if (pose * BODIES + b >= made) return nullptr;
+    const vec3 c = shade(h >> 8);
+    const float n = R.q().near;
+    top = {c.x, c.y, c.z, 1};
+    return &mesh[b][pose][dist < 13 * n ? CLOSE : dist < 48 * n ? MIDDLE : AWAY];
+  }
+};
+static Extras extras;
+
+struct Fairground {
+  FairS s;
+  static constexpr int CHAIRS = 24, HORSES = 20;
+  static constexpr float TURN = .07f, FLY = 1.02f, TROT = .62f;             // how fast they go: the wheel, the chairs, the carousel, radians a second
+  static constexpr float CROWN = 6.7f, CHAIN = 5.95f, SADDLE = 1.78f;        // over the ground: where the chains of the chairs hang, how long they are, the saddles
+  static constexpr float FLOOR = 5.45f, DECK = .52f;                         // the floor of the carousel: how far out it goes and how high it is
+  struct Turn {
+    bool run = false, set = false;  // set: the new guests have all sat down
+    float t = 0;                    // seconds since it began to run, or since they sat down
+  } turn[2];
+  float wheelV = 0, hourWas = -1;
+
+  static bool open() { return fair::open(gEnv.hour); }
+  // How many have come, 0..1: a few in the afternoon, most after work, hardly anybody in the rain.
+  static float crowd() {
+    const float h = gEnv.hour < 6 ? gEnv.hour + 24 : gEnv.hour;
+    return open() ? smooth(11.5f, 14, h) * lerp(.55f, 1.f, smooth(16, 19, h)) * smooth(25.5f, 23.5f, h) * (1 - .65f * gEnv.rain) : 0;
+  }
+
+  // ---- where the seats are: where one sits is the origin, +x ahead ----
+  static mat4 frame(vec3 p, vec3 x, vec3 y) {
+    const vec3 z = cross(x, y);
+    mat4 m;
+    for (int i = 0; i < 3; i++) m.m[i] = (&x.x)[i], m.m[4 + i] = (&y.x)[i], m.m[8 + i] = (&z.x)[i], m.m[12 + i] = (&p.x)[i];
+    return m;
+  }
+  static mat4 tubAt(int i, float a, float t) {  // hangs from its axle and rocks a little
+    const float f = TAU * i / fair::TUBS + a;
+    return mTrans(fair::HUB + vec3{0, -cosf(f), sinf(f)} * fair::WHEEL_R) * mQuat(qaxis({1, 0, 0}, .035f * sinf(t * 1.3f + i * 2.1f)));
+  }
+  static mat4 bench(int k) {  // room for four in a tub, all of them look inwards; from 0 one sees Manhattan beside the pole
+    const float b = PI + TAU * (k + .5f) / 4;
+    return mAt({cosf(b) * .66f, -1.30f, sinf(b) * .66f}, b + PI);
+  }
+  static float lean(float r0, float w) {  // how far the chains swing out at this speed
+    float a = 0;
+    for (int i = 0; i < 6; i++) a = atanf(w * w * (r0 + CHAIN * sinf(a)) / 9.81f);
+    return a;
+  }
+  static mat4 chairAt(int i, float a, float w, float t) {  // its chains go straight up from it; it swings a little, each in its own time
+    const bool in = i >= 16;
+    const float r0 = in ? 2.45f : 3.75f, f = a + (in ? TAU * (i - 16) / 8 + .2f : TAU * i / 16), l = lean(r0, w) + .025f * sat(w * 2) * sinf(t * (1.1f + i % 5 * .07f) + i * 1.7f);
+    const vec3 o{cosf(f), 0, sinf(f)}, up = vec3{0, cosf(l), 0} - o * sinf(l);
+    return frame(fair::SWING + o * r0 + vec3{0, CROWN, 0} - up * CHAIN, {-o.z, 0, o.x}, up);
+  }
+  static mat4 horseAt(int i, float a) {
+    const bool in = i >= 12;
+    const float f = -a + (in ? TAU * (i - 12) / 8 + .3f : TAU * i / 12);
+    const vec3 o{cosf(f), 0, sinf(f)};
+    return frame(fair::CAROUSEL + o * (in ? 2.95f : 4.55f) + vec3{0, SADDLE + .17f * sinf(a * 5 + i * 1.9f), 0}, {o.z, 0, -o.x}, {0, 1, 0});
+  }
+  mat4 mySeat() const {
+    const int ride = s.mine / 100, i = s.mine % 100;
+    return ride == RD_WHEEL ? tubAt(i / 4, s.wheel, gTime) * bench(i % 4) : ride == RD_CHAIRS ? chairAt(i, s.spin[0], s.speed[0], gTime) : horseAt(i, s.spin[1]);
+  }
+  static float below(int i, float wheel) { return wrapPi(TAU * i / fair::TUBS + wheel); }  // how far a tub is past the stage, radians
+
+  // ---- who sits there ----
+  static uint32_t hash(uint32_t a, uint32_t b) {
+    uint32_t h = a * 2654435761u ^ (b + 0x9e3779b9u) * 40503u;
+    h ^= h >> 15, h *= 2246822519u, h ^= h >> 13;
+    return h;
+  }
+  static uint32_t guest(int ride, int i, int load, int full) {  // his number, 0: nobody
+    const uint32_t h = hash(ride * 1000 + i, load * 7919 + 13);
+    return (int)(h >> 24) < full ? h | 1 : 0;
+  }
+  struct Rider {
+    uint32_t who;
+    float k;  // how much of him is there
+  };
+  static Rider inTub(const FairS &f, int i, int q) {  // people change where the tubs come by the stage
+    const int load = f.turns + (int)floorf((f.wheel + TAU * i / fair::TUBS) / TAU + 1e-4f);
+    return {guest(RD_WHEEL, i * 4 + q, load, f.full[i]), smooth(.04f, .10f, fabsf(below(i, f.wheel)))};
+  }
+  static Rider onSeat(const FairS &f, int q, int i) {  // of the chairs (0) or the carousel (1): they change one after the other while it stands
+    const float r = f.rest[q], m = .14f + .8f * (hash(q * 100 + i, 5) & 255) / 255;
+    return r < m ? Rider{guest(q + 1, i, f.load[q], f.full[fair::TUBS + q]), smooth(m, m - .04f, r)} : Rider{guest(q + 1, i, f.load[q] + 1, f.full[fair::TUBS + 2 + q]), smooth(m, m + .04f, r)};
+  }
+
+  // ---- what happens ----
+  static vec3 gate(int ride) {  // where one gets on and off
+    const float a = PI + TAU / 32, r = ride == RD_CHAIRS ? 10.3f : 7.5f;
+    return ride == RD_WHEEL ? vec3{fair::HUB.x - 3.6f, fair::Y + .35f, fair::HUB.z} : (ride == RD_CHAIRS ? fair::SWING : fair::CAROUSEL) + vec3{cosf(a) * r, 0, sinf(a) * r};
+  }
+  bool aboard() const { return hero.mode == PM_SEAT && s.mine >= 0; }
+  static int share(int ride) { return (int)(255 * crowd() * R.q().crowd * (ride == RD_WHEEL ? .72f : ride == RD_CHAIRS ? .80f : .70f)); }
+  void load(int q) { s.load[q]++, s.full[fair::TUBS + q] = s.full[fair::TUBS + 2 + q], s.rest[q] = 0, turn[q] = {false, true, 0}; }
+  void step(float dt) {
+    const float h = gEnv.hour, gone = fabsf(h - hourWas);
+    const bool on = open(), fresh = hourWas < 0 || std::min(gone, 24 - gone) > .4f;  // fresh: the game has just begun, or the clock was put forward
+    hourWas = h;
+    if (!aboard()) s.mine = -1;
+    const int ride = s.mine < 0 ? -1 : s.mine / 100;
+    s.lamps = fresh ? (float)on : damp(s.lamps, on, 1.6f, dt);
+    // the wheel does not stop: at the stage the tubs pass slowly enough to step in and out. After hours it turns until the last one is down.
+    const bool late = std::any_of(s.full, s.full + fair::TUBS, [](uint8_t f) { return f > 0; });
+    const float was = s.wheel, to = on || late || ride == RD_WHEEL ? TURN : 0;
+    wheelV = fresh ? to : damp(wheelV, to, .8f, dt);
+    s.wheel += wheelV * dt;
+    for (int i = 0; i < fair::TUBS; i++)
+      if (fresh || (below(i, was) < 0 && below(i, s.wheel) >= 0)) s.full[i] = (uint8_t)(ride == RD_WHEEL && s.mine % 100 / 4 == i ? 0 : share(RD_WHEEL));
+    if (s.wheel >= TAU) s.wheel -= TAU, s.turns++;
+    for (int q = 0; q < 2; q++) {
+      Turn &u = turn[q];
+      float &v = s.speed[q];
+      const float full = q ? TROT : FLY;
+      const bool his = ride == q + 1;
+      if (fresh) s.full[fair::TUBS + 2 + q] = (uint8_t)share(q + 1), load(q), u.run = on, v = on ? full : 0;
+      u.t += dt;
+      if (u.run) {
+        v = damp(v, full, .28f, dt);
+        if (!on || u.t > (his ? 48 : 60)) u.run = u.set = false;
+      } else if (v > 0) {
+        v = std::max(0.f, damp(v, 0, .45f, dt) - .05f * dt);
+        u.t = 0;
+        s.full[fair::TUBS + 2 + q] = (uint8_t)share(q + 1);
+      } else if (!u.set) {
+        if (his) leave();
+        s.rest[q] += dt / 11;
+        if (s.rest[q] >= 1) load(q);
+      } else if (on && u.t > 2.5f)
+        u.run = true, u.t = 0;
+      s.spin[q] = fmodf(s.spin[q] + v * dt, TAU);
+    }
+    if (ride >= 0 && !on) leave();
+    crash(dt);
+    offers();
+  }
+  // In the dark between two pictures he has sat down, and so has everybody else.
+  void board(int ride) {
+    if (hero.dead || hero.busted || (hero.mode != PM_FOOT && hero.mode != PM_BOARD)) return;
+    if (hero.mode == PM_BOARD) player.leaveBoard();
+    if (ride == RD_WHEEL) {
+      const int i = ((int)lroundf(-s.wheel / TAU * fair::TUBS) % fair::TUBS + fair::TUBS) % fair::TUBS;
+      s.full[i] = 0;  // he has it to himself
+      s.mine = (int16_t)(i * 4);
+    } else {
+      const int q = ride - 1;
+      s.full[fair::TUBS + 2 + q] = (uint8_t)share(ride);
+      load(q), s.speed[q] = 0;
+      int best = 0;
+      float d = 1e9f;
+      for (int i = 0; i < (q ? 12 : 16); i++) {  // the nearest one on the outside that nobody has taken
+        const mat4 X = q ? horseAt(i, s.spin[1]) : chairAt(i, s.spin[0], 0, 0);
+        const float e = len(vec3{X.m[12], X.m[13], X.m[14]} - hero.p) + (onSeat(s, q, i).who ? 50.f : 0.f);
+        if (e < d) d = e, best = i;
+      }
+      s.mine = (int16_t)(ride * 100 + best);
+    }
+    player.sitDown(ride == RD_CHAIRS ? SIT_CHAINS : ride == RD_HORSES ? SIT_ASTRIDE : SIT_EASY);
+    gDash.hint(ride == RD_WHEEL ? "Look about, stay as long as you like. E: get off" : "Hold on tight. E: get off", 5);
+  }
+  void leave() {
+    places.dip([this] {
+      if (!aboard()) return;
+      const int ride = s.mine / 100;
+      s.mine = -1;
+      player.toFoot(gate(ride), PI);
+    });
+  }
+  // What the man at the gate has to say.
+  void offers() {
+    if (hero.dead || hero.busted || places.dipT >= 0) return;
+    if (aboard()) {
+      if (gKeys.act) gKeys.act = false, leave();
+      return;
+    }
+    if (hero.mode != PM_FOOT && hero.mode != PM_BOARD) return;
+    static const long FARE[RD_N] = {5, 4, 3};
+    static const char *ASK[RD_N] = {"E: the big wheel, $5. All of Manhattan is included.", "E: the flying chairs, $4. Hold on to your hat.", "E: the carousel, $3. Nobody is too old."};
+    for (int ride = 0; ride < RD_N; ride++) {
+      if (const vec3 g = gate(ride); fabsf(hero.p.y - g.y) > 1.2f || len(flat(hero.p - g)) > 2.4f) continue;
+      gDash.hint(!open() ? "The fair is open from noon to half past one at night." : hero.heat > 0 ? "\"Not with the police behind you, pal.\"" : ASK[ride], .2f);
+      if (!gKeys.act || !open() || hero.heat > 0 || !places.spend(FARE[ride])) return;
+      gKeys.act = false;
+      places.dip([this, ride] { board(ride); });
+      return;
+    }
+  }
+  // Who gets inside the fences is in the way of what goes round there: a chair or a tub knocks him down. On the carousel the floor takes him along, past nobody but the horses.
+  void crash(float dt) {
+    if (hero.dead || (hero.mode != PM_FOOT && hero.mode != PM_BOARD)) return;
+    auto hit = [&](const mat4 &X, vec3 local, float r, vec3 v) {
+      const vec3 d = hero.p + vec3{0, .95f, 0} - xform(X, local);
+      if (fabsf(d.y) > 1.f || len(flat(d)) > r + .25f || len(v) < .5f) return false;
+      player.thrown(v * .8f + vec3{0, 1.2f, 0});
+      hero.hurt(.03f * len(v), &hero.p);
+      noiseAt(SX_THUD, hero.p, .8f);
+      return true;
+    };
+    if (const vec3 d = hero.p - fair::HUB; fabsf(d.x) < 2 && fabsf(d.z) < 9 && d.y < -fair::WHEEL_R + 2)
+      for (int i = 0; i < fair::TUBS; i++)
+        if (fabsf(below(i, s.wheel)) < .7f && hit(tubAt(i, s.wheel, gTime), {0, -1.3f, 0}, 1, vec3{0, sinf(below(i, s.wheel)), cosf(below(i, s.wheel))} * (wheelV * fair::WHEEL_R))) return;
+    if (len(flat(hero.p - fair::SWING)) < 9 && s.speed[0] > .1f)
+      for (int i = 0; i < CHAIRS; i++) {
+        const mat4 X = chairAt(i, s.spin[0], s.speed[0], gTime);
+        if (hit(X, {0, -.1f, 0}, .3f, cross(vec3{0, -s.speed[0], 0}, vec3{X.m[12], 0, X.m[14]} - flat(fair::SWING)))) return;
+      }
+    const vec3 c = fair::CAROUSEL, d = flat(hero.p - c);
+    if (hero.mode != PM_FOOT || len(d) > FLOOR || fabsf(hero.p.y - fair::Y - DECK) > .25f) return;
+    const float a = -s.speed[1] * dt;
+    vec3 p = c + vec3{d.x * cosf(a) - d.z * sinf(a), hero.p.y - c.y, d.x * sinf(a) + d.z * cosf(a)};
+    for (int i = 0; i < HORSES; i++) {
+      const mat4 X = horseAt(i, s.spin[1]);
+      const vec3 o{X.m[12], p.y, X.m[14]}, f{X.m[0], 0, X.m[2]}, q = p - (o + f * clampf(dot(p - o, f), -.6f, .6f));
+      if (const float l = len(flat(q)); l < .42f && l > .001f) p += flat(q) * (.42f / l - 1);
+    }
+    hero.p = p, hero.yaw = wrapPi(hero.yaw + a);
+  }
+  void write(Snap &o) const { o.fair = s; }
+
+  // ---- the moving parts, built once ----
+  GpuMesh rim[3], tub[2], crown, chair, merry, horse[3][2];
+  static Finish own(Finish f) {
+    f.own = true;
+    return f;
+  }
+  static Finish bulb(unsigned c) { return own(S(c, M_GLOW, .35f, 1)); }
+  struct Globe {  // twenty faces, the fewest that look round from every side, or four times as many
+    std::vector<vec3> p;
+    std::vector<uint32_t> t;
+    explicit Globe(bool fine) {
+      p.push_back({0, 1, 0});
+      for (int i = 0; i < 10; i++) p.push_back({cosf(TAU * i / 10) * .894f, i & 1 ? -.447f : .447f, sinf(TAU * i / 10) * .894f});
+      p.push_back({0, -1, 0});
+      for (uint32_t i = 0; i < 10; i++) {
+        const uint32_t a = 1 + i, b = 1 + (i + 1) % 10, c = 1 + (i + 2) % 10;
+        if (i & 1)
+          t.insert(t.end(), {a, b, c, 11, a, c});
+        else
+          t.insert(t.end(), {a, c, b, 0, c, a});
+      }
+      if (!fine) return;
+      std::map<std::pair<uint32_t, uint32_t>, uint32_t> half;
+      auto mid = [&](uint32_t a, uint32_t b) {
+        const auto [q, fresh] = half.insert({{std::min(a, b), std::max(a, b)}, (uint32_t)p.size()});
+        if (fresh) p.push_back(norm(p[a] + p[b]));
+        return q->second;
+      };
+      std::vector<uint32_t> o;
+      for (size_t i = 0; i < t.size(); i += 3) {
+        const uint32_t a = t[i], b = t[i + 1], c = t[i + 2], x = mid(a, b), y = mid(b, c), z = mid(c, a);
+        o.insert(o.end(), {a, x, z, x, b, y, z, y, c, x, y, z});
+      }
+      t = o;
+    }
+  };
+  static void gem(MB &m, vec3 p, float r, int fine) {  // a bulb
+    static const Globe G[2] = {Globe(false), Globe(true)};
+    const Globe &g = G[fine];
+    uint32_t k = 0;
+    for (size_t i = 0; i < g.p.size(); i++)
+      if (const uint32_t v = m.vert(p + g.p[i] * r, g.p[i], {0, 0}); !i) k = v;
+    for (size_t i = 0; i < g.t.size(); i += 3) m.tri(k + g.t[i], k + g.t[i + 1], k + g.t[i + 2]);
+  }
+  struct Lamps {  // bulbs that burn together, as they are and rounder for whoever is near
+    GpuMesh m[2];
+    template <class F>
+    void make(F &&f) {
+      for (int d = 0; d < 2; d++) {
+        Mesh o;
+        MB b(&o);
+        f(b, d);
+        m[d].upload(o);
+      }
+    }
+  };
+  static vec3 rimAt(float f, float r, float x) { return {x, -cosf(f) * r, sinf(f) * r}; }
+  static void hoop(MB &b, float r, float x, float w, int n, int seg) {
+    std::vector<vec3> p;
+    for (int i = 0; i <= n + 1; i++) p.push_back(rimAt(TAU * i / n, r, x));  // the last piece lies on the first one, so that no crack shows where they meet
+    const std::vector<float> t(p.size(), w);
+    b.limb(p.data(), t.data(), (int)p.size(), seg);
+  }
+  // A cone of canvas in stripes with a scalloped edge.
+  static void parasol(MB &b, float r, float y, float up, int n, unsigned c0, unsigned c1, bool tint, float drop) {
+    for (int i = 0; i < n; i++) {
+      const float f = TAU * i / n, g = TAU * (i + 1) / n, h = (f + g) * .5f;
+      const vec3 p{cosf(f) * r, y, sinf(f) * r}, q{cosf(g) * r, y, sinf(g) * r}, t{0, y + up, 0}, o{cosf(h), 0, sinf(h)}, d{0, -drop, 0}, e = (p + q) * .5f + d * 1.4f, nn = norm(o * up + vec3{0, r, 0});
+      b.st = S(i & 1 ? c1 : c0, M_CLOTH, .9f, Kit::HUNG);
+      b.st.own = tint && !(i & 1);
+      for (float s_ : {1.f, -1.f}) {
+        const bool out = s_ > 0;
+        uint32_t k = b.vert(out ? q : p, nn * s_, {0, 0});
+        b.vert(out ? p : q, nn * s_, {1, 0}), b.vert(t, nn * s_, {.5f, 1}), b.tri(k, k + 1, k + 2);
+        k = b.vert(out ? p : q, o * s_, {0, 0});
+        b.vert(out ? q : p, o * s_, {1, 0}), b.vert((out ? q : p) + d, o * s_, {1, 1}), b.vert((out ? p : q) + d, o * s_, {0, 1}), b.vert(e, o * s_, {.5f, 1.4f});
+        b.tri(k, k + 1, k + 2), b.tri(k, k + 2, k + 3), b.tri(k + 3, k + 2, k + 4);
+      }
+    }
+  }
+  void makeWheel() {
+    Mesh m;
+    MB b(&m);
+    const float R0 = fair::WHEEL_R, R1 = R0 * .50f;
+    const Finish white = S(0xeee8da, M_METAL, .45f), red = S(0xb8241c, M_METAL, .42f, 0, .2f), blue = S(0x1c4a8a, M_METAL, .45f);
+    for (int d = 0; d < 3; d++) {  // the further away, the thicker and the fewer: nothing on it is ever thinner than the picture can show
+      const int n = d ? 32 : 64, seg = d ? 4 : 6;
+      const float w = d == 2 ? .52f : d ? .19f : .07f;
+      m.clear();
+      for (float x : {-fair::RIM, fair::RIM}) {
+        if (d == 2) x = 0;
+        b.st = red, hoop(b, R0, x, w, n, seg);
+        b.st = white, hoop(b, R1, x, w, n, seg);
+        for (int i = 0; i < 16; i++) {
+          const float f = TAU * i / 16;
+          b.st = white, b.cyl(rimAt(f, .5f, x * .95f), rimAt(f, R0, x), w * .8f, w * .7f, seg, false);
+          b.st = blue;  // the outer half is a truss
+          for (float s_ : {-1.f, 1.f})
+            if (!d) b.cyl(rimAt(f, R1, x), rimAt(f + s_ * TAU / 32, R0, x), .034f, .034f, 4, false);
+        }
+        b.st = red, b.cyl({x * .88f, 0, 0}, {x * 1.08f + (d == 2 ? .1f : 0), 0, 0}, .75f, .62f, d ? 8 : 20);
+        if (d == 2) break;
+      }
+      for (int i = 0; i < 16 && !d; i++) {
+        const float f = TAU * i / 16;
+        b.st = white, b.cyl(rimAt(f, R1, -fair::RIM), rimAt(f, R1, fair::RIM), .04f, .04f, 5, false);
+      }
+      rim[d].upload(m);
+    }
+    m.clear();  // a tub: a bench all round, a table on the pole that carries it, a parasol of canvas
+    b.st = own(S(0xffffff, M_CARPAINT, .35f));
+    Kit::lathe(b, {0, 0, 0}, {0, 1, 0}, {{.02f, -1.80f}, {.62f, -1.80f}, {.90f, -1.62f}, {.98f, -1.30f}, {1.0f, -.92f}}, 24);
+    b.st = S(0xf6efdc, M_METAL, .4f);
+    Kit::lathe(b, {0, 0, 0}, {0, 1, 0}, {{1.0f, -.94f}, {1.04f, -.92f}, {1.04f, -.86f}, {.98f, -.86f}, {.96f, -.92f}}, 24);
+    b.st = S(0x8a3a24, M_WOOD, .7f, 0, .1f);
+    Kit::lathe(b, {0, 0, 0}, {0, 1, 0}, {{.95f, -.90f}, {.92f, -1.30f}, {.44f, -1.30f}, {.46f, -1.72f}, {.02f, -1.72f}}, 20);
+    b.st = S(0xf6efdc, M_METAL, .35f);
+    b.cyl({-fair::RIM - .06f, 0, 0}, {fair::RIM + .06f, 0, 0}, .05f, .05f, 8), b.cyl({0, -1.75f, 0}, {0, .92f, 0}, .035f, .035f, 8, false), b.cyl({0, -.98f, 0}, {0, -.95f, 0}, .17f, .17f, 14);
+    for (int i = 0; i < 4; i++) {
+      const float f = TAU * (i + .5f) / 4;
+      b.cyl({cosf(f) * .98f, -.90f, sinf(f) * .98f}, {cosf(f) * .60f, .46f, sinf(f) * .60f}, .02f, .02f, 5, false);
+    }
+    parasol(b, 1.04f, .42f, .46f, 12, 0xffffff, 0xf6efdc, true, .12f);
+    tub[0].upload(m);
+    m.clear();
+    b.st = own(S(0xffffff, M_CARPAINT, .4f));
+    b.cyl({0, -1.80f, 0}, {0, -.9f, 0}, .8f, 1.0f, 8), b.cyl({0, .36f, 0}, {0, .9f, 0}, 1.1f, .05f, 8);
+    tub[1].upload(m);
+    static const unsigned hue[4] = {0xffd890, 0xff5a3c, 0x58b0ff, 0x7aff9a};
+    for (int g = 0; g < 4; g++)
+      wheelBulb[g].make([&](MB &b, int d) {
+        for (float x : {-fair::RIM - .12f, fair::RIM + .12f}) {
+          b.st = bulb(0xffe6b0);
+          for (int i = g; i < 64; i += 4) gem(b, rimAt(TAU * (i + .5f) / 64, R0 + .06f, x), .085f, d);
+          for (int i = 0; i < 16; i++) b.st = bulb(hue[i % 4]), gem(b, rimAt(TAU * i / 16, R0 * (.22f + .20f * g), x), .085f, d);
+        }
+      });
+  }
+  void makeChairs() {
+    Mesh m;
+    MB b(&m);
+    const Finish gold = S(0xd8a83a, M_METAL, .35f, 0, .7f);
+    const vec3 U{0, 1, 0};
+    b.st = S(0xf6efdc, M_METAL, .5f), b.cyl({0, .3f, 0}, {0, CROWN + 1.4f, 0}, .34f, .30f, 14, false);
+    b.st = gold;
+    for (float y : {.35f, 2.2f, 4.2f}) b.cyl({0, y, 0}, {0, y + .18f, 0}, .42f, .42f, 14);
+    b.st = S(0x1f5fa8, M_PAINT, .55f), Kit::lathe(b, {0, 0, 0}, U, {{.4f, 2.4f}, {.95f, 3.4f}, {.40f, 4.2f}}, 12);
+    for (int i = 0; i < 16; i++) {  // the crown: arms, and a painted board all round
+      const float f = TAU * i / 16, g = TAU * (i + 1) / 16;
+      const vec3 o{cosf(f), 0, sinf(f)}, p{cosf(g), 0, sinf(g)}, a0 = o * 4.05f + U * (CROWN - .05f), a1 = p * 4.05f + U * (CROWN - .05f), u = U * .85f + (o + p) * .12f;
+      b.st = S(0xb8241c, M_METAL, .45f), Kit::strut(b, U * (CROWN + .1f) + o * .3f, U * CROWN + o * 4.0f, .06f, .10f);
+      b.st = S(i & 1 ? 0xf6efdc : 0x1f5fa8, M_PAINT, .5f), b.quad(a1, a0, a0 + u, a1 + u);
+      b.st = S(0x5a4632, M_WOOD, .8f), b.quad(a0, a1, a1 + u, a0 + u);
+      b.st = gold, b.ball((a0 + a1) * .5f + u * .5f, {.17f, .17f, .17f}, 8, 6);
+    }
+    parasol(b, 4.35f, CROWN + .80f, 1.25f, 16, 0xb8241c, 0xf6efdc, false, .18f);
+    b.st = gold, b.cyl({0, CROWN + 2, 0}, {0, CROWN + 2.7f, 0}, .06f, .02f, 8), b.ball({0, CROWN + 2.25f, 0}, {.16f, .16f, .16f}, 10, 7);
+    crown.upload(m);
+    for (int g = 0; g < 2; g++)
+      crownBulb[g].make([&](MB &b, int d) {
+        b.st = bulb(0xffe0a0);
+        for (int i = g; i < 48; i += 2)
+          for (vec2 k : {vec2{4.10f, CROWN - .08f}, vec2{4.32f, CROWN + .82f}}) gem(b, {cosf(TAU * i / 48) * k.x, k.y, sinf(TAU * i / 48) * k.x}, .055f, d);
+        for (int i = 0; i < 8; i++) b.st = bulb(i & 1 ? 0xff6a4a : 0x6ac0ff), gem(b, {cosf(TAU * i / 8) * .44f, 1.0f + g * 1.1f + (i & 1) * .5f, sinf(TAU * i / 8) * .44f}, .05f, d);
+      });
+    m.clear();  // a chair; the hands of whoever sits in it are at SIT_CHAIN
+    b.st = own(S(0xffffff, M_PLAIN, .35f));
+    b.roundBox({.02f, -.03f, 0}, {.21f, .03f, .24f}, .025f);
+    b.X = mTrans({-.20f, .20f, 0}) * mQuat(qaxis({0, 0, 1}, .12f)), b.roundBox({0, 0, 0}, {.025f, .22f, .24f}, .02f), b.X = mat4();
+    b.st = S(0xc8ccd0, M_METAL, .3f, 0, .85f);
+    for (float z : {-.27f, .27f}) {
+      b.cyl({-.20f, .28f, z}, {.24f, .24f, z}, .014f, .014f, 5, false), b.cyl({0, 1.6f, z * .6f}, {0, CHAIN, z * .6f}, .011f, .011f, 4, false);
+      for (float x : {-.20f, .20f}) b.cyl({x, x < 0 ? .0f : .24f, z}, {0, 1.6f, z * .6f}, .010f, .010f, 4, false);
+    }
+    b.cyl({.24f, .24f, -.27f}, {.24f, .24f, .27f}, .016f, .016f, 6, false);
+    chair.upload(m);
+  }
+  static void makeHorse(MB &b, unsigned coat, unsigned mane, unsigned gear, bool far_) {  // carved at full gallop; the hands of its rider are at SIT_POLE
+    const Finish body = S(coat, M_PLAIN, .28f), hair = S(mane, M_PLAIN, .45f), gold = S(0xd8a83a, M_METAL, .3f, 0, .7f);
+    auto n = [&](int k) { return far_ ? std::max(4, k * 2 / 5) : k; };
+    auto lump = [&](vec3 p, vec3 r, int k) { b.ball(p, r, n(k), n(k * 2 / 3)); };
+    b.st = body;
+    lump({0, -.24f, 0}, {.46f, .215f, .175f}, 14), lump({.36f, -.19f, 0}, {.22f, .25f, .165f}, 12), lump({-.36f, -.19f, 0}, {.24f, .25f, .185f}, 12);
+    b.cyl({.38f, -.12f, 0}, {.66f, .34f, 0}, .165f, .10f, n(10), false), lump({.67f, .37f, 0}, {.125f, .115f, .09f}, 10);
+    b.cyl({.70f, .38f, 0}, {.97f, .16f, 0}, .092f, .056f, n(9)), lump({.98f, .15f, 0}, {.062f, .055f, .052f}, 8);
+    for (float z : {-1.f, 1.f}) b.cyl({.62f, .45f, z * .045f}, {.62f, .58f, z * .062f}, .028f, .004f, 4);
+    auto leg = [&](vec3 p, vec3 q, vec3 r) {
+      b.st = body, b.cyl(p, q, .078f, .046f, n(7), false), b.cyl(q, r, .043f, .030f, n(7), false);
+      if (!far_) b.ball(q, {.047f, .047f, .047f}, 7, 5);
+      b.st = S(0x2a2420, M_PLAIN, .4f), b.cyl(r, r + norm(r - q) * .07f, .036f, .052f, n(7));
+    };
+    leg({.42f, -.32f, .09f}, {.74f, -.44f, .10f}, {.66f, -.76f, .10f}), leg({.40f, -.34f, -.09f}, {.60f, -.62f, -.10f}, {.36f, -.80f, -.10f});
+    leg({-.42f, -.32f, .10f}, {-.55f, -.66f, .11f}, {-.86f, -.84f, .11f}), leg({-.40f, -.34f, -.10f}, {-.34f, -.70f, -.11f}, {-.60f, -.98f, -.11f});
+    b.st = hair;
+    for (int i = 0; i < (far_ ? 3 : 7); i++) lump(lerp(vec3{.24f, .04f, .02f}, vec3{.60f, .49f, .02f}, i / (far_ ? 2.f : 6.f)), {.075f, .095f, .045f}, 7);
+    const vec3 tail[5] = {{-.56f, -.06f, 0}, {-.74f, .02f, 0}, {-.88f, -.18f, .02f}, {-.92f, -.44f, .03f}, {-1.02f, -.62f, .03f}};
+    const float thick[5] = {.035f, .065f, .075f, .060f, .010f};
+    b.limb(tail, thick, 5, n(7));
+    b.st = own(S(0xffffff, M_PLAIN, .4f)), b.roundBox({-.02f, -.115f, 0}, {.235f, .125f, .187f}, .06f);
+    b.st = S(gear, M_PLAIN, .5f), b.roundBox({-.02f, -.02f, 0}, {.17f, .035f, .13f}, .03f), b.roundBox({-.17f, .03f, 0}, {.03f, .07f, .11f}, .025f);
+    b.st = gold, b.cyl({SIT_POLE.x, -1.2f, 0}, {SIT_POLE.x, 2.4f, 0}, .022f, .022f, n(7), false);
+    if (far_) return;
+    for (float x : {.24f, -.30f}) b.cyl({x, -.24f, 0}, {x + .035f, -.24f, 0}, x > 0 ? .222f : .226f, x > 0 ? .222f : .226f, 16, false);
+    b.cyl({.88f, .24f, 0}, {.90f, .22f, 0}, .080f, .080f, 10, false);
+  }
+  void makeMerry() {
+    Mesh m;
+    MB b(&m);
+    const Finish gold = S(0xd8a83a, M_METAL, .32f, 0, .75f);
+    static const unsigned board_[] = {0x2f8a8a, 0xb8241c, 0x1f5fa8};
+    b.st = S(0x9a7448, M_WOOD, .55f, 0, .2f), b.cyl({0, .30f, 0}, {0, DECK, 0}, FLOOR, FLOOR, 40);
+    b.st = gold, b.cyl({0, .33f, 0}, {0, .39f, 0}, FLOOR + .02f, FLOOR + .02f, 40, false);
+    for (int i = 0; i < 12; i++) {  // the drum in the middle, mirrors and painted boards by turns, and the board under the edge of the roof
+      const float f = TAU * i / 12, g = TAU * (i + 1) / 12;
+      const vec3 p{cosf(f) * 1.45f, .52f, sinf(f) * 1.45f}, q{cosf(g) * 1.45f, .52f, sinf(g) * 1.45f}, u{0, 3.1f, 0}, U{0, .55f, 0};
+      b.st = i & 1 ? S(0xd8e0e4, M_METAL, .06f, 0, 1) : S(board_[i / 2 % 3], M_PAINT, .5f), b.quad(q, p, p + u, q + u);
+      b.st = gold, b.cyl(p, p + u, .035f, .035f, 6, false);
+      const vec3 a = vec3{cosf(f), 0, sinf(f)} * 5.75f + vec3{0, 3.55f, 0}, e = vec3{cosf(g), 0, sinf(g)} * 5.75f + vec3{0, 3.55f, 0};
+      for (int h = 0; h < 2; h++) {
+        const vec3 a_ = lerp(a, e, h * .5f), e_ = lerp(a, e, (h + 1) * .5f);
+        b.st = S(h ? 0xf6efdc : board_[i % 3], M_PAINT, .5f), b.quad(e_, a_, a_ + U, e_ + U);
+        b.st = S(0xf6efdc, M_PAINT, .6f), b.quad(a_, e_, e_ + U, a_ + U);
+        b.st = gold, b.ball((a_ + e_) * .5f + U * .5f, {.13f, .13f, .13f}, 8, 6);
+      }
+      b.st = S(0xf6efdc, M_WOOD, .7f), Kit::strut(b, {cosf(f) * 1.3f, 4.0f, sinf(f) * 1.3f}, a + vec3{0, .1f, 0}, .06f, .12f);
+    }
+    parasol(b, 6.05f, 4.1f, 1.75f, 24, 0xb8241c, 0xf6efdc, false, .20f);
+    b.st = gold, b.cyl({0, 5.7f, 0}, {0, 6.6f, 0}, .07f, .02f, 8), b.ball({0, 6.0f, 0}, {.2f, .2f, .2f}, 10, 7);
+    merry.upload(m);
+    for (int g = 0; g < 2; g++)
+      merryBulb[g].make([&](MB &b, int d) {
+        b.st = bulb(0xffe0a0);
+        for (int i = g; i < 60; i += 2)
+          for (float y : {3.52f, 4.14f}) gem(b, {cosf(TAU * i / 60) * 5.80f, y, sinf(TAU * i / 60) * 5.80f}, .055f, d);
+        b.st = bulb(0xfff0d0);
+        for (int i = g; i < 24; i += 2) gem(b, {cosf(TAU * i / 24) * 1.5f, 3.66f, sinf(TAU * i / 24) * 1.5f}, .05f, d);
+      });
+    static const unsigned coat[3][3] = {{0xf0ebe0, 0xd8b86a, 0x8a2a1c}, {0x5a3420, 0x1c1614, 0x1f3f7d}, {0x24211f, 0xe8e0d0, 0xb8860b}};
+    for (int k = 0; k < 3; k++)
+      for (int d = 0; d < 2; d++) m.clear(), makeHorse(b, coat[k][0], coat[k][1], coat[k][2], d), horse[k][d].upload(m);
+  }
+  void makeStrings() {
+    strings.make([](MB &b, int d) {
+      static const unsigned hue[] = {0xffdf9a, 0xffdf9a, 0xff7a4a, 0xffdf9a, 0xffdf9a, 0x8ad0ff};
+      int n = 0;
+      for (const fair::Cord &c : fair::cords())
+        for (int i = 1; i < 10; i++) b.st = bulb(hue[n++ % 6]), gem(b, fair::hang(c, i / 10.f) - vec3{0, .09f, 0}, .062f, d);
+      b.st = bulb(0xffe2b0);
+      for (const fair::Stall &q : fair::STALL)
+        for (float z : {-1.1f, 1.1f}) gem(b, xform(mAt({q.p.x, fair::Y, q.p.y}, q.yaw), {.2f, 2.50f, z}), .07f, d);
+    });
+    for (int g = 0; g < 3; g++)
+      arch[g].make([&](MB &b, int d) {
+        b.st = bulb(0xffe0a0);
+        int k = 0;
+        auto row = [&](vec3 p, vec3 q, int n_) {
+          for (int i = 0; i < n_; i++, k++)
+            for (float z : {-.17f, .17f})
+              if (k % 3 == g) gem(b, lerp(p, q, (float)i / n_) + vec3{0, 0, z}, .055f, d);
+        };
+        row({-5.0f, 4.98f, 0}, {5.0f, 4.98f, 0}, 30), row({5.0f, 4.98f, 0}, {5.0f, 6.52f, 0}, 5), row({5.0f, 6.52f, 0}, {-5.0f, 6.52f, 0}, 30), row({-5.0f, 6.52f, 0}, {-5.0f, 4.98f, 0}, 5);
+      });
+  }
+  Lamps wheelBulb[4], crownBulb[2], merryBulb[2], strings, arch[3];
+  void init() { makeWheel(), makeChairs(), makeMerry(), makeStrings(); }
+
+  // ---- the picture ----
+  // How brightly bulbs of group g out of n burn at time t: a light that runs, then two halves by turns, then all together, swelling slowly; a quarter of a minute each.
+  static float show(float t, int g, int n) {
+    const int k = (int)(t / 15) % 3;
+    if (k == 2) return .72f + .28f * sinf(t * 2.2f);
+    float u = k ? t * 1.1f + (g & 1) * .5f : t * 1.7f - (float)g / n;
+    u -= floorf(u);
+    return .16f + .84f * smooth(0, .12f, u) * smooth(.62f, .50f, u);
+  }
+  static void sit(const Rider &p, int pose, const mat4 &X, vec3 eye) {
+    const int out = (int)lroundf(4 * (1 - p.k));
+    vec4 top;
+    if (!p.who || out > 3) return;
+    R.thin = out;
+    if (const GpuMesh *m = extras.pick(p.who, pose, len(xform(X, {0, .4f, 0}) - eye), top)) R.inst(m, X, top);
+    R.thin = 0;
+  }
+  void draw(const Snap &sn, const View &v) {
+    const FairS &f = sn.fair;
+    const float t = sn.t, D = len(v.eye - fair::HUB), near_ = R.q().near, night = gEnv.lamps() ? f.lamps : 0;
+    if (D > 3200) return;  // from anywhere in Manhattan one sees it across the river
+    if (D < 520) extras.make();
+    static const unsigned hue[] = {0xb8241c, 0xd8a22c, 0x1f5fa8, 0x2f7a46};
+    auto paint = [&](int i) {
+      const vec3 c = rgb(hue[i % 4]);
+      return vec4{c.x, c.y, c.z, 1};
+    };
+    const float bare = lerp(.60f, .28f, sat(gEnv.night() * 2.5f)), lit = f.lamps * (gEnv.lamps() ? 1.f : .7f);  // bare: how light a bulb looks that does not burn
+    auto burn = [&](const Lamps &m, const mat4 &X, float k, float away) {  // away: metres to the nearest of them
+      const float b = lerp(bare, 1.f, lit * k);
+      R.casts = 0;
+      R.inst(&m.m[R.tier > 0 && away < 18], X, {b, b, b, 1});
+    };
+    const int casts = R.casts;
+    const mat4 X = mTrans(fair::HUB) * mQuat(qaxis({1, 0, 0}, -f.wheel));
+    R.inst(&rim[D < 240 ? 0 : D < 700 ? 1 : 2], X);
+    for (int i = 0; i < fair::TUBS; i++) {
+      const mat4 T = tubAt(i, f.wheel, t);
+      R.casts = casts;
+      R.inst(&tub[D < 320 * near_ ? 0 : 1], T, paint(i));
+      R.casts = 2;
+      for (int q = 0; q < 4 && D < 300 * near_; q++) sit(inTub(f, i, q), (i + q) % 3 ? SIT_EASY : SIT_LEAN, T * bench(q), v.eye);
+    }
+    for (int g = 0; g < 4 && D < 420; g++) burn(wheelBulb[g], X, show(t, g, 4), fabsf(D - fair::WHEEL_R));
+    if (night > .02f)
+      for (int g = 0; g < 4; g++) {
+        static const vec3 c[4] = {{1.f, .70f, .36f}, {1.f, .20f, .10f}, {.22f, .52f, 1.f}, {.30f, 1.f, .42f}};
+        const float k = night * show(t, g, 4), x = v.eye.x > fair::HUB.x ? fair::RIM + .2f : -fair::RIM - .2f;
+        for (int i = g; i < 32; i += 4) R.halo(xform(X, rimAt(TAU * (i + .5f) / 32, fair::WHEEL_R, x)), vec3{1.f, .74f, .40f} * (.62f * k), .85f);
+        for (int i = g & 1; i < 16; i += 2) R.halo(xform(X, rimAt(TAU * i / 16, fair::WHEEL_R * (.22f + .20f * g), x)), c[i % 4] * (.5f * k), .7f);
+      }
+    R.casts = casts;
+    if (D > 1300) return;
+    R.inst(&crown, mAt(fair::SWING, f.spin[0])), R.inst(&merry, mAt(fair::CAROUSEL, -f.spin[1]));
+    if (D < 420) {
+      const float a = len(v.eye - fair::SWING), c = len(v.eye - fair::CAROUSEL);
+      for (int i = 0; i < CHAIRS; i++) {
+        const mat4 C = chairAt(i, f.spin[0], f.speed[0], t);
+        R.casts = 2;
+        R.inst(&chair, C, paint(i));
+        if (f.mine != RD_CHAIRS * 100 + i && a < 260 * near_) sit(onSeat(f, 0, i), SIT_CHAINS, C, v.eye);
+      }
+      for (int i = 0; i < HORSES; i++) {
+        const mat4 C = horseAt(i, f.spin[1]);
+        R.inst(&horse[i % 3][c > 34 * near_], C, paint(i * 7 + 1));
+        if (f.mine != RD_HORSES * 100 + i && c < 260 * near_) sit(onSeat(f, 1, i), SIT_ASTRIDE, C, v.eye);
+      }
+      for (int g = 0; g < 2; g++) burn(crownBulb[g], mAt(fair::SWING, f.spin[0]), show(t + 5, g, 2), a - 4), burn(merryBulb[g], mAt(fair::CAROUSEL, -f.spin[1]), show(t + 5, g, 2), c - 6);
+      for (int g = 0; g < 3; g++) burn(arch[g], mTrans(fair::ARCH), show(t + 9, g, 3), len(v.eye - fair::ARCH) - 5);
+      burn(strings, mat4(), 1, std::max(0.f, len(flat(v.eye - vec3{-1465, 0, 500})) - 60));
+      R.casts = casts;
+    }
+    if (night < .05f) return;
+    const vec3 warm = vec3{1.f, .74f, .42f} * night;
+    int n = 0;
+    for (const fair::Cord &c : fair::cords()) {
+      for (int i = 2; i < 10 && D < 900; i += 3) R.halo(fair::hang(c, i / 10.f), warm * .30f, .42f);
+      if (!(n++ & 1) && D < 330) R.light(fair::hang(c, .5f), warm * 1.15f, 12);
+    }
+    if (D > 330) return;
+    for (const fair::Stall &q : fair::STALL) R.light(vec3{q.p.x, fair::Y + 2.35f, q.p.y} + yawDir(q.yaw) * .5f, warm * 1.5f, 6.5f);
+    R.light(fair::SWING + vec3{0, CROWN - .6f, 0}, warm * 2.6f, 17), R.light(fair::CAROUSEL + vec3{0, 3.2f, 0}, warm * 2.8f, 12), R.light(fair::ARCH + vec3{0, 5.2f, 0}, warm * 1.8f, 15);
+    for (float z : {-8.f, 8.f}) R.light(fair::HUB + vec3{-3.2f, -10, z}, lerp(vec3{1.f, .62f, .34f}, vec3{.52f, .60f, 1.f}, .5f + .5f * sinf(t * .8f + z)) * (2.2f * night), 26);
+  }
+};
+static Fairground fairground;
+static mat4 seatOf() { return fairground.mySeat(); }
+// ============================================================================
 //  18. MISSIONS
 //      Seventeen jobs that lead into one another, and the machinery they share:
 //      the cast, talking scenes, mission cars, computer rivals and races.
@@ -79145,7 +80666,7 @@ struct Missions {
   float ring = 0;
   Look dex;
 
-  void init() { places.init(); }
+  void init() { places.init(), fairground.init(); }
   // ---- what the scripts are written with ----
   void next(int s = -1) {
     st = s < 0 ? st + 1 : s;
@@ -82349,6 +83870,7 @@ enum Icon {
   IC_GRENADE,
   IC_MOLOTOV,
   IC_ROCKET,
+  IC_WHEEL,
   IC_N
 };
 
@@ -82973,6 +84495,17 @@ struct Ink {
         bar(28, 28, 25, 12, 5);
         bar(47, 30, 50, 12, 5);
         break;
+      case IC_WHEEL:
+        p.ring(W_, 48, 54, 33, 5);
+        for (int k = 0; k < 8; k++) {
+          const float a = TAU * (k + .5f) / 8, c = cosf(a), s = sinf(a);
+          bar(48, 54, 48 + 32 * c, 54 + 32 * s, 3);
+          p.disc(W_, 48 + 33 * c, 54 + 33 * s, 7);
+        }
+        p.disc(W_, 48, 54, 7);
+        bar(48, 54, 24, 6, 6);
+        bar(48, 54, 72, 6, 6);
+        break;
       case IC_CHUTE:
         p.poly(W_, {{4, 56}, {12, 76}, {30, 90}, {48, 94}, {66, 90}, {84, 76}, {92, 56}, {76, 62}, {62, 56}, {48, 62}, {34, 56}, {20, 62}});
         bar(8, 56, 44, 24, 3.5f);
@@ -83326,7 +84859,7 @@ static Ink ink;
 // ============================================================================
 
 // ---- what every key does, by what the player is doing ----
-enum Guide { GU_FOOT, GU_BOARD, GU_BMX, GU_MOTO, GU_CAR, GU_BOAT, GU_HELI, GU_CHUTE, GU_SWIM, GU_TAPE, GU_N };
+enum Guide { GU_FOOT, GU_BOARD, GU_BMX, GU_MOTO, GU_CAR, GU_BOAT, GU_HELI, GU_CHUTE, GU_SWIM, GU_SEAT, GU_TAPE, GU_N };
 struct KeyRow {
   const char *k, *d;
 };
@@ -83484,6 +85017,10 @@ static const KeySheet &keySheet(int g) {
        IC_SWIM,
        {{"W A S D", "Swim"}, {"SHIFT", "Faster"}, {"SPACE", "Climb out"}, {"M", "Map"}},
        {{"SWIM", {{"W A S D", "Swim"}, {"SHIFT", "Faster"}, {"SPACE", "Climb out at the bank"}}}, GAME}},
+      {"IN A SEAT",
+       IC_WHEEL,
+       {{"MOUSE", "Look around"}, {"C", "Camera"}, {"E", "Get off"}, {"M", "Map"}},
+       {{"RIDE", {{"MOUSE", "Look around"}, {"V", "Look back"}, {"C", "Near, far, your own eyes"}, {"E", "Get off"}}}, GAME}},
       {"REPLAY",
        IC_TAPE,
        {{"Z", "New angles"}, {"SPACE", "Back"}},
@@ -83530,6 +85067,7 @@ struct Hud {
     return mode == PM_BOARD  ? GU_BOARD
            : mode == PM_CAR  ? (veh < 0 ? GU_CAR : cars.v[veh].s().boat() ? GU_BOAT : cars.v[veh].s().heli() ? GU_HELI : GU_CAR)
            : mode == PM_SWIM ? GU_SWIM
+           : mode == PM_SEAT ? GU_SEAT
            : mode == PM_CHUTE ? GU_CHUTE
            : mode == PM_BIKE ? (veh >= 0 && cars.v[veh].s().cls == VC_BICYCLE ? GU_BMX : GU_MOTO)
                              : GU_FOOT;
@@ -84508,7 +86046,7 @@ struct Hud {
     const float X = ink.W * .5f;
     float y = 20;
     static const char *BM[] = {"CHASE CAMERA", "WIDE CAMERA", "LOW CAMERA"}, *CM[] = {"NORMAL CAMERA", "FAR CAMERA", "HOOD CAMERA"},
-                      *FM[] = {"NORMAL CAMERA", "FAR CAMERA", "SHOULDER CAMERA"};
+                      *FM[] = {"NORMAL CAMERA", "FAR CAMERA", "SHOULDER CAMERA"}, *SM[] = {"NORMAL CAMERA", "FAR CAMERA", "YOUR OWN EYES"};
     if (!seeded) {
       camSeen[0] = cam.mode;
       camSeen[1] = mcam.mode;
@@ -84519,7 +86057,7 @@ struct Hud {
     if (cam.mode != camSeen[0] || mcam.mode != camSeen[1]) {
       camSeen[0] = cam.mode;
       camSeen[1] = mcam.mode;
-      say(s.mode == PM_BOARD ? BM[cam.mode % 3] : s.mode == PM_CAR ? CM[mcam.mode % 3] : FM[mcam.mode % 3], IC_TAPE);
+      say(s.mode == PM_BOARD ? BM[cam.mode % 3] : s.mode == PM_CAR ? CM[mcam.mode % 3] : s.mode == PM_SEAT ? SM[mcam.mode % 3] : FM[mcam.mode % 3], IC_TAPE);
     }
     if (snd.music != musicSeen) {
       musicSeen = snd.music;
@@ -87626,6 +89164,7 @@ struct Game {
     gDash.blips.clear();
     hero.look = norm(hero.mode == PM_BOARD ? yawDir(cam.yaw) : yawDir(mcam.yaw) + vec3{0, -sinf(mcam.pitch), 0});
     stuntStep(DT);
+    fairground.step(DT);  // before him, for it may carry him
     player.step(k, DT);
     if (hero.mode == PM_BOARD) {
       sk8.step(k);
@@ -87669,6 +89208,7 @@ struct Game {
     fauna.write(cur);
     police.write(cur);
     fires.write(cur);
+    fairground.write(cur);
     recd.push(cur);
     fx.step(cur, DT);
   }
@@ -87911,6 +89451,7 @@ struct Game {
     traffic.drawSignals(b, v.eye);
     harbor.draw(b, v);
     missions.draw(b, s, v);
+    fairground.draw(s, v);
     fx.emitQuads(v, s);
     R.render(v, s.pos + vec3{0, .8f, 0}, terrainY(v.eye.x, v.eye.z), fb, pw, ph);
     if (!plain) front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);

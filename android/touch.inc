@@ -99,6 +99,8 @@ struct Touch {
         add(K_OLLIE, -1, "OPEN", 118, 140, 66);
       else
         add(K_ENTER, -1, "LET GO", 112, 96, 46);
+    } else if (m == PM_SEAT) {
+      add(K_ACT, -1, "GET OFF", 118, 130, 56);
     } else if (m == PM_SWIM) {
       add(K_MANUAL, -1, "FAST", 118, 130, 56);
       add(K_OLLIE, -1, "CLIMB", 256, 104, 50);

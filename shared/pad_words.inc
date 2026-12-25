@@ -79,6 +79,8 @@ static const KeySheet *padSheet(int g) {
         {"UNDER IT", {{"STICK", "Left, right: turn"}, {"STICK", "Up: dive"}, {"STICK", "Down: brake, just before the ground"}, {"Y", "Let go of it"}}},
         GAME}},
       {"IN THE WATER", IC_SWIM, {{"STICK", "Swim"}, {"A", "Faster"}, {"X", "Climb out"}, {"BACK", "Map"}}, {{"SWIM", {{"STICK", "Swim"}, {"A", "Faster"}, {"X", "Climb out at the bank"}}}, GAME}},
+      {"IN A SEAT", IC_WHEEL, {{"STICK", "Right one: look around"}, {"UP", "Camera"}, {"RIGHT", "Get off"}, {"BACK", "Map"}},
+       {{"RIDE", {{"STICK", "Right one: look around"}, {"R3", "Look back"}, {"UP", "Near, far, your own eyes"}, {"RIGHT", "Get off"}}}, GAME}},
       {"REPLAY", IC_TAPE, {{"A", "New angles"}, {"B", "Back"}}, {{"TAPE", {{"A", "New camera angles"}, {"B", "Back to the game"}}}}}};
   return &S[g];
 }

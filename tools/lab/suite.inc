@@ -862,6 +862,49 @@ static void partCraft() {
   court.must(g.began && g.done, "guests come aboard, see the sights and pay");
   court.least("flown gently they enjoy it", g.comfort, .75f);
 }
+// ---- the fair ------------------------------------------------------------------------------
+static void partFair() {
+  static const float TOP[RD_N][2] = {{34, 40}, {1.2f, 3}, {1.1f, 1.6f}}, FAST[RD_N][2] = {{1, 1.5f}, {6, 9}, {2, 3.5f}};
+  for (int ride = 0; ride < RD_N; ride++) {
+    const std::string n = RIDE_NAME[ride];
+    const Ridden r = rideOn(ride, ride == RD_WHEEL ? 60 : 25);
+    court.must(r.offered && r.sat, n + ": he is asked, and one key puts him on it. He stood " + r.where);
+    court.want(n + ": the fare", (float)r.paid, 3, 5, " dollars");
+    court.want(n + ": it takes him up to", r.top, TOP[ride][0], TOP[ride][1], " m");
+    court.want(n + ": and as fast as", r.fast, FAST[ride][0], FAST[ride][1], " m/s");
+    court.most(n + ": he never leaves his seat by more than", r.gap, .02f, " m");
+    court.must(r.foot && r.away < 3, n + fmt(": and off again he stands at the gate, %.1f m from it", r.away));
+    court.want(n + ": share of the seats taken in the evening", seated(ride), .35f, .95f);
+  }
+  for (int ride : {RD_CHAIRS, RD_HORSES}) {
+    const Ridden r = rideOn(ride, 0, true);
+    court.want(std::string(RIDE_NAME[ride]) + ": it is over after", r.sec, 40, 75, " s");
+    court.must(r.foot, std::string(RIDE_NAME[ride]) + ": and then he is let off");
+  }
+  // hours, the police, and an empty purse
+  fairAt(Fairground::gate(RD_CHAIRS), 0, 5);
+  run(1);
+  court.must(!press(K_ACT, 2, [] { return hero.mode == PM_SEAT; }) && hero.cash == 100 && gDash.tip.find("open from noon") != std::string::npos, "at five in the morning it is closed, and says so");
+  court.most("nobody sits there then", seated(RD_WHEEL) + seated(RD_CHAIRS) + seated(RD_HORSES), 0);
+  court.most("and nothing turns or shines", fairground.wheelV + fairground.s.speed[0] + fairground.s.speed[1] + fairground.s.lamps, .01f);
+  fairAt(Fairground::gate(RD_CHAIRS), 0, 20);
+  hero.heat = 2.2f;
+  court.must(!press(K_ACT, 1, [] { return hero.mode == PM_SEAT; }), "with the police behind him they do not let him on");
+  fairAt(Fairground::gate(RD_CHAIRS), 0, 20);
+  hero.cash = 1;
+  court.must(!press(K_ACT, 1, [] { return hero.mode == PM_SEAT; }) && hero.cash == 1, "without money neither");
+  // whoever climbs inside the fences
+  fairAt(fair::SWING + vec3{6.2f, 0, 0}, 0, 20);
+  hero.hp = 1;
+  court.most("under the flying chairs one is knocked down when they come lower, within", run(90, [] { return hero.mode == PM_RAGDOLL; }), 80, " s");
+  court.want("which hurts", 1 - hero.hp, .02f, .45f);
+  fairAt(fair::CAROUSEL + vec3{3.8f, Fairground::DECK, 0}, 0, 20);
+  const vec3 a = hero.p - fair::CAROUSEL;
+  run(12);
+  const vec3 b = hero.p - fair::CAROUSEL;
+  court.must(hero.mode == PM_FOOT && fabsf(b.y - Fairground::DECK) < .1f, "on the floor of the carousel one can stand");
+  court.least("and is carried round by", fabsf(wrapPi(atan2f(b.z, b.x) - atan2f(a.z, a.x))) * len(flat(b)), .8f, " m");
+}
 static const struct Part {
   const char *name;
   void (*f)();
@@ -877,6 +920,7 @@ static const struct Part {
     {"rules", partRules},
     {"craft", partCraft},
     {"town", partTown},
+    {"fair", partFair},
     {"cost", partCost},
     {"smooth", partSmooth},
     {"map", partMap},

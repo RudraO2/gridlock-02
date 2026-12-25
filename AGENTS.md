@@ -16,7 +16,7 @@ A full GTA-style game with original content that looks great and still runs well
 
 ## What the owner wants (25 December 2026)
 - Graphics that are realistic and quick at once, on the PC and on the phone: twelve effects are named in `docs/STATUS.md`, "Next", and they belong everywhere, not in one place.
-- Things going on all over the map: races and other events, a desert race first, with cars worth looking at. Main missions come later.
+- Things going on all over the map: events of different kinds, with cars worth looking at that are made for them. A desert is one or two of them, not the subject. Main missions come later.
 - Everything gets better on a loop, one thing at a time, across all subjects: how it plays, every gun and how it handles, every car and how it drives, sound, water, buildings, people, animals, land, police, Android, speed. No jitter. Always choose next what a player would notice most.
 - Driving is fun: damage shows, but the car still drives; nobody flies out of it in a small crash.
 - **No patching.** Find the cause and repair that. Think in the long run, write what an experienced programmer would still like to read in a year, and leave a test behind that would have caught the mistake.

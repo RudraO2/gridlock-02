@@ -73,6 +73,7 @@ static const KeySheet *fingerSheet(int g) {
         {"UNDER IT", {{"STICK", "Left, right: turn"}, {"STICK", "Up: dive"}, {"STICK", "Down: brake, just before the ground"}, {"LET GO", "Let go of it"}}},
         GAME}},
       {"IN THE WATER", IC_SWIM, {}, {{"SWIM", {{"STICK", "Swim"}, {"FAST", "Faster"}, {"CLIMB", "Climb out at the bank"}}}, GAME}},
+      {"IN A SEAT", IC_WHEEL, {}, {{"RIDE", {{"DRAG", "Look around"}, {"GET OFF", "Get off"}, {"CAMERA", "Near, far, your own eyes"}}}, GAME}},
       {"REPLAY", IC_TAPE, {}, {{"TAPE", {{"TAP", "Back to the game"}, {"CORNER", "Top right: new camera angles"}}}}}};
   return &S[g];
 }
