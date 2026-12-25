@@ -413,6 +413,23 @@ static void gasOnly() {
 }
 }  // namespace lab
 namespace lab {
+// lab keys: the lists of what every key does, for a keyboard, a gamepad and fingers: the page in the menu, and the sheet behind TAB.
+static void keyLooks() {
+  stage({796, 0, 640}, -PI / 2);
+  static const char *BY[] = {"keyboard", "pad", "touch"};
+  for (int by = 0; by < 3; by++) {
+    gPad = by == 1, gTouch = touch.on = by == 2, touch.used = 0;
+    game.mode = Game::PAUSE;
+    front.openPause(), front.go(Front::KEYS);
+    for (int g : {GU_FOOT, GU_CAR}) front.tab = g, play(.5f), shot(fmt("keys_%s%d", BY[by], g), 2);
+    game.mode = Game::PLAY;
+    play(.3f);
+    if (by == 2) continue;
+    key(K_HELP, true), play(.05f), key(K_HELP, false), play(.8f), shot(fmt("sheet_%s", BY[by]), 2);
+    key(K_HELP, true), play(.05f), key(K_HELP, false), play(.5f);
+  }
+  gPad = gTouch = touch.on = false, touch.none();
+}
 // A phone in his hands: every situation with its buttons, played with simulated fingers. LAB_SIZE=1600x720 or so.
 static void fingers() {
   auto X = [] { return ink.W; };

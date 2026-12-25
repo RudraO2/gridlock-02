@@ -6,11 +6,12 @@
 > - Slots, mouse wheel, circle (hold T, time nearly stands still), R loads, roll aside while aiming, scope, grenades that show their way, bottles, launcher, shooting from cars, motorcycles, BMX and board. Loss: the hospital gives weapons back, the police do not. Sal sells everything over a counter.
 > - `blastAt` is one blast for everybody; what burns belongs to `Fires` (`wild.md` 2). Bullets leave holes (`Fx::Hole`, `holesIn`), miss with a crack on their side, and sound and look different on sheet metal, soil, wood and water.
 > - The police comes with the weapon the situation asks for: pistols, a shotgun from three stars, SMG and rifle in armoured cars and vans, tear gas at whoever digs himself in at four stars. They load, take cover, run from grenades. On the water: `craft.md`.
-> - Fists and clubs: section 11.
+> - **Stars fall one at a time** (25 December; `Police::watch`, `forget`). Out of sight one star goes after another, five of them in 67 seconds, in 32 outside the search circle. Whoever is seen again keeps those that are left. With every star some of them go home: `force()` says how many cars, vans and boats a level is worth, `recall()` lets the nearest stay. In the corner of the screen the stars turn pale and gold by turns while they search, and the next one to fall shrinks.
+> - Fists and clubs: section 11. What they can do stands in the list of keys, and on a phone GUARD is a button of its own.
 >
-> **Tests:** `lab arms far guns armory holes blasts boom gas siege lock law chase fists fistshow`; suite parts `arms` (68 limits), `law` (10), `holes`, `models`.
+> **Tests:** `lab arms far guns armory holes blasts boom gas siege lock law chase fists fistshow`; `rules`, `stars` (pictures of the corner); suite parts `arms` (68 limits), `law` (10), `rules` (25), `holes`, `models`.
 >
-> **Open:** stars should fall one at a time (3.14; `Police::step` clears them all when `evade` is full); every side job wipes them (`world.md` B0.1); a second gun shop; pictures of the weapons from the models; crews that fight the police (3.13). Not judged: how any of it feels in the hand or sounds.
+> **Open:** a second gun shop; pictures of the weapons from the models; crews that fight the police (3.13). Not judged: how any of it feels in the hand or sounds.
 
 All line numbers refer to `gridlock.cpp` at tag `baseline` (74,914 lines, md5 c2e377988b9430b5f1e8f18037e52a6c). Everything here comes from reading the code. Nothing was compiled, the game was never started, nothing in `base` was changed.
 

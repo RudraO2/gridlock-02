@@ -14,7 +14,9 @@ Read in this order: this file, `docs/STATUS.md` (what is done and what comes nex
 ## Goal
 A full GTA-style game with original content that looks great and still runs well. Skating stays, but it is not the focus. High for gaming PCs, Medium for average ones, Low for built-in graphics and phones; Low is still the whole game.
 
-## What the owner wants (24 December 2026)
+## What the owner wants (25 December 2026)
+- Graphics that are realistic and quick at once, on the PC and on the phone: twelve effects are named in `docs/STATUS.md`, "Next", and they belong everywhere, not in one place.
+- Things going on all over the map: races and other events, a desert race first, with cars worth looking at. Main missions come later.
 - Everything gets better on a loop, one thing at a time, across all subjects: how it plays, every gun and how it handles, every car and how it drives, sound, water, buildings, people, animals, land, police, Android, speed. No jitter. Always choose next what a player would notice most.
 - Driving is fun: damage shows, but the car still drives; nobody flies out of it in a small crash.
 - **No patching.** Find the cause and repair that. Think in the long run, write what an experienced programmer would still like to read in a year, and leave a test behind that would have caught the mistake.

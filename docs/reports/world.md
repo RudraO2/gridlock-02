@@ -7,9 +7,12 @@
 > - **Side jobs:** six races (`RACES`), two of them on the water, all of them giving back a vehicle to whoever loses his (`regate`); scenic flights with the helicopter (`Missions::flights`); the range.
 > - Everything beyond the town: `wild.md`, `craft.md`.
 >
-> **Tests:** `lab story [job]` plays every job to its end, `lab film <job>` takes two pictures of every stage, `lab work`, `lab workshow`; suite part `story`.
+> - **What a job means to the law (25 December).** Every job says it in its own row: `Rules` (most stars, grip, ease, what is allowed) in `DEF[]`, for side jobs in `rules()`. Nobody can start a job while he is wanted, and no side job wipes a star any more. A fare says what he thinks of a chase and pays 20 % less for each star, guests of a scenic flight lose their calm, nobody gets into a cab with a siren behind it. With the badge on he may ram the suspect and nobody else; at the range and with the shots of a job he may shoot.
+> - **Spray shop:** not while anybody of the police sees him, $150 and $100 for each star, and only as many stars go as he can pay for. A car of his own keeps its new colour.
 >
-> **Findings of part A that still hold** (looked up in the code on 24 December): 1 money buys little; 2 no stolen car can be kept; 3 every side job wipes the stars; 4 the spray shop does not mind officers who watch and costs a broke player nothing; B0.9 all stars vanish at once. Start with B0, then B1 (Sal's counter exists and can become the counter of everybody), then C1 and C2.
+> **Tests:** `lab story [job]` plays every job to its end, `lab film <job>` takes two pictures of every stage, `lab work`, `lab workshow`; `lab rules` prints what a job and the spray shop do with the stars; suite parts `story`, `rules`.
+>
+> **Findings of part A that still hold:** 1 money buys little; 2 no stolen car can be kept. Of B0 the points 1, 2, 3 and 9 are done, 10 is open. Go on with B1 (Sal's counter exists and can become the counter of everybody), then C1 and C2.
 
 Field: missions, side activities, economy, properties, shops, vehicles as possessions, gangs, the wanted system as a loop, collectables, reasons to explore.
 Source studied: `gridlock.cpp` at tag `baseline`, commit `c8a28b0`, 74,914 lines. Every line number below refers to that file.

@@ -56,7 +56,10 @@ struct Touch {
     if (m == PM_FOOT) {
       const bool gun = deadly(w);
       add(K_FIRE, gunIcon(w), "", 128, 236, 60, SHOOT);
-      add(K_AIM, -1, "", 262, 292, 42, TOGGLE);
+      if (gun)
+        add(K_AIM, -1, "", 262, 292, 42, TOGGLE);
+      else
+        add(K_AIM, -1, "GUARD", 262, 292, 42);  // held, not switched: fists that go up at the right moment parry
       add(K_OLLIE, -1, "JUMP", 104, 92, 48);
       add(K_X, -1, "DUCK", 224, 86, 38, TOGGLE);
       if (gun && ARMS[w].mag && hero.clip[w] < std::min(ARMS[w].mag, hero.ammo[w])) add(K_RESET, -1, "LOAD", 262, 188, 36);
@@ -253,7 +256,7 @@ struct Touch {
     bool held = false, open = false;
     if (mode == 1) {
       if (s.mode != PM_FOOT) duck = false;
-      if (s.mode != PM_FOOT && !hero.riding()) aim = false;
+      if (s.mode == PM_FOOT ? !deadly(hero.weapon) : !hero.riding()) aim = false;
       for (Finger &q : f) {
         if (q.id < 0) continue;
         q.t += dt;
@@ -350,7 +353,7 @@ struct Touch {
         const float l = dist({0, 0}, lean);
         if (hot && l > 34) ink.line({p.x, p.y}, {p.x + lean.x / l * (p.r + 26), p.y + lean.y / l * (p.r + 26)}, 6, Ink::C(Ink::CAB));
       }
-      if (p.key == K_AIM) {
+      if (p.key == K_AIM && p.kind == TOGGLE) {  // cross hairs
         ink.ring(p.x, p.y, p.r * .42f, 2.6f, c);
         for (int k = 0; k < 4; k++) {
           const vec2 e{k & 1 ? 0.f : k ? -1.f : 1.f, k & 1 ? (k > 1 ? -1.f : 1.f) : 0.f};

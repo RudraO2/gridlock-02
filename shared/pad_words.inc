@@ -29,6 +29,7 @@ static std::string padWords(const std::string &s) {
       {"In the air: [S] [W] flip the bike, [J] [K] [L] are tricks", "In the air the stick flips the bike, [X] [B] are tricks"},
       {"[SPACE] climbs, [SHIFT] sinks. Hands off, and it hangs in the air", "[RT] climbs, [LT] sinks. Hands off, and it hangs in the air"},
       {"[A] [D] Swing, [SPACE] jump, [E] let go", "The stick swings, [A] jumps, [RIGHT] lets go"},
+      {"Hold [J] for a heavy blow, [Q] to guard: fists that go up just in time turn a blow aside", "Hold [RT] for a heavy blow, [LT] to guard: fists that go up just in time turn a blow aside"},
       {"[J] punch, or hold [SHIFT] and run for the cab", "[RT] punches, or hold [A] and run for the cab"}};
   for (auto &q : W)
     if (s == q.first) return q.second;
@@ -40,7 +41,8 @@ static const KeySheet *padSheet(int g) {
       {"ON FOOT", IC_WALK, {{"STICK", "Move"}, {"A", "Sprint"}, {"X", "Jump"}, {"Y", "Take a ride"}, {"LEFT", "Skateboard"}, {"RT", "Punch"}, {"BACK", "Map"}},
        {{"MOVE", {{"STICK", "Walk"}, {"A", "Sprint"}, {"X", "Jump, climb, vault"}, {"L3", "Crouch, sneak"}, {"R3", "Look back"}}},
         {"RIDES, SHOPS", {{"Y", "Get in, steal it"}, {"LEFT", "Drop the skateboard"}, {"RIGHT", "Buy, answer, go in"}}},
-        {"FIGHT", {{"LT", "Aim"}, {"RT", "Fire, punch"}, {"LB", "Hold: all weapons, right stick"}, {"DOWN", "Next weapon"}, {"B", "Reload, or kick"}, {"RB", "Lock on, next one"}, {"A", "Aiming: roll aside"}}},
+        {"FIGHT", {{"LT", "Aim"}, {"RT", "Fire"}, {"LB", "Hold: all weapons, right stick"}, {"DOWN", "Next weapon"}, {"B", "Reload"}, {"RB", "Lock on, next one"}, {"A", "Aiming: roll aside"}}},
+        {"FISTS, CLUBS", {{"RT", "Hit. Hold it: a heavy blow"}, {"LT", "Hold it: guard. Just in time: parry"}, {"B", "Kick"}}},
         GAME}},
       {"SKATEBOARD", IC_BOARD, {{"RT", "Push"}, {"STICK", "Steer"}, {"A", "Ollie"}, {"X B Y", "Flips"}, {"RB", "Grab"}, {"LB", "Manual"}, {"LEFT", "Step off"}},
        {{"RIDE", {{"RT", "Push"}, {"LT", "Brake"}, {"STICK", "Steer, spin, balance"}, {"A", "Hold, let go to ollie"}, {"LB", "Hold: manual"}, {"RIGHT", "Grab a car's bumper"}}},

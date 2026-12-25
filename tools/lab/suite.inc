@@ -398,6 +398,42 @@ static void partLaw() {
   court.want("three stars, cruisers close to him", p.near_, .4f, 6);
   court.most("three stars, bumps a minute", p.bumps, 45);
 }
+// ---- how stars come and go ---------------------------------------------------------------------
+static void partRules() {
+  for (int far_ = 0; far_ < 2; far_++) {
+    const Fading f = fading(far_);
+    const std::string n = far_ ? "five stars, outside the circle they search" : "five stars, inside the circle they search";
+    court.must(f.single && f.at.size() == 5, n + ": they fall one after the other");
+    court.want(n + ": the last one is gone after", f.at.empty() ? 0 : f.at.back(), far_ ? 20.f : 45.f, far_ ? 45.f : 90.f, " s");
+  }
+  static const struct {
+    int kind, job;
+    const char *name;
+  } WORK[] = {{VK_CAB, Missions::TAXI, "a cab"}, {VK_POLICE, Missions::VIGIL, "a patrol car"}, {VK_HELI, Missions::FLIGHTS, "a helicopter"}};
+  for (auto &w : WORK) {
+    court.must(clockIn(w.kind, 2) < 0 && hero.stars() == 2, std::string("E in ") + w.name + " with two stars: no work, and they are still there");
+    court.must(clockIn(w.kind, 0) == w.job, std::string("E in ") + w.name + " without stars: the work begins");
+  }
+  court.must(oneShot(true) == 0, "a shot at the range is nobody's business");
+  court.must(oneShot(false) == 2, "the same shot in the street, an officer beside him: two stars");
+  const Badge b = badge();
+  court.must(b.sent && b.suspect == 0, "with a badge: the car of the suspect may be wrecked");
+  court.must(b.other >= 2, "with a badge: somebody else's may not");
+  const Paint seen_ = respray(3, 5000, true), rich = respray(3, 5000, false), poor = respray(3, 280, false), broke = respray(3, 149, false), favor = respray(1, 0, true, true);
+  court.must(!seen_.done && seen_.paid == 0 && seen_.stars == 3, "spray shop: not while they are watching");
+  court.must(rich.done && rich.paid == 450 && rich.stars == 0, fmt("spray shop: three stars cost $%ld, and are gone", rich.paid));
+  court.must(poor.done && poor.paid == 250 && poor.stars == 2, fmt("spray shop: with $280 one star is forgotten for $%ld, %d stay", poor.paid, poor.stars));
+  court.must(!broke.done && broke.paid == 0, "spray shop: nothing for nothing");
+  court.must(favor.done && favor.paid == 0 && favor.stars == 0, "spray shop: the favor in the story is one");
+  court.must(keepsColor(), "a car of his own stays the color he had it painted");
+  const Recall q = recalled();
+  court.least("five stars, cars after him", (float)q.before, 6);
+  court.most("two are left of them, cars after him", (float)q.after, 2);
+  court.most("two are left of them, sirens on", (float)q.sirens, 2);
+  const Buttons g = guardButton();
+  court.must(g.there && g.up && g.down, "phone: with bare hands there is a button that holds up his fists as long as it is held");
+  court.must(g.gun, "phone: with a gun it keeps the aim");
+}
 // ---- the street by itself -------------------------------------------------------------------
 static void partTown() {
   for (const vec3 at : {vec3{611, 0, 330}, vec3{-190, 0, 640}}) {
@@ -838,6 +874,7 @@ static const struct Part {
     {"feet", partFeet},
     {"arms", partArms},
     {"law", partLaw},
+    {"rules", partRules},
     {"craft", partCraft},
     {"town", partTown},
     {"cost", partCost},
@@ -851,12 +888,12 @@ static const struct Part {
     {"holes", partHoles},
     {"eyes", partEyes},
 };
-static int suite(int n, char **want) {
-  if (!n) {  // each part in a game of its own: what one leaves behind cannot spoil the next, and one that crashes does not hide the others
+static int suite(int n, char **want) {  // the parts by name; none: all of them
+  if (n != 1) {  // each in a game of its own: what one leaves behind cannot spoil the next, and one that crashes does not hide the others
     std::string bad;
     int broken = 0;
     for (auto &p : PARTS) {
-      if (!strcmp(p.name, "eyes") && !getenv("LAB_SEE")) continue;
+      if (n ? std::none_of(want, want + n, [&](const char *w) { return !strcmp(w, p.name); }) : !strcmp(p.name, "eyes") && !getenv("LAB_SEE")) continue;
       const int r = system(fmt("%s\"%s\" suite %s", strcmp(p.name, "eyes") ? "env -u LAB_SEE " : "", getenv("LAB_SELF"), p.name).c_str());
       if (r) broken++, bad += std::string(" ") + p.name;
     }
@@ -864,12 +901,11 @@ static int suite(int n, char **want) {
     return broken != 0;
   }
   for (auto &p : PARTS)
-    for (int i = 0; i < n; i++)
-      if (!strcmp(p.name, want[i])) {
-        court.begin(p.name);
-        p.f();
-        court.close();
-      }
+    if (!strcmp(p.name, *want)) {
+      court.begin(p.name);
+      p.f();
+      court.close();
+    }
   return !court.bad.empty();
 }
 }  // namespace lab

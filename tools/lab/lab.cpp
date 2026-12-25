@@ -16,6 +16,7 @@
 #include "lots.inc"
 #include "zoo.inc"
 #include "fire.inc"
+#include "rules.inc"
 #include "land.inc"
 #include "suite.inc"
 
@@ -34,7 +35,7 @@ static const struct Test {
   std::function<int(const Args &)> run;
 } TESTS[] = {
     // held against limits
-    {"suite", "[story road crash kerb feet arms law town lots cost smooth map save sound models zoo fire eyes]", false, [](const Args &q) { return suite(q.n - 2, q.a + 2); }},
+    {"suite", "[story road crash kerb feet arms law rules town lots cost smooth map save sound models zoo fire eyes]", false, [](const Args &q) { return suite(q.n - 2, q.a + 2); }},
     // driving
     {"drive", "[kind]", false, [](const Args &q) { const int k = q.whole(2, -1); return drive(k < 0 ? 0 : k, k < 0 ? VK_SPORTBIKE : k + 1), 0; }},
     {"crash", "", false, [](const Args &) { return crash(), 0; }},
@@ -56,6 +57,9 @@ static const struct Test {
     {"gas", "", true, [](const Args &) { return gasOnly(), 0; }},
     {"siege", "", true, [](const Args &) { return siege(), 0; }},
     {"lock", "[kind] [m/s]", false, [](const Args &q) { return lock(q.whole(2, 0), q.num(3, 20)), 0; }},
+    {"rules", "", false, [](const Args &) { return rules(), 0; }},
+    {"keys", "", true, [](const Args &) { return keyLooks(), 0; }},
+    {"stars", "", true, [](const Args &) { return starLooks(), 0; }},
     {"law", "[stars] [goes]", false, [](const Args &q) { return law(q.whole(2, 3), q.whole(3, 4)), 0; }},
     {"fists", "[hour]", false, [](const Args &q) { return fistShow(q.num(2, 15)), 0; }},
     {"fistshow", "[hour]", true, [](const Args &q) { return fistShow(q.num(2, 15)), 0; }},
@@ -132,7 +136,7 @@ int main(int n, char **a) {
     return 1;
   }
   setenv("LAB_SELF", a[0], 1);
-  if (!strcmp(test->name, "suite") && n == 2) return lab::suite(0, nullptr);  // it starts the parts one after the other, each in a game of its own
+  if (!strcmp(test->name, "suite") && n != 3) return lab::suite(n - 2, a + 2);  // it starts the parts one after the other, each in a game of its own
   if (test->looks || getenv("LAB_SEE")) {
     int w = 1280, h = 720;
     if (const char *z = getenv("LAB_SIZE")) sscanf(z, "%dx%d", &w, &h);

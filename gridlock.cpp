@@ -62280,6 +62280,9 @@ struct Police {
                             // evade: 0..1 of the way to being forgotten; armed, fought: seconds left of "he has a gun", "he hits back"; known: the car they
                             // look for; quick: cars that come at once, after them a lost one takes its time to be replaced. Set by a running job every tick:
                             // cap: no more stars than this; grip: how many times longer an arrest takes
+  enum { SHOOT = 1, BUMP = 2 };
+  int may = 0, prey = -1;  // set by a job as well. may: what nobody minds while it lasts, shots or knocks against other cars; prey: the car he has been sent to stop
+  bool blind = false;      // he is behind the shutter of a spray shop
 
   // ---- for everyone else ----
   void init() {
@@ -62292,14 +62295,8 @@ struct Police {
       float stars, int least, vec3 p,
       bool certain = false);  // something the law minds: adds stars (fewer the more there are), at least `least`, if anybody saw it; certain: no witness needed
   void raise(float stars, int least) { hero.heat = std::max(hero.heat, std::min(cap, std::max(hero.heat + stars / (1 + .45f * hero.heat), least - .7f))); }
-  void clear();  // resprayed, changed, forgiven: nobody looks for him any more
-  void bribe() {
-    if (hero.heat > 0) {
-      hero.heat = std::max(0.f, ceilf(hero.heat - .01f) - 1);
-      shown = hero.heat;
-      if (hero.heat <= 0) clear();
-    }
-  }
+  void forget(int n);  // so many stars fall: he has been gone long enough, or has paid for it. Cars that are too many now go home
+  void clear();        // nobody looks for him any more
   int thug(vec3 p, float yaw, int weapon, const Look &k, bool hostile = true,
            float hp = .6f);  // a gangster on foot; hostile: attacks on sight, else only when provoked. Returns his person number or -1
   int gang(int kind, vec3 p, float yaw, int crew, int weapon);  // a car full of them that hunts the player. Returns the vehicle or -1
@@ -62359,6 +62356,15 @@ struct Police {
   void launches(float dt);
   void getOut(int i);
   void dispatch(float dt);
+  struct Force {
+    int cars, suvs, vans, boats;  // suvs, vans: how many of the cars are armoured
+    bool lacks(int kind, const Force &have) const { return have.cars < cars && (kind != VK_SUV || have.suvs < suvs) && (kind != VK_VAN || have.vans < vans); }
+  };
+  Force force() const;  // what so many stars are worth
+  Force after() const;  // what is after him now
+  bool joins(int i);
+  void home(int i);
+  void recall();
   bool spot(float r0, float r1, int side, vec3 &p, float &yaw);
   bool adopt();
   int room();
@@ -66669,7 +66675,7 @@ struct Player {
     c.in = VehCtl();
     c.in.thr = .15f;
     c.stuck = r.r(3, 9);
-    police.crime(.5f, 2, c.p);
+    if (i != police.prey) police.crime(.5f, 2, c.p);
   }
   // Lead meets a wall, a car or the helicopter.
   void strike(const Struck &h, vec3 at, vec3 d, float dmg, int by, bool loud) {
@@ -68831,7 +68837,7 @@ void Police::act(int k, float dt) {
     const float hv = len(flat(hero.v));
     n.lost += dt;
     if ((k + tick) % 22 == 0) {
-      n.sees = d < (law ? 32.f + 4 * hero.stars() : 60.f) && W.clear(eye(n), h + vec3{0, 1.1f, 0});
+      n.sees = !blind && d < (law ? 32.f + 4 * hero.stars() : 60.f) && W.clear(eye(n), h + vec3{0, 1.1f, 0});
       if (n.sees) {
         n.lost = 0;
         bool odd = hero.riding() && hero.veh >= 0 && known != cars.v[hero.veh].gen + 1;
@@ -68882,6 +68888,8 @@ void Police::act(int k, float dt) {
       if (!c || c->wrecked || c->driver == DR_PLAYER) {
         n.unit = -1;
         n.job = law ? Actor::HUNT : Actor::BEAT;
+      } else if (law && wantd && n.sees && d < 12 && !(hero.riding() && hv > 5.5f)) {  // there he is, right beside the car
+        n.job = Actor::HUNT;
       } else {
         vec3 q = c->s().door;
         if (k & 1) q.z = -q.z;
@@ -69027,6 +69035,7 @@ void Police::crime(float stars, int least, vec3 p, bool certain) {
   spotted();
 }
 void Police::spotted() {
+  if (blind) return;
   unseen = 0;
   evade = std::max(0.f, evade - .35f);
   last = hero.p;
@@ -69039,17 +69048,23 @@ void Police::clear() {
   armed = fought = 0;
   gDash.search = false;
   for (int i = 0; i < UNITS; i++)
-    if (u[i].on && u[i].law && u[i].task != Squad::PATROL) {
-      u[i].task = Squad::LEAVE;
-      u[i].t = 0;
-      u[i].pilot.reset();
-      if (cars.v[u[i].car].on) cars.v[u[i].car].siren = false;
-    }
+    if (u[i].on && u[i].law && u[i].task != Squad::PATROL) home(i);
   for (auto &n : a)
     if (n.on && n.role != AR_THUG) {
       n.hold = 0;
       if (n.job == Actor::POST) n.job = Actor::HUNT;
     }
+}
+void Police::forget(int n) {
+  if (hero.heat <= 0 || n <= 0) return;
+  hero.heat = shown = (float)std::max(0, hero.stars() - n);
+  evade = 0;
+  quick = 0;
+  snd.play(SX_STAR, .55f, 0, .72f);
+  if (hero.heat <= 0)
+    clear();
+  else
+    recall();
 }
 void Police::hear() {
   for (auto &e : gEvents.last) {
@@ -69078,11 +69093,11 @@ void Police::hear() {
       if (car ? e.mag > 2.5f && once(0, .5f) : once(0, .4f)) crime(car ? .5f : armed > 9.5f ? .8f : .35f, armed > 9.5f ? 2 : 1, e.p);
     } else if (e.type == EV_SHOT && me) {
       armed = 10;
-      if (once(1, 1.5f)) crime(.3f, 2, e.p);
+      if (!(may & SHOOT) && once(1, 1.5f)) crime(.3f, 2, e.p);
     } else if (e.type == EV_EXPLODE && me && e.who < 0) {
       crime(.8f, 3, e.p);
     } else if (e.type == EV_JACK && me) {
-      crime(.9f, 1, e.p);
+      if (e.who != prey) crime(.9f, 1, e.p);
       if (c && patrol(c->kind)) crime(.5f, 2, e.p, true);
     } else if (e.type == EV_ENTER && me && c && patrol(c->kind) && !c->stolen)
       crime(.5f, 2, e.p);
@@ -69093,9 +69108,9 @@ void Police::hear() {
       vec3 d = norm(flat(c->p - hero.p) + vec3{1e-3f, 0, 0});
       const float mine = dot(heroV, d), his = -dot(cv, d);
       if (mine > 3 && mine > his + 1 && once(2, 1.6f)) crime(e.mag > 9 ? .4f : .22f, 1, e.p, true);
-    } else if (e.type == EV_CRASH && me && c && c->id != hero.veh && e.mag > 7 && once(3, 3) && witness(e.p) == 2)
+    } else if (e.type == EV_CRASH && me && c && c->id != hero.veh && c->id != prey && !(may & BUMP) && e.mag > 7 && once(3, 3) && witness(e.p) == 2)
       crime(.3f, 1, e.p);
-    else if (e.type == EV_WRECKED && me && c)
+    else if (e.type == EV_WRECKED && me && c && c->id != prey)
       crime(c->driver == DR_COP || c->siren ? 1.f : .8f, c->driver == DR_COP || c->siren ? 3 : 2, e.p, c->driver == DR_COP);
     if (e.type == EV_EXPLODE)
       for (int k = 0; k < LAW_N; k++)
@@ -69173,9 +69188,14 @@ void Police::watch(float dt) {
   if (gDash.search) {
     evade += dt / (6 + 1.5f * st) * (len(flat(hero.p - last)) > R ? 1.7f : .8f) * (odd ? 1.8f : 1.f);
     if (evade >= 1) {
-      if (talkT <= 0) gDash.talk("DISPATCH", "We lost him. All units, resume patrol.");
-      talkT = 6;
-      clear();
+      static const char *down[] = {"We lost him. All units, resume patrol.",
+                                   "One car keeps looking. The rest of you have paperwork.",
+                                   "Take the roadblocks down. Two cars stay on it.",
+                                   "Air Four, head home. Everybody else, keep looking.",
+                                   "That is enough armor for one night. Keep looking."};
+      if (talkT <= 0 || st == 1) gDash.talk("DISPATCH", down[st - 1]);
+      talkT = 4;
+      forget(1);
     }
   }
 }
@@ -69439,6 +69459,8 @@ void Police::drive(int i, float dt) {
   if (c.mode == VM_PARKED) c.mode = VM_SIM;
   if (c.s().boat()) return sail(i, dt);
   const int st = m.law ? hero.stars() : 3;
+  // whoever sits in a police car has eyes, wherever he is on his way to
+  if (m.law && st > 0 && (i + tick) % 26 == 0 && d < (car && known != cars.v[hero.veh].gen + 1 ? 16.f : 40.f + 4 * st) && W.clear(c.p + vec3{0, 1.3f, 0}, hero.p + vec3{0, 1.1f, 0})) spotted();
   vec3 goal = hero.p, gv = hero.v;
   float top = 26;
   m.pilot.way = Pilot::GO;
@@ -69449,7 +69471,7 @@ void Police::drive(int i, float dt) {
     m.t = 0;
   }
   if (m.task == Squad::PATROL || m.task == Squad::LEAVE) {
-    if (st > 0 && m.law && (len(c.p - hero.p) < 60 || unseen < 1)) {
+    if (st > 0 && m.law && (d < 60 || unseen < 1) && joins(i)) {
       m.task = Squad::CHASE;
       c.siren = true;
       m.pilot.reset();
@@ -69551,11 +69573,6 @@ void Police::drive(int i, float dt) {
   top = clampf(hv * (st > 4 ? 1.12f : 1.f) + 3 + std::min(d, 110.f) * (st > 4 ? .18f : .07f), 16, cap[st]);
   if (!m.law) top = clampf(hv + 5, 18, 34);
   const bool hot = !m.law || unseen < 1.2f;
-  const float vis = m.law ? 40.f + 4 * st : 200;
-  if ((i + tick) % 26 == 0 && d < vis) {
-    const bool odd = car && known != cars.v[hero.veh].gen + 1;
-    if (m.law && (!odd || d < 16) && W.clear(c.p + vec3{0, 1.3f, 0}, hero.p + vec3{0, 1.1f, 0})) spotted();
-  }
   if (!hot) {  // searching: from one road inside the circle to the next
     if ((m.toT -= dt) <= 0 || len(flat(c.p - m.to)) < 14) {
       m.toT = 11;
@@ -69651,10 +69668,12 @@ void Police::sail(int i, float dt) {
   const int st = hero.stars();
   const float d = len(flat(hero.p - c.p)), hv = len(flat(hero.v)), sp = dot(c.v, c.fwd());
   if (st > 0 && atSea()) m.t = 0;
-  const bool home = st == 0 || m.t > 25;  // nothing to do for her, or he has been ashore for a while
+  int nearer = 0;
+  for (auto &q : u) nearer += &q != &m && q.on && q.law && q.crew > 0 && cars.v[q.car].s().boat() && len(flat(cars.v[q.car].p - hero.p)) < d;
+  const bool home = st == 0 || m.t > 25 || nearer >= force().boats;  // nothing to do for her: he has been ashore for a while, or others are enough
   m.task = home ? Squad::LEAVE : Squad::CHASE;
   c.siren = !home;
-  if (!home && (i + tick) % 26 == 0 && d < 90 + 12 * st && W.clear(c.p + vec3{0, 2.2f, 0}, hero.p + vec3{0, 1, 0}) && (known == 0 || !hero.riding() || known == cars.v[hero.veh].gen + 1 || d < 25)) spotted();
+  if (st > 0 && (i + tick) % 26 == 0 && d < 90 + 12 * st && W.clear(c.p + vec3{0, 2.2f, 0}, hero.p + vec3{0, 1, 0}) && (known == 0 || !hero.riding() || known == cars.v[hero.veh].gen + 1 || d < 25)) spotted();
   vec3 goal;
   float top;
   if (home) {
@@ -69705,9 +69724,8 @@ void Police::launches(float dt) {
   const int st = hero.stars();
   if ((seaT -= dt) > 0 || st < 2 || !atSea()) return;
   seaT = 1;
-  int n = 0;
-  for (auto &q : u) n += q.on && q.law && q.crew > 0 && cars.v[q.car].s().boat();
-  if (n >= (st < 3 ? 1 : st < 5 ? 2 : 3) || room() < 2) return;
+  const int n = after().boats;
+  if (n >= force().boats || room() < 2) return;
   const vec3 ahead = norm(flat(hero.look) + vec3{1e-3f, 0, 0});
   vec3 from;
   float soon = 24;
@@ -69887,6 +69905,70 @@ void Police::answer(vec3 p) {
   if (int l = gMap.nearest(p, &s, {0, 0, 0}, false, 40); l >= 0) m.to = gMap.at(l, s);
   gDash.talk("DISPATCH", r.chance(.5f) ? "We have a caller. Nearest car, please respond." : "Caller reports a disturbance. One unit, check it out.");
 }
+// What comes for so many stars: fewer while nobody knows where he is, and two are enough to stand on the quay.
+Police::Force Police::force() const {
+  static const Force F[] = {{0, 0, 0, 0}, {1, 0, 0, 1}, {2, 0, 0, 1}, {3, 0, 0, 2}, {4, 1, 0, 2}, {7, 2, 2, 3}};
+  Force f = F[hero.stars()];
+  f.cars = std::min(f.cars, atSea() ? 2 : unseen > 5 ? 3 : 99);
+  return f;
+}
+Police::Force Police::after() const {
+  Force n{0, 0, 0, 0};
+  for (int i = 0; i < UNITS; i++) {
+    const Squad &q = u[i];
+    if (!q.on || !q.law || q.foe >= 0) continue;
+    const int kind = cars.v[q.car].kind;
+    if (VEH[kind].boat())
+      n.boats += q.crew > 0;
+    else if (q.task == Squad::CHASE) {
+      n.cars += q.crew > 0 || insiders(i) > 0;
+      n.suvs += kind == VK_SUV;
+      n.vans += kind == VK_VAN;
+    }
+  }
+  return n;
+}
+// Is there work for this one? Where as many are after him as his stars are worth, it takes the place of one that is much farther away.
+bool Police::joins(int i) {
+  const Vehicle &c = cars.v[u[i].car];
+  if (force().lacks(c.kind, after())) return true;
+  int k = -1;
+  float far_ = len(c.p - hero.p) + 70;
+  for (int q = 0; q < UNITS; q++)
+    if (u[q].on && u[q].law && u[q].task == Squad::CHASE && u[q].foe < 0 && cars.v[u[q].car].kind == c.kind)
+      if (const float d = len(cars.v[u[q].car].p - hero.p); d > far_) far_ = d, k = q;
+  if (k >= 0) home(k);
+  return k >= 0;
+}
+void Police::home(int i) {  // that will do: the siren goes off, everybody gets back in, and away
+  Squad &m = u[i];
+  Vehicle &c = cars.v[m.car];
+  m.task = Squad::LEAVE;
+  m.t = 0;
+  m.pilot.reset();
+  if (c.on && c.gen == m.gen && c.driver != DR_PLAYER) c.siren = false;
+  for (auto &n : a)
+    if (n.on && !n.out && n.unit == i && n.job != Actor::DECK) n.job = Actor::BOARD, n.t = n.hold = 0;
+}
+// A star less: the nearest stay on him, as many as he is still worth; the others go home. For two stars nobody sits at a roadblock.
+void Police::recall() {
+  const Force f = force();
+  Force n{0, 0, 0, 0};
+  std::vector<std::pair<float, int>> q;
+  for (int i = 0; i < UNITS; i++)
+    if (u[i].on && u[i].law && u[i].foe < 0 && !cars.v[u[i].car].s().boat()) {
+      if (u[i].task == Squad::CHASE) q.push_back({len(cars.v[u[i].car].p - hero.p), i});
+      if (u[i].task == Squad::BLOCK && hero.stars() < 3) home(i);
+    }
+  std::sort(q.begin(), q.end());
+  for (auto &k : q) {
+    const int kind = cars.v[u[k.second].car].kind;
+    if (f.lacks(kind, n))
+      n.cars++, n.suvs += kind == VK_SUV, n.vans += kind == VK_VAN;
+    else
+      home(k.second);
+  }
+}
 void Police::dispatch(float dt) {
   const int st = hero.stars();
   spawnT -= dt;
@@ -69937,17 +70019,9 @@ void Police::dispatch(float dt) {
   if (st == 0) return;
   launches(dt);
   blockT -= dt * (unseen < 1.5f);
-  static const int cars_[] = {0, 1, 2, 3, 4, 7}, suvs[] = {0, 0, 0, 0, 1, 2}, vans[] = {0, 0, 0, 0, 0, 2};
-  int n = unseen > 5 ? std::max(0, cars_[st] - 3) : 0, big = 0, van = 0;
-  for (auto &q : u)
-    if (q.on && q.law && q.task == Squad::CHASE && !cars.v[q.car].s().boat()) {
-      n += q.crew > 0 || insiders((int)(&q - u)) > 0;
-      big += cars.v[q.car].kind == VK_SUV;
-      van += cars.v[q.car].kind == VK_VAN;
-    }
   if (spawnT <= 0) {
     spawnT = .5f;
-    if (n < (atSea() ? std::min(2, cars_[st]) : cars_[st])) {  // two are enough to stand on the quay
+    if (const Force f = force(), n = after(); n.cars < f.cars) {
       vec3 p;
       float yaw;
       if (adopt())
@@ -69956,7 +70030,7 @@ void Police::dispatch(float dt) {
         const float hv = hero.riding() ? len(hero.v) : 0;
         const int side = hv < 8 || unseen > 1.2f ? 0 : quick > 0 && r.chance(.5f) ? -1 : 1;
         if (!spot(side < 0 ? 44 : 75, side < 0 ? 95 : 145, side, p, yaw)) return;
-        int k = van < vans[st] ? VK_VAN : big < suvs[st] ? VK_SUV : VK_POLICE;
+        const int k = f.lacks(VK_VAN, n) ? VK_VAN : f.lacks(VK_SUV, n) ? VK_SUV : VK_POLICE;
         int i = unit(k, p, yaw, k == VK_VAN ? 4 : 2, Squad::CHASE);
         if (i >= 0 && side < 0) {
           Vehicle &c = cars.v[u[i].car];
@@ -77891,7 +77965,12 @@ struct Places {
     memset(c.set, 0, sizeof c.set);
     memset(c.toe, 0, sizeof c.toe);
   }
+  static constexpr long PAINT = 150, PER_STAR = 100;
+  int pardon = 0;            // how many stars he has paid for
+  unsigned paint = 0;        // the last color,
+  uint32_t painted = 0;      // and the car that wears it (its gen)
   void sprayStep(float dt) {
+    police.blind = spray >= 0 && shutter() > .6f;
     static const struct {
       const char *n;
       unsigned c;
@@ -77905,29 +77984,34 @@ struct Places {
         vec3 l = qrot(qaxis({0, 1, 0}, s.yaw), hero.p - s.p);
         if (len(flat(s.p - hero.p)) > 9) sprayed = 0;
         if (hero.veh < 0) {
-          if (fabsf(l.x) < 5.5f && fabsf(l.z) < 3) gDash.hint("Bring a car in. New color, new plates, no questions: $150", .2f);
+          if (fabsf(l.x) < 5.5f && fabsf(l.z) < 3) gDash.hint("Bring a car in. New color, new plates, no questions: $150, and $100 for every star", .2f);
           continue;
         }
         Vehicle &c = cars.v[hero.veh];
+        const bool seen = police.hunted() && !freebie;  // Murray's cousin does him the one favor under their very noses
+        if (seen) gDash.hint("\"Not with THEM watching! Get out of their sight, then come in.\"", .2f);
         bool in = l.x < 2.6f && l.x > -4.2f && fabsf(l.z) < 2.3f && fabsf(l.y) < 2;
         if (!in || sprayed == c.gen || c.s().cls == VC_BICYCLE || c.wrecked) {
           if (in && c.s().cls == VC_BICYCLE) gDash.hint("\"We don't do bicycles. Buy it some stickers.\"", .2f);
+          continue;
+        }
+        if (seen) continue;
+        if (c.s().half.x > 3) {
+          gDash.hint("\"That does not fit in here, pal. Something smaller.\"", .2f);
+          continue;
+        }
+        if (!freebie && hero.cash < PAINT) {
+          gDash.hint(fmt("\"$%ld for the paint. No money, no questions.\"", PAINT), .2f);
           continue;
         }
         if (len(c.v) > 1.2f) {
           c.v *= .985f;
           continue;
         }
-        if (c.s().half.x > 3) {
-          gDash.hint("\"That does not fit in here, pal. Something smaller.\"", .2f);
-          continue;
-        }
-        if (!freebie) {
-          const long price = std::min(150L, hero.cash);
-          if (price < 150)
-            gDash.talk("NO QUESTIONS", price > 0 ? "A hundred and fifty. You have that much? Fine. I'll take that much." : "No money? No questions.");
-          spend(price);
-        }
+        const int st = hero.stars();
+        pardon = freebie ? st : (int)std::min((long)st, (hero.cash - PAINT) / PER_STAR);
+        if (pardon < st) gDash.talk("NO QUESTIONS", pardon ? "For that money they forget the half of it. Which half is up to them." : "That pays for the paint. Policemen are extra.");
+        if (!freebie) spend(PAINT + PER_STAR * pardon);
         spray = i;
         sprayT = 0;
         snd.play(SX_SHUTTER, .6f);
@@ -77953,17 +78037,19 @@ struct Places {
       hues = (hues + 1) % 10;
       if (freebie) hues = 0;
       mend(c);
-      c.col = rgb(hue[hues].c);
+      c.col = rgb(paint = hue[hues].c);
+      painted = c.gen;
       c.p = s.p + f * -.2f;
       c.p.y = W.ground(c.p.x, c.p.z, c.p.y + .5f).y;
       c.q = qaxis({0, 1, 0}, -s.yaw);
       c.v = c.w = {0, 0, 0};
       c.stolen = false;
-      hero.heat = 0;
+      police.known = 0;  // the car they are looking for no longer exists
+      police.forget(pardon);
       mcam.yaw = s.yaw;
     }
     if (sprayT > 3.1f) {
-      gDash.say(hue[hues].n, "New paint. New plates. Nobody saw anything.", hue[hues].c, 3);
+      gDash.say(hue[hues].n, hero.heat > 0 ? "New paint. New plates. Somebody still remembers the face." : "New paint. New plates. Nobody saw anything.", hue[hues].c, 3);
       snd.play(SX_BELL, .5f);
       sprayed = c.gen;
       spray = -1;
@@ -77984,8 +78070,7 @@ struct Places {
         snd.play(SX_RELOAD, .6f, 0, .8f);
         break;
       case PU_BRIBE:
-        hero.heat = std::max(0.f, ceilf(hero.heat - .01f) - 1);
-        snd.play(SX_STAR, .7f, 0, .8f);
+        police.forget(1);
         gDash.say("LOOK, SQUIRREL!", "One star forgets you", 0xffd84a, 2);
         break;
       default:
@@ -78802,6 +78887,11 @@ struct Race {
   float along(int i, vec3 p) const { return i * 1000.f - std::min(999.f, len(flat(g(i) - p))); }  // how far somebody is who makes for gate i
 };
 
+// What the law and the traffic do while a job runs.
+struct Rules {
+  float cap, grip, ease;  // cap: no more stars than this; grip: how many times longer an arrest takes; ease: how much of the traffic stays
+  int may = 0;            // what nobody minds meanwhile: Police::SHOOT, BUMP
+};
 struct Def {
   const char *name;
   int who;
@@ -78811,6 +78901,7 @@ struct Def {
   long pay;
   bool phone;
   const char *call;
+  Rules law;  // races, films and errands are left alone, and a chase needs some road
 };
 // ---- the jobs: who gives them, where he stands, what must be done before ----
 // The story begins with Murray and his towed cab (1). The first one is for whoever likes to skate: nothing else waits for it.
@@ -78822,7 +78913,8 @@ static const Def DEF[] = {
      {1, -1, -1},
      600,
      false,
-     "Dex, it's Mina. The man from Permits says a block party needs a 'cultural component'. You are the cultural component. Bring the board."},
+     "Dex, it's Mina. The man from Permits says a block party needs a 'cultural component'. You are the cultural component. Bring the board.",
+     {0, 1, 1}},
     {"MURRAY'S BIG YELLOW HEART",
      C_MURRAY,
      {-77.2f, 1, 20},
@@ -78830,7 +78922,8 @@ static const Def DEF[] = {
      {-1, -1, -1},
      400,
      false,
-     "Dex, a cabbie named Murray is crying on Tenth Avenue. It is scaring the pigeons. Go see what he wants."},
+     "Dex, a cabbie named Murray is crying on Tenth Avenue. It is scaring the pigeons. Go see what he wants.",
+     {1, 6, .45f}},
     {"TENDER LOVING CHROME",
      C_LORRAINE,
      {-78.1f, 1, -27.7f},
@@ -78838,7 +78931,8 @@ static const Def DEF[] = {
      {1, -1, -1},
      2500,
      true,
-     "This is a friend of Murray's. Do not talk. There is a pay phone on Tenth by 48th Street. Be next to it, hon."},
+     "This is a friend of Murray's. Do not talk. There is a pay phone on Tenth by 48th Street. Be next to it, hon.",
+     {1, 5, .5f}},
     {"ZOOM ZOOM",
      C_MO,
      {253.5f, 1, 200},
@@ -78846,7 +78940,8 @@ static const Def DEF[] = {
      {1, -1, -1},
      700,
      false,
-     "Yo, Dex? Mo, Zoom Zoom Couriers. Six guys called in sick, and I have four guys. Eighth Avenue and 44th. Bring legs."},
+     "Yo, Dex? Mo, Zoom Zoom Couriers. Six guys called in sick, and I have four guys. Eighth Avenue and 44th. Bring legs.",
+     {0, 1, .45f}},
     {"NO PARKING ANY TIME",
      C_MO,
      {429.5f, 1, 126},
@@ -78854,7 +78949,8 @@ static const Def DEF[] = {
      {3, -1, -1},
      2000,
      false,
-     "It's Mo. The Boot Boys clamped my bikes. My BICYCLES, Dex. Meet me in Times Square. We settle this on the road."},
+     "It's Mo. The Boot Boys clamped my bikes. My BICYCLES, Dex. Meet me in Times Square. We settle this on the road.",
+     {0, 1, .4f}},
     {"THUNDER AVENUE 3",
      C_VIC,
      {-280.5f, 1, 953.4f},
@@ -78862,7 +78958,8 @@ static const Def DEF[] = {
      {2, -1, -1},
      3000,
      false,
-     "Dex? Vic Lazlo. Director. I saw you drive and I wept. 34th and Eleventh. Bring insurance, or do not mention insurance."},
+     "Dex? Vic Lazlo. Director. I saw you drive and I wept. 34th and Eleventh. Bring insurance, or do not mention insurance.",
+     {0, 1, 1}},
     {"BUMPER CROP",
      C_LORRAINE,
      {-1646, 41, 161},
@@ -78870,7 +78967,8 @@ static const Def DEF[] = {
      {2, -1, -1},
      4000,
      false,
-     "Lorraine again, hon. That parking man, Lott, moved in next to my mother in Palisade Heights. Come see. I borrowed a bus."},
+     "Lorraine again, hon. That parking man, Lott, moved in next to my mother in Palisade Heights. Come see. I borrowed a bus.",
+     {1, 3, 1}},
     {"THE WEDNESDAY BRIDGE CLUB",
      C_BEA,
      {98.6f, 1, -560},
@@ -78878,7 +78976,8 @@ static const Def DEF[] = {
      {6, -1, -1},
      5000,
      false,
-     "Hello dear, is this the driver? Three ladies need a lift to the bank and, a little later, very quickly, from it. Ninth and 54th."},
+     "Hello dear, is this the driver? Three ladies need a lift to the bank and, a little later, very quickly, from it. Ninth and 54th.",
+     {2, 6, .45f}},
     {"NINE TONS OF QUARTERS",
      C_MURRAY,
      {-77.2f, 1, 20},
@@ -78886,7 +78985,8 @@ static const Def DEF[] = {
      {4, 7, -1},
      8000,
      false,
-     "Kid, it's Murray. Every quarter from every meter in Manhattan is driving around in ONE van. I need you to sit down before I say the rest."},
+     "Kid, it's Murray. Every quarter from every meter in Manhattan is driving around in ONE van. I need you to sit down before I say the rest.",
+     {2, 6, .4f}},
     {"CROSSTOWN",
      C_CHIP,
      {1800, 1, -771.6f},
@@ -78894,7 +78994,8 @@ static const Def DEF[] = {
      {4, -1, -1},
      5000,
      false,
-     "This is Chip. Of the Boot Boys. Rematch. Real cars, First Avenue to the river. Loser writes the other guy's tickets."},
+     "This is Chip. Of the Boot Boys. Rematch. Real cars, First Avenue to the river. Loser writes the other guy's tickets.",
+     {0, 1, .35f}},
     {"WATER LANDING",
      C_VIC,
      {-480, 1, 21.6f},
@@ -78902,7 +79003,8 @@ static const Def DEF[] = {
      {5, -1, -1},
      6000,
      false,
-     "Vic here. The studio wants a bigger ending. I have a sports car, an aircraft carrier, and a permit for a picnic. Pier 86."},
+     "Vic here. The studio wants a bigger ending. I have a sports car, an aircraft carrier, and a permit for a picnic. Pier 86.",
+     {0, 1, 1}},
     {"THE LOT",
      C_MINA,
      {-38, 1, 8.4f},
@@ -78910,7 +79012,8 @@ static const Def DEF[] = {
      {8, 9, 10},
      25000,
      false,
-     "Dex, it's Mina. Lott has papers. Bulldozers on Monday: our block is a nine-floor garage. Everyone is here. Come home."},
+     "Dex, it's Mina. Lott has papers. Bulldozers on Monday: our block is a nine-floor garage. Everyone is here. Come home.",
+     {4, 5, .45f}},
     // Sal's line: one job for every kind of weapon she sells
     {"TARGET AUDIENCE",
      C_SAL,
@@ -78919,7 +79022,8 @@ static const Def DEF[] = {
      {1, -1, -1},
      500,
      false,
-     "This is Sal, of Sal's Surplus. You embarrassed Preston Lott, so now you need two things: better shoes, and me. Tenth and 46th."},
+     "This is Sal, of Sal's Surplus. You embarrassed Preston Lott, so now you need two things: better shoes, and me. Tenth and 46th.",
+     {0, 1, 1}},
     {"RETURN POLICY",
      C_SAL,
      {-77.2f, 1, 45.0f},
@@ -78927,7 +79031,8 @@ static const Def DEF[] = {
      {12, -1, -1},
      2500,
      false,
-     "Sal. Somebody has towed my delivery van. With the delivery in it. Bring your ears, I am only going to say it once."},
+     "Sal. Somebody has towed my delivery van. With the delivery in it. Bring your ears, I am only going to say it once.",
+     {2, 5, .6f}},
     {"DRIVE-THROUGH",
      C_SAL,
      {-77.2f, 1, 45.0f},
@@ -78935,7 +79040,8 @@ static const Def DEF[] = {
      {13, -1, -1},
      3500,
      false,
-     "It's Sal. Can you hold a steering wheel in one hand? What about the other one, is it doing anything? Come by the shop."},
+     "It's Sal. Can you hold a steering wheel in one hand? What about the other one, is it doing anything? Come by the shop.",
+     {2, 5, .55f}},
     {"LONG DISTANCE",
      C_SAL,
      {-77.2f, 1, 45.0f},
@@ -78943,7 +79049,8 @@ static const Def DEF[] = {
      {14, 7, -1},
      4500,
      false,
-     "Sal here. My friend Bea is selling raffle tickets on the river. Lott would rather she didn't. I have something with a telescope on it."},
+     "Sal here. My friend Bea is selling raffle tickets on the river. Lott would rather she didn't. I have something with a telescope on it.",
+     {0, 1, .8f}},
     {"EVERYTHING MUST GO",
      C_SAL,
      {-77.2f, 1, 45.0f},
@@ -78951,7 +79058,8 @@ static const Def DEF[] = {
      {15, -1, -1},
      9000,
      false,
-     "Dex. It's the lamp. The big one, from the window. I have finally found out what it is. Come quick, and don't smoke."},
+     "Dex. It's the lamp. The big one, from the window. I have finally found out what it is. Come quick, and don't smoke.",
+     {4, 5, .45f}},
 };
 static const int DEF_N = sizeof DEF / sizeof *DEF;
 // Places the jobs use.
@@ -78983,7 +79091,17 @@ static const std::vector<vec3> RUN_CARS = {{1804, 1, -763}, {1584, 1, -765}, {12
                                            {792, 1, 330},   {704, 1, 375},   {352, 1, 375},   {0, 1, 375},    {-350, 1, 375}, {-434, 1, 260}, {-434, 1, 86}};
 
 struct Missions {
-  enum { TAXI = 20, VIGIL, STREET, CROSS, TRICKS, RANGE, FLIGHTS };
+  enum { TAXI = 100, VIGIL, STREET, CROSS, TRICKS, RANGE, FLIGHTS };  // the numbers below belong to the story
+  static const Rules &rules(int job) {
+    static const Rules FREE = {5, 1, 1}, SIDE[] = {{5, 1, .45f},                                // a cab
+                                                   {5, 1, .45f, Police::SHOOT | Police::BUMP},  // a badge
+                                                   {2, 1, .2f, Police::BUMP},                   // a race: they may come along for the ride
+                                                   {0, 1, 1},                                   // a lap of the pit
+                                                   {5, 1, 1},                                   // a trick spot
+                                                   {5, 1, 1, Police::SHOOT},                    // lane nine
+                                                   {5, 1, 1}};                                  // two seats in a helicopter
+    return job < 0 ? FREE : job < DEF_N ? DEF[job].law : SIDE[job - TAXI];
+  }
   int cur = -1, st = 0;
   float t = 0, total = 0;
   bool fresh = false, enter = false;
@@ -79745,16 +79863,12 @@ static Missions missions;
 // ---- the twelve jobs, stage by stage ----
 // Each case runs every tick while its stage lasts; `fresh` is true on the first one.
 void Missions::script(float dt) {
-  // How many stars a job may cost, how firmly they hold on to him, and how much of the traffic stays: races, films and errands are left alone, and a chase
-  // needs some road.
-  static const float CAP[DEF_N] = {0, 1, 1, 0, 0, 0, 1, 2, 2, 0, 0, 4, 0, 2, 2, 0, 4}, GRIP[DEF_N] = {1, 6, 5, 1, 1, 1, 3, 6, 6, 1, 1, 5, 1, 5, 5, 1, 5},
-                     EASE[DEF_N] = {1, .45f, .5f, .45f, .4f, 1, 1, .45f, .4f, .35f, 1, .45f, 1, .6f, .55f, .8f, .45f};
+  const Rules &law = DEF[cur].law;
   police.cap = (cur == 1 && st != 2) || (cur == 2 && (st < 2 || (st == 2 && t < 15))) || (cur == 7 && (st < 5 || num[2] > 0)) ||
                        (cur == 8 && (st < 3 || num[4] > 1)) || ((cur == 13 || cur == 16) && st < 3) || (cur == 11 && (st < 2 || (st == 2 && num[5] == 0) || (st == 4 && num[2] > 0)))
                    ? 0.f
-                   : CAP[cur];
-  police.grip = GRIP[cur];
-  traffic.ease = (cur == 4 && hero.p.x < -300) || (cur == 9 && hero.p.x < -60) ? .1f : EASE[cur];
+                   : law.cap;
+  if ((cur == 4 && hero.p.x < -300) || (cur == 9 && hero.p.x < -60)) traffic.ease = .1f;  // the last stretch belongs to the race
   const vec3 yellow = rgb(0xf5c518), boot = rgb(0xe0b010);
   nurse(cur == 11 ? .18f : cur == 4 || cur == 9 ? .3f : .45f);
   switch (cur) {
@@ -80696,7 +80810,7 @@ void Missions::script(float dt) {
           need(2, VK_VAN, {80, 1, 74}, -PI / 2, yellow);
           if (num[5] == 0 && (!near2(AT_LIMO, hero.p, 38, 9) || t > 30)) {
             num[5] = 1;
-            police.cap = CAP[cur];
+            police.cap = law.cap;
             hero.heat = std::max(hero.heat, 2.f);
           }  // the hunt is on once he is out of the lot, whose only gate they would block
           for (int i = 1; i < 3; i++)
@@ -81171,7 +81285,7 @@ void Missions::script(float dt) {
       } else if (st == 3) {
         if (fresh) {
           keep();
-          police.cap = CAP[cur];
+          police.cap = law.cap;
           hero.heat = std::max(hero.heat, 3.f);
           say(C_SAL, "I can see it from Tenth Avenue! It's BEAUTIFUL! Now run, dear, they can see it too.");
           say(C_LOTT, "My fleet! My FLEET! I had them WASHED today!");
@@ -81372,6 +81486,11 @@ void Missions::taxi(float dt) {
   c->lights = st == 0 ? c->lights | VL_TAXI : c->lights & ~VL_TAXI;
   if (st == 0) {  // of eight people at the kerb the one he gets to with the shortest drive: streets are one way
     if (total < dt * 1.5f) gDash.say("ON DUTY", "Nobody in this town ever tickets a cab", 0xffc020, 3);
+    if (hero.heat > 0) {
+      if (a.on && !a.vanish) a.walk(a.p + norm(flat(a.p - hero.p) + vec3{.01f, 0, 0}) * 14.f, 3, true);  // whoever was waving has thought better of it
+      noGoal("Nobody gets into a cab with the police behind it. Lose them. E: end the shift");
+      return;
+    }
     if (fresh || (!a.on && fmodf(t, 1) < dt)) {
       vec3 p{0, -1e6f, 0};
       float way = 1e9f;
@@ -81432,8 +81551,15 @@ void Missions::taxi(float dt) {
       num[0] = std::max(d * 1.25f, way) / 7 + 40;
       num[1] = 8 + d * .045f;
       num[2] = c->health;
+      num[3] = (float)hero.stars();
       gDash.talk("FARE", where + ". " + chat[r.i(12)]);
     }
+    if (hero.stars() > num[3]) {
+      num[1] *= .8f;
+      static const char *w[] = {"Are those sirens for US?", "I can't go to prison. I have tickets for a MATINEE.", "Is the car chase included in the fare?"};
+      gDash.talk("FARE", w[r.i(3)]);
+    }
+    num[3] = (float)hero.stars();
     num[0] -= dt;
     gDash.timer = std::max(0.f, num[0]);
     goal(mark[0], "Drive to " + where, 3);
@@ -81477,6 +81603,7 @@ void Missions::vigil(float dt) {
                               "A squeegee man who used soup",
                               "An usher gone bad",
                               "The Upper East Side Umbrella Thief"};
+  if (const Vehicle *q = veh(0)) police.prey = q->id;  // whatever he does to this one is what he was sent for, on foot as well
   Vehicle *c = mine();
   if (!c || c->kind != VK_POLICE || c->wrecked) {
     if ((num[7] += dt) > 12) {
@@ -81496,6 +81623,10 @@ void Missions::vigil(float dt) {
     if (fresh) {
       car[0] = Slot();
       level++;
+    }
+    if (hero.heat > 0) {
+      noGoal("Dispatch has stopped talking to you. Lose the police. E: hand in the badge");
+      return;
     }
     if (fmodf(t, .5f) < dt) {
       static std::vector<int> ln;
@@ -81543,7 +81674,6 @@ void Missions::vigil(float dt) {
       q->in.brk = 1;
       q->driver = DR_NONE;
       q->mission = false;
-      hero.heat = 0;
       next(2);
       return;
     }
@@ -81699,6 +81829,12 @@ void Missions::flights(float dt) {
     if (total < dt * 1.5f) gDash.say("SCENIC FLIGHTS", "Two seats, no refunds, no parachutes. Well, one", 0xffc020, 3.4f);
     if (fresh || (!act[0].on && !act[1].on && t < 1))
       for (int i = 0; i < 2; i++) act[i].put(C_FARE, HELIPAD + vec3{34.f + 1.3f * i, .5f, -8 + .6f * i}, PI, r.next());
+    if (hero.heat > 0) {
+      for (int i = 0; i < 2; i++)
+        if (act[i].on) act[i].walk(act[i].home, 2.2f);
+      noGoal("Your guests have heard the sirens. Lose the police first. E: call it a day");
+      return;
+    }
     if (!home) {
       goal(HELIPAD, "Fly back to the heliport: two guests are waiting. E: call it a day", 9);
       return;
@@ -81730,7 +81866,7 @@ void Missions::flights(float dt) {
       plan.push_back(i);
     }
     num[0] += len(HELIPAD - at_) / 27 + 10;
-    num[2] = 1, num[4] = c->health, num[5] = 0, cnt = 0;
+    num[1] = 0, num[2] = 1, num[4] = c->health, num[5] = 0, cnt = 0;
     static const char *hello[] = {"We saved for three years. Show us everything.", "He gets sick in elevators. He says he'll be fine.", "Is it true that you do this without a license?", "I brought sandwiches."};
     gDash.talk("GUEST", hello[r.i(4)]);
     next();
@@ -81744,6 +81880,8 @@ void Missions::flights(float dt) {
     num[6] = down ? 0 : damp(num[6], dot(c->w, c->up()), .8f, dt);  // round and round
     if (fabsf(num[6]) > 1.25f) ill(.10f * dt, "Everything is going round. Is everything going round?");
     if (c->v.y < -9.2f && Player::above(c->p) < 60) ill(.12f * dt, "Why is the street getting bigger?");
+    if (hero.stars() > num[1]) ill(.2f, r.chance(.5f) ? "Why are they pointing that LIGHT at us?" : "They wave at us! With both hands! Oh.");
+    num[1] = (float)hero.stars();
   }
   if (st == 1) {
     const Sight &q = sights()[plan[cnt]];
@@ -81963,7 +82101,7 @@ void Missions::offers(float dt) {
         if (!gKeys.act || hero.veh >= 0) continue;
         gKeys.act = false;
       }
-      if (hero.heat > 1) {
+      if (hero.heat > 0) {
         gDash.hint("\"Lose the police first. I'm a respectable criminal.\"", .3f);
         continue;
       }
@@ -81982,8 +82120,8 @@ void Missions::idle(float dt) {
     vec3 q = onLand(p);
     beacons.add(q, 1, col, false);
     if (!near2(q, hero.p, R, 3) || restT > 0) return false;
-    if (!ok) {
-      gDash.hint(std::string(name) + ": " + need_, .2f);
+    if (!ok || hero.heat > 0) {
+      gDash.hint(std::string(name) + ": " + (hero.heat > 0 ? "lose the police first" : need_), .2f);
       return false;
     }
     gDash.hint("E: " + what, .2f);
@@ -82037,10 +82175,12 @@ void Missions::idle(float dt) {
     }
   const bool tours = c && c->kind == VK_HELI && near2(c->p, HELIPAD, 46, 5);
   if (c && (c->kind == VK_CAB || c->kind == VK_POLICE || tours) && !c->wrecked && restT <= 0) {
-    giftT = giftT < 0 ? 0 : giftT + dt;
-    if (giftT < 7) gDash.hint(c->kind == VK_CAB ? "E: start a taxi shift" : tours ? "E: sell scenic flights" : "E: answer police calls", .2f);
+    const bool clean = hero.heat <= 0;  // nobody goes to work with a siren behind him
+    giftT = giftT < 0 ? 0 : giftT + dt * clean;
+    if (clean && giftT < 7) gDash.hint(c->kind == VK_CAB ? "E: start a taxi shift" : tours ? "E: sell scenic flights" : "E: answer police calls", .2f);
     if (gKeys.act) {
       gKeys.act = false;
+      if (!clean) return hint_("Lose the police first", 2);
       sideBegin(c->kind == VK_CAB ? TAXI : tours ? FLIGHTS : VIGIL);
       if (cur == VIGIL) level = 0;
       return;
@@ -82072,6 +82212,7 @@ void Missions::step(float dt) {
     static const vec3 at_{74.5f, 1, -3.4f};
     const float D = len(flat(at_ - hero.p));
     Vehicle *g = gift.i >= 0 && cars.v[gift.i].on && cars.v[gift.i].gen == gift.gen ? &cars.v[gift.i] : nullptr;
+    if (g && !owns.empty() && places.painted == g->gen) garageCol = owns[pick].second = places.paint, places.painted = 0;  // it stays that color
     if (gift.i >= 0 && (!g || g->driver >= 0 || len(g->p - at_) > 6)) {
       if (g) g->mission = false;
       giftGone = owns.empty();
@@ -82118,20 +82259,21 @@ void Missions::step(float dt) {
       begin(failed, true, true);
     }
   }
-  police.cap = cur < 0 ? 5.f : 0.f;
-  police.grip = 1;
-  traffic.ease = cur == STREET ? .2f : cur == TAXI || cur == VIGIL ? .45f : 1.f;
+  const bool tale = cur >= 0 && cur < DEF_N;
+  const Rules &law = rules(cur);  // the script of a story job may still say otherwise
+  police.cap = law.cap, police.grip = law.grip, police.may = law.may, police.prey = -1;
+  traffic.ease = law.ease;
   fresh = enter;
   enter = false;
   pull = -1;
   if (cur >= 0) gDash.clearJob();
-  if (cur >= 0 && cur < DEF_N)
+  if (tale)
     script(dt);
   else if (cur >= TAXI)
     side(dt);
   else
     idle(dt);
-  if (police.cap <= 0 && hero.heat > 0) police.clear();
+  if (tale && police.cap <= 0 && hero.heat > 0) police.clear();
   if (face && gDash.goalOn && !talking()) {
     face = false;
     look(gDash.goal);
@@ -83237,8 +83379,8 @@ static const KeySheet &keySheet(int g) {
           {"WHEEL", "Next weapon"},
           {"R", "Reload"},
           {"Q", "Lock on, next one"},
-          {"SPACE", "Aiming: roll aside"},
-          {"K", "Kick"}}},
+          {"SPACE", "Aiming: roll aside"}}},
+        {"FISTS, CLUBS", {{"J", "Hit. Hold it: a heavy blow"}, {"Q", "Hold it: guard. Just in time: parry"}, {"K", "Kick"}}},
         GAME}},
       {"SKATEBOARD",
        IC_BOARD,
@@ -83792,7 +83934,7 @@ struct Hud {
 
   // ---- the corner that says how you are doing ----
   double cash = 40, cashFrom = 40;
-  float cashT = 9, hpA = 1, heatA = 0, starK = 0, coolT = 0, hurtT = 9, heatWas = 0, wantT = 9, clearT = 9, weapT = 9;
+  float cashT = 9, hpA = 1, heatA = 0, starK = 0, fallT = 9, hurtT = 9, wantT = 9, clearT = 9, weapT = 9;
   int starsWas = 0, weapWas = 0;
   void corner(float dt) {
     const float xr = ink.W - 28;
@@ -83878,20 +84020,23 @@ struct Hud {
       wantT = 0;
     }
     if (!st && starsWas && player.black() < .5f) clearT = 0;
+    if (st < starsWas) fallT = 0;
     starsWas = st;
     wantT += dt;
     clearT += dt;
     starK = damp(starK, 0, 4, dt);
-    coolT = hero.heat < heatWas - 1e-6f ? 0 : coolT + dt;
-    heatWas = hero.heat;
+    fallT += dt;
     heatA = damp(heatA, st ? 1.f : 0.f, 6, dt);
     if (heatA > .02f) {
-      bool lost = coolT < .3f, off = lost && fmodf(t, .62f) > .34f;
+      // nobody has him in sight: the stars turn pale and gold by turns, and the one that falls next shrinks until it is gone
+      const bool lost = gDash.search && st;
+      const vec3 gold = lerp(rgb(0xffc531), rgb(0x7a5c1e), lost ? .5f - .5f * cosf(t * 6.5f) : 0);
       for (int i = 0; i < 5; i++) {
-        bool on = i >= 5 - st;
-        float z = 25 + (on ? 12 * starK : 0), sx = xr - 13 - (4 - i) * 28.f;
-        ink.icon(IC_STAR, sx, y + 15, z, on ? C(off ? 0x8a6a22 : 0xffc531, heatA) : C(0x35323c, .62f * heatA), ol(on ? 2.6f : 1.8f, Ink::NIGHT, on ? 1.5f : 0),
-                 on ? .06f * sinf(t * 3 + i) : 0);
+        const bool on = i >= 5 - st, next = lost && i == 5 - st;
+        const float sx = xr - 13 - (4 - i) * 28.f, z = (25 + 12 * starK) * (next ? lerp(1.f, .28f, sat(gDash.searchT)) : 1);
+        if (!on || next) ink.icon(IC_STAR, sx, y + 15, 25, C(0x35323c, .62f * heatA), ol(1.8f, Ink::NIGHT));
+        if (on) ink.icon(IC_STAR, sx, y + 15, z, {gold.x, gold.y, gold.z, heatA}, ol(2.6f, Ink::NIGHT, 1.5f), .06f * sinf(t * 3 + i));
+        if (i == 4 - st && fallT < .5f) ink.icon(IC_STAR, sx, y + 15, 25 + 70 * fallT, C(0xffffff, 1 - 2 * fallT));  // the one that has just gone
       }
       y += 34 * heatA;
     }
@@ -84581,7 +84726,7 @@ struct Hud {
   }
 
   // ---- and a few things worth knowing, each told twice at most and never again once it has been done ----
-  enum { L_SWIM, L_HURT, L_SPRAY, L_GUN, L_WALL, L_CAR, L_HELI, L_BOAT, L_RADIO, L_BIKE, L_MANUAL, L_MAP, L_N };
+  enum { L_SWIM, L_HURT, L_SPRAY, L_GUN, L_WALL, L_CAR, L_HELI, L_BOAT, L_RADIO, L_BIKE, L_MANUAL, L_MAP, L_FIST, L_N };
   struct Lesson {
     const char *s;
     bool done;
@@ -84590,7 +84735,7 @@ struct Hud {
   };
   Lesson book[L_N] = {{"Swim to a bank or a wall, press SPACE to climb out", false, 0, -999},
                       {"Hurt? Eat a hot dog from a cart", false, 0, -999},
-                      {"A spray shop takes the stars off. Look for the blue can on the map", false, 0, -999},
+                      {"Out of their sight a spray shop takes the stars off: the blue can on the map", false, 0, -999},
                       {"The right mouse button aims, the left one fires. Hold [T] for all you carry", false, 0, -999},
                       {"Press SPACE at a wall or a fence to climb it", false, 0, -999},
                       {"Press F next to any car to take it", false, 0, -999},
@@ -84599,7 +84744,8 @@ struct Hud {
                       {"Press B for the next radio station", false, 0, -999},
                       {"In the air: [S] [W] flip the bike, [J] [K] [L] are tricks", false, 0, -999},
                       {"Hold SHIFT when you land: a manual keeps the combo going", false, 0, -999},
-                      {"Press M for the city map: jobs, shops, your own pin", false, 0, -999}};
+                      {"Press M for the city map: jobs, shops, your own pin", false, 0, -999},
+                      {"Hold [J] for a heavy blow, [Q] to guard: fists that go up just in time turn a blow aside", false, 0, -999}};
   int lesson = -1;
   float lessonT = 0, quiet = 0, wallT = 0;
   std::string heard;
@@ -84621,6 +84767,7 @@ struct Hud {
     if (g == GU_HELI && hero.p.y > 25) book[L_HELI].done = true;
     if (foot && (player.act == Player::A_CLIMB || player.act == Player::A_FENCE || player.act == Player::A_VAULT)) book[L_WALL].done = true;
     if (k.manual) book[L_MANUAL].done = true;
+    if (player.heavyT >= 0 || player.edge > 0) book[L_FIST].done = true;
     if (foot && book[L_SWIM].told) book[L_SWIM].done = true;
     const bool on[L_N] = {s.mode == PM_SWIM && modeT > 2.5f,
                           hero.hp < .45f && !hero.riding(),
@@ -84633,7 +84780,8 @@ struct Hud {
                           !heard.empty() && modeT > 7,
                           s.mode == PM_BIKE && modeT > 16,
                           s.mode == PM_BOARD && hint > 3 && modeT > 9,
-                          playT > 75 && gDash.task.empty() && !hero.heat};
+                          playT > 75 && gDash.task.empty() && !hero.heat,
+                          foot && !deadly(hero.weapon) && police.melee > 0};
     quiet -= dt;
     done = false;
     if (lesson < 0) {

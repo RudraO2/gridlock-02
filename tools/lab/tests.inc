@@ -13,8 +13,9 @@ static void quiet() {  // nobody about but the player; it is a dry day
   for (auto &h : lots.held) h.car = -1;
   for (auto &a : missions.act) a.on = false;
   for (auto &a : missions.host) a.on = false;
-  for (auto &n : life.npc) n.on = false;
-  for (auto &n : police.a) n.on = false;
+  for (auto &n : life.npc) n.on = false, n.rag = -1;
+  for (auto &n : police.a) n.on = false, n.rag = -1;
+  std::fill(std::begin(life.ragOf), std::end(life.ragOf), -1), std::fill(std::begin(police.ragOf), std::end(police.ragOf), -1);
   fires.clear(), fires.scar.clear(), fx.hearth.clear();
   gEnv.hour = 14;
   gEnv.rain = gEnv.wet = gEnv.fog = gEnv.rate = 0;

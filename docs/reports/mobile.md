@@ -28,4 +28,5 @@ How fast it is and how warm it gets, what a real driver makes of the shaders, ho
 2. Memory: the pages of the sign texture packed as ASTC 4x4 at the start by a small encoder of our own (some 220 MB down to 56).
 3. A quicker second start: shader programs kept as binaries, the painted pages kept with the number of the build.
 4. If tiles of the chip's memory turn out to be the limit: resolving the four samples in place (`EXT_multisampled_render_to_texture2`), no reading back between passes.
-5. Touch buttons for the new things on land: heavy blow and guard with bare hands.
+
+With bare hands or a club the button beside the big one is GUARD (hold it), with a gun it is the cross that keeps aiming. Holding the big button draws back for a heavy blow.

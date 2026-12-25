@@ -23,6 +23,7 @@ static std::string fingerWords(const std::string &s) {
       {"[SPACE] climbs, [SHIFT] sinks. Hands off, and it hangs in the air", "UP climbs, DOWN sinks, the stick leans it. Hands off, and it hangs in the air"},
       {"Hold SHIFT when you land: a manual keeps the combo going", "Hold MANUAL when you land: it keeps the combo going"},
       {"Press M for the city map: jobs, shops, your own pin", "Tap the small map for the big one: jobs, shops, your own pin"},
+      {"Hold [J] for a heavy blow, [Q] to guard: fists that go up just in time turn a blow aside", "Hold the big button for a heavy blow, GUARD to cover up: just in time it turns a blow aside"},
       {"Right button looks through the glass. SHIFT holds your breath.", "The cross looks through the glass. The rim of the stick holds your breath."},
       {"[A] [D] Swing, [SPACE] jump, [E] let go", "The stick swings, the board jumps, [E] lets go"}};
   for (auto &q : W)
@@ -36,7 +37,8 @@ static const KeySheet *fingerSheet(int g) {
       {"ON FOOT", IC_WALK, {},
        {{"MOVE", {{"STICK", "Left thumb: walk"}, {"RIM", "Push it all the way: run"}, {"DRAG", "Right thumb: look around"}, {"JUMP", "Jump, climb, vault"}, {"DUCK", "Crouch, sneak"}}},
         {"RIDES", {{"CAR", "Get in, steal it"}, {"BOARD", "Drop the skateboard"}}},
-        {"FIGHT", {{"BIG", "Punch, or aim and fire"}, {"CROSS", "Keep aiming, on or off"}, {"STICKER", "Tap: next weapon"}, {"STICKER", "Hold: all you carry"}, {"LOAD", "Reload"}, {"KICK", "Kick"}}},
+        {"FIGHT", {{"BIG", "Aim and fire"}, {"CROSS", "Keep aiming, on or off"}, {"STICKER", "Tap: next weapon"}, {"STICKER", "Hold: all you carry"}, {"LOAD", "Reload"}}},
+        {"FISTS, CLUBS", {{"BIG", "Hit. Hold it: a heavy blow"}, {"GUARD", "Hold it: guard. Just in time: parry"}, {"KICK", "Kick"}}},
         GAME}},
       {"SKATEBOARD", IC_BOARD, {},
        {{"RIDE", {{"STICK", "Steer, spin in the air"}, {"PUSH", "Push"}, {"BRAKE", "Brake"}, {"BOARD", "Hold, let go to ollie"}, {"MANUAL", "Hold it, the stick balances"}, {"GRAB", "Hold it in the air"}}},
