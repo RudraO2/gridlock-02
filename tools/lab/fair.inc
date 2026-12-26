@@ -48,7 +48,7 @@ static float seated(int ride) {  // the share of a ride's seats that are taken
   return n / (float)all;
 }
 static void people_() {
-  while (extras.due()) extras.make();
+  while (extras.due()) extras.make(), std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 // ---- the visitors ----
 struct Visitors {

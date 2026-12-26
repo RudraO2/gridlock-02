@@ -1003,7 +1003,21 @@ static void partCraft() {
   court.least("flown gently they enjoy it", g.comfort, .75f);
 }
 // ---- the fair ------------------------------------------------------------------------------
+// The figures on the rides and in the stands: made of the same points in every moment, or the card would blend an elbow with a knee.
+static void extraLimits() {
+  people_();
+  for (bool rich : {false, true}) {
+    const Extra_ e = extraMeasures(rich);
+    const std::string n = rich ? "figures, near ones rich: " : "figures at LOW: ";
+    court.must(!e.odd, n + fmt("each body has the same points in every moment (%d too many or too few)", e.odd));
+    court.most(n + "how far they reach out of the ball by which they are found to be in sight", e.reach, .01f, " m");
+    court.most(n + "how far a point gets between two moments of a step", e.far_, .55f, " m");
+    court.most(n + "memory for all they can do", e.bytes / 1048576.f, 4.2f, " MB");
+    court.most(n + "triangles of one near by, in the middle and far away", e.tri[0] / 6.f + e.tri[1] / 6.f + e.tri[2] / 6.f, rich ? 2500 : 1100);
+  }
+}
 static void partFair() {
+  extraLimits();
   static const float TOP[RD_N][2] = {{34, 40}, {1.2f, 3}, {1.1f, 1.6f}}, FAST[RD_N][2] = {{1, 1.5f}, {6, 9}, {2, 3.5f}};
   for (int ride = 0; ride < RD_N; ride++) {
     const std::string n = RIDE_NAME[ride];

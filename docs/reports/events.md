@@ -75,6 +75,17 @@ Section 32, `struct CrunchNight`. **Nobody is moved by magic while somebody look
 
 `lab heats [n] [hour]` plays heats and says how they went (`LAB_WHO=1`: everybody every ten seconds, `LAB_PICS`: a plan of all ways), `lab derby [hour]` is the evening in pictures, `lab entry [n] [hour]` a robot at the wheel of the rental.
 
+## The figures on rides and in stands
+`struct Extras` (section 31), as in a film: people one cannot talk to, because they sit up on a wheel or a hundred seats away. Six bodies, each in three degrees of detail, made by the same code that draws everybody else (`drawPerson`, `drawFar`), so a repair there reaches them too. Whatever is grey on their tops takes the colour that each of them brings along (`shade`).
+
+**They move on the graphics card.** What a body can do has been worked out beforehand for 42 moments: sitting, leaning and standing with the head turned five ways, a sip from the cup, clapping, getting up, arms in the air, eight moments of a step and eight of a run, the poses of the rides. A texture (`uFolk`, sixteen bits a number) holds the place and the normal of every vertex in every moment; an instance names two moments and how much of the second (`Extras::Pose`), and the vertex shader blends them (`act` in `VS_SCENE`). So a thousand people who each do something else cost a few dozen calls and the processor two numbers for each. `gaze` turns a head, `round` goes through a movement that repeats, `blend` leads from one thing to another.
+
+That only works if a body consists of the same points in every moment. `suite fair` holds it to that. All of it, vertices and moments, takes 3.6 MB (2 MB at LOW). It is made in the background in about a second when somebody comes near, and handed to the card in slices.
+
+**Mistakes found on the way:** whoever leaned forward on a bench had a pointed tail to his sweater, because everything below the hips followed the spine; a pelvis goes along only half of the way (`low` in `drawPerson`). And from 12 m away trousers poked through the top of everybody who sat, because the rule that keeps cloth off the thighs held for near people only.
+
+`lab extras [hour]` shows every moment of every body.
+
 ## G. The small desert (design, not built)
 **Where.** South of Palisade Heights, on the far side of the noise wall: x -2700 to -1260, z 1200 to 2480 (9 by 8 tiles of 160 m). The skyline of Manhattan stands across the river in the east, Knuckle Mountain in the north-west. The way there: Palisade Avenue (x -1560) goes on south from Edgewater Street, 13 m east of the quarry, through the woods and a gap in the wall.
 

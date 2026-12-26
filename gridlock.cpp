@@ -73,6 +73,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -963,12 +964,12 @@ vec4 ships(vec2 p){ vec4 o=vec4(0.); for(int i=0;i<4;i++){ vec4 q=uShip[i*2],e=u
 vec4 river(vec2 p,vec3 k,float amp){ vec4 a=waveLay(p,vec2(-.891,.454),24.,2.1,0.),b=waveLay(p,vec2(-.515,.857),14.6,1.6,.37),c=waveLay(p,vec2(-.743,.669),73.,3.9,.61); return vec4((a.xy*k.x+b.xy*k.y+c.xy*k.z)*amp,(a.z*k.x*k.x+b.z*k.y*k.y+c.z*k.z*k.z)*amp*amp,(a.w*k.x+b.w*k.y+c.w*k.z)*amp); }
 )GLSL";
 
-// Attributes 5..9 place an instance: rows of its matrix, paint colour (w: use it) and 1 + its row in the deformation texture. Static tiles leave them at their
-// constant defaults.
+// Attributes 5..9 place an instance: rows of its matrix, paint colour (w: use it), and in the last one 1 + its row in the deformation texture or, for one of a
+// crowd, 1 + two layers of the texture of moments and how much of the second (see Extras). Static tiles leave them at their constant defaults.
 static const char *VS_SCENE = R"GLSL(
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aUV; layout(location=3) in vec4 aC; layout(location=4) in vec4 aM;
-layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; layout(location=7) in vec4 aI2; layout(location=8) in vec4 aTint; layout(location=9) in float aDef;
-uniform mat4 uVP; uniform sampler2D uDef; uniform float uGust;
+layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; layout(location=7) in vec4 aI2; layout(location=8) in vec4 aTint; layout(location=9) in vec4 aDef;
+uniform mat4 uVP; uniform sampler2D uDef; uniform highp isampler2DArray uFolk; uniform float uGust;
 #if defined(P_CUT)||defined(CUTDEPTH)
 uniform vec3 uEye,uTo; uniform float uReach;       // cards of trees: from where one looks; which way they turn instead, if not zero; how near the eye they begin
 #endif
@@ -990,13 +991,16 @@ float fold(float x){ x=abs(fract(x)-.5)*2.; return x*x*1.7+x*.3-1.; }
 vec4 folds(vec3 p){ float s=p.z*.9+p.y*1.15,w=sin(s*1.7+p.x*2.9)*.30+sin(p.x*4.7-s*3.1+1.)*.17,u=.5+.5*sin(p.x*2.3-s*3.7+w*3.),v=1.-.75*u; return vec4(fold(p.x*1.7+s*.95+w)*(.35+.65*u),fold(p.x*2.1-s*1.4-w*.8+.3)*v,fold(p.x*4.3+s*2.7+w*2.+.1)*(1.-abs(u*2.-1.)*.6),fold(s*2.3+p.x*.5+w)*(.4+.6*v)); }
 float crease(vec4 f,vec3 k){ return k.x*(.085*f.x+.075*f.y+.022*f.z)+k.y*(.085*f.w+.04*f.y)+k.z*(.03*f.x+.03*f.y); }
 // The folds rise along a direction that depends on the place alone, not on the normal, so that panels that share an edge stay closed.
-void bend(inout vec3 p,inout vec3 n,out vec3 sq,out float amt){ int r=int(aDef+.5)-1; vec4 h=texelFetch(uDef,ivec2(84,r),0); vec3 g=clamp((vec3(p.x,p.y-h.w,p.z)/h.xyz*.5+.5)*vec3(6.,2.,3.),vec3(0.),vec3(5.999,1.999,2.999)); ivec3 i=ivec3(g); vec3 f=g-vec3(i),o=vec3(0.),dx=o,dy=o,dz=o;
+// Somebody of a crowd: where this vertex is at two moments of what he does and which way it looks there, and that blended. The way it looks is folded into a square, eight bits a side.
+vec3 way8(int w){ vec2 e=vec2(w>>8&255,w&255)/127.5-1.; float z=1.-abs(e.x)-abs(e.y); if(z<0.) e=(1.-abs(e.yx))*vec2(e.x<0.?-1.:1.,e.y<0.?-1.:1.); return normalize(vec3(e,z)); }
+void act(inout vec3 p,inout vec3 n){ ivec2 at=ivec2(gl_VertexID&1023,gl_VertexID>>10); ivec4 a=texelFetch(uFolk,ivec3(at,int(aDef.y+.5)-1),0),b=texelFetch(uFolk,ivec3(at,int(aDef.z+.5)-1),0); p=mix(vec3(a.xyz),vec3(b.xyz),aDef.w)/8192.; n=mix(way8(a.w),way8(b.w),aDef.w); }
+void bend(inout vec3 p,inout vec3 n,out vec3 sq,out float amt){ int r=int(aDef.x+.5)-1; vec4 h=texelFetch(uDef,ivec2(84,r),0); vec3 g=clamp((vec3(p.x,p.y-h.w,p.z)/h.xyz*.5+.5)*vec3(6.,2.,3.),vec3(0.),vec3(5.999,1.999,2.999)); ivec3 i=ivec3(g); vec3 f=g-vec3(i),o=vec3(0.),dx=o,dy=o,dz=o;
   for(int c=0;c<8;c++){ ivec3 e=ivec3(c&1,(c>>1)&1,c>>2); vec3 d=texelFetch(uDef,ivec2(((i.x+e.x)*3+i.y+e.y)*4+i.z+e.z,r),0).xyz,w=mix(1.-f,f,vec3(e)),s=vec3(e)*2.-1.; o+=d*(w.x*w.y*w.z); dx+=d*(s.x*w.y*w.z); dy+=d*(s.y*w.x*w.z); dz+=d*(s.z*w.x*w.y); }
   vec3 X=vec3(1,0,0)+dx*3./h.x,Y=vec3(0,1,0)+dy/h.y,Z=vec3(0,0,1)+dz*1.5/h.z; sq=clamp(vec3(1.-X.x,1.-Z.z,.5*(abs(X.y)+abs(X.z)+abs(Z.x)+abs(Z.y))),vec3(0.),vec3(.8,.8,.5)); vec3 q=p; p+=o+normalize(vec3(0.,.35+max(p.y-h.w,-.2*h.y),p.z))*(crease(folds(q),sq)*.55); n=n.x*cross(Y,Z)+n.y*cross(Z,X)+n.z*cross(X,Y); amt=length(o); }
 #if defined(P_BASE)&&defined(COLOUR)
 out vec3 vB; out vec3 vK;
 #endif
-void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.5); if(aDef>.5){ bend(p,n,sq,amt); if(m==19||m==6) p+=normalize(n)*min(.16*(sq.x+sq.y+sq.z)+.02*amt,.035); } vec4 q=vec4(p,1.),w=vec4(dot(aI0,q),dot(aI1,q),dot(aI2,q),1.); if(m==12){ float g=uGust,a=.035+.03*sin(g*.43+w.x*.031+w.z*.023); w.x+=a*sin(g*1.9+w.x*.55+w.z*.37+w.y*.6)+.012*sin(g*6.3+dot(w.xyz,vec3(2.1,3.3,1.7))); w.z+=a*cos(g*1.6+w.x*.41-w.z*.52+w.y*.5); w.y+=.5*a*sin(g*2.7+w.x*.9+w.z*.7); }      // foliage stirs in the wind
+void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.5); if(aDef.y>.5) act(p,n); if(aDef.x>.5){ bend(p,n,sq,amt); if(m==19||m==6) p+=normalize(n)*min(.16*(sq.x+sq.y+sq.z)+.02*amt,.035); } vec4 q=vec4(p,1.),w=vec4(dot(aI0,q),dot(aI1,q),dot(aI2,q),1.); if(m==12){ float g=uGust,a=.035+.03*sin(g*.43+w.x*.031+w.z*.023); w.x+=a*sin(g*1.9+w.x*.55+w.z*.37+w.y*.6)+.012*sin(g*6.3+dot(w.xyz,vec3(2.1,3.3,1.7))); w.z+=a*cos(g*1.6+w.x*.41-w.z*.52+w.y*.5); w.y+=.5*a*sin(g*2.7+w.x*.9+w.z*.7); }      // foliage stirs in the wind
   gl_Position=uVP*w;
 #ifdef COLOUR
   vN=vec4(dot(aI0.xyz,n),dot(aI1.xyz,n),dot(aI2.xyz,n),amt); vec3 c=aC.rgb; if((m==17||m==12||(aC.w<.5&&m!=29))&&aTint.w>0.) c*=aTint.rgb; if(aTint.w<0.) c=mix(c,vec3(.11,.105,.10),-aTint.w); if(m!=33){ c=pow(c,vec3(2.2)); c*=.94-.30*pow(dot(c,vec3(.33)),1.5); } vC=vec4(c,aM.y);
@@ -1006,7 +1010,7 @@ void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.
   vB=aP; vK=sq;
 #endif
 #if defined(COLOUR)||defined(CUTDEPTH)
-  vP=w.xyz; vUV=aUV; vId=m|int(aM.w*255.+.5)<<8|int(aM.z*255.+.5)<<16; if(m==29) vId|=int(aC.w*255.+.5)<<24; if(m==17&&aTint.w>0.&&fract(sin(dot(floor(aTint.rgb*63.),vec3(1.,7.,31.)))*43.7)>.42) vId|=1<<24; if(aDef>.5) vId|=1<<25; if(aTint.w>1.&&m!=29) vId|=int(min(aTint.w-1.,1.)*63.+.5)<<26;      // bit 24: this colour of car paint carries flakes; 25: the body is bent; 26 to 31: how much mud is on it
+  vP=w.xyz; vUV=aUV; vId=m|int(aM.w*255.+.5)<<8|int(aM.z*255.+.5)<<16; if(m==29) vId|=int(aC.w*255.+.5)<<24; if(m==17&&aTint.w>0.&&fract(sin(dot(floor(aTint.rgb*63.),vec3(1.,7.,31.)))*43.7)>.42) vId|=1<<24; if(aDef.x>.5) vId|=1<<25; if(aTint.w>1.&&m!=29) vId|=int(min(aTint.w-1.,1.)*63.+.5)<<26;      // bit 24: this colour of car paint carries flakes; 25: the body is bent; 26 to 31: how much mud is on it
 #endif
 #if defined(P_CUT)||defined(CUTDEPTH)
   // A tree from afar. aP: a corner as if one looked along -z, aUV: how large the tree is, with the signs of the corner; aM.y: who is left out first, aN.x: mirrored. It leans back as far as one looks down on it, is as high as the tree looks from there, and comes
@@ -2036,7 +2040,7 @@ struct Prog {
   void m(const char *n, const mat4 &a) { glUniformMatrix4fv(u(n), 1, GL_FALSE, a.m); }
 };
 // Every sampler keeps one texture unit for good, so a pass only binds what changes.
-enum Unit { TU_NOISE, TU_ATLAS, TU_REFL, TU_SHADOW, TU_WEAR, TU_LDAT, TU_LIDX, TU_WAVE, TU_WORDS, TU_DEF, TU_A, TU_B, TU_C, TU_D, TU_E, TU_LEAF, TU_METER, TU_CLOTH, TU_WOOD };
+enum Unit { TU_NOISE, TU_ATLAS, TU_REFL, TU_SHADOW, TU_WEAR, TU_LDAT, TU_LIDX, TU_WAVE, TU_WORDS, TU_DEF, TU_A, TU_B, TU_C, TU_D, TU_E, TU_LEAF, TU_METER, TU_CLOTH, TU_WOOD, TU_FOLK };
 [[noreturn]] static void giveUp(const std::string &s) {  // nothing can be drawn: say why, where the player or whoever helps him can see it
   fprintf(stderr, "%s\n", s.c_str());
 #ifdef GW_PLATFORM
@@ -2081,7 +2085,7 @@ static Prog makeProg(const char *name, const char *vs, const char *fs, const std
                                                     {"uLDat", TU_LDAT},   {"uLIdx", TU_LIDX},   {"uWave", TU_WAVE}, {"uWords", TU_WORDS},   {"uDef", TU_DEF},
                                                     {"uLeaf", TU_LEAF},   {"uMeter", TU_METER}, {"uTex", TU_A},     {"uZ", TU_B},           {"uDepth", TU_C},
                                                     {"uBloom", TU_D},     {"uSsr", TU_D},       {"uAO", TU_E},      {"uRoof", TU_E},        {"uFont", TU_A},
-                                                    {"uCloth", TU_CLOTH}, {"uPort", TU_WOOD},
+                                                    {"uCloth", TU_CLOTH}, {"uPort", TU_WOOD}, {"uFolk", TU_FOLK},
                                                     {"uMs", TU_C},        {"uAir", TU_D}};
   for (auto &q : un) {
     GLint l = glGetUniformLocation(p.id, q.first);
@@ -2569,12 +2573,13 @@ static void brew(const std::vector<const Mesh *> &src, const mat4 *map, Cooked &
 struct InstV {
   float m[12];
   float tint[4];
-  float def, pad[3];
+  float def, pose[3];
 };  // one instance as the vertex shader reads it
 struct GpuMesh {
   GLuint vao = 0, vb = 0, ib = 0;
   const GpuMesh *caster = nullptr;  // a simpler mesh of the same outline that casts the shadow in its place; an empty one: it casts none
   bool shared = false;              // its buffers belong to many, see share()
+  bool even = false;                // all its levels of detail are the same
   uint32_t bytes = 0;               // what it takes up with the graphics card
   mutable GLuint vaoI = 0;
   GLsizei n = 0;
@@ -2608,8 +2613,8 @@ struct GpuMesh {
     wall = m.wall;
     c = (m.lo + m.hi) * .5f;
     h = (m.hi - m.lo) * .5f;
-    n = 0;
-    for (auto &q : ch) n += (GLsizei)q.n[0];
+    n = 0, even = true;
+    for (auto &q : ch) n += (GLsizei)q.n[0], even &= q.first[LODS - 1] == q.first[0] && q.n[LODS - 1] == q.n[0];
   }
   void commit(const Cooked &m, bool dyn = false) {  // GL thread only
     begin();
@@ -2705,7 +2710,7 @@ struct GpuMesh {
         glBindVertexArray(vaoI);
         glBindBuffer(GL_ARRAY_BUFFER, ivb);
         for (int a = 0; a < 4; a++) glVertexAttribPointer(5 + a, 4, GL_FLOAT, 0, sizeof(InstV), (void *)(at + a * 16));
-        glVertexAttribPointer(9, 1, GL_FLOAT, 0, sizeof(InstV), (void *)(at + offsetof(InstV, def)));
+        glVertexAttribPointer(9, 4, GL_FLOAT, 0, sizeof(InstV), (void *)(at + offsetof(InstV, def)));
         glDrawElementsInstanced(GL_TRIANGLES, (GLsizei)q.n[lod], GL_UNSIGNED_INT, (void *)(size_t)(q.first[lod] * 4), k);
       }
   }
@@ -2994,7 +2999,7 @@ struct Renderer {
   std::vector<Fade> fades;  // fades: pairs of meshes changing places in the main view. The first covers k of each pixel's samples, the other the rest
   std::vector<Light> lights;
   int statVer = 0;
-  GLuint noise = 0, wear = 0, wave = 0, port = 0, atlas = 0, font = 0, words = 0, emptyVao = 0, ubo = 0, ivb = 0, defTex = 0, leaf = 0, cloth = 0, lDat = 0, lIdx = 0, smTex = 0,
+  GLuint noise = 0, wear = 0, wave = 0, port = 0, atlas = 0, font = 0, words = 0, emptyVao = 0, ubo = 0, ivb = 0, defTex = 0, folkTex = 0, leaf = 0, cloth = 0, lDat = 0, lIdx = 0, smTex = 0,
          smFb[CASC] = {}, keepTex = 0, keepFb[2] = {}, roofTex = 0, roofFb = 0;
   int W = 0, H = 0;
   GLuint msFb = 0, msCol = 0, msDep = 0;
@@ -3015,12 +3020,14 @@ struct Renderer {
     mat4 x;
     vec4 tint;
     int def, thin, casts;
+    vec3 pose{0, 0, 0};  // of one of a crowd: 1 + two moments and how much of the second, see Extras
   };
   std::vector<Inst> insts;
   vec4 wood[6];  // see WOOD_GLSL
   int thin = 0, casts = 3;  // thin: how many of a pixel's four samples to leave out, for things that stand in the way of the camera. casts: into how many of the shadow maps, from the nearest on
   // Queue a mesh for this frame. tint.rgb multiplies car paint and whatever was built with Finish::own (tint.w > 0 turns it on); def is a row of the deformation texture, or -1.
   void inst(const GpuMesh *m, const mat4 &x, vec4 tint = {1, 1, 1, 0}, int def = -1) { insts.push_back({m, x, tint, def, thin, casts}); }
+  void folk(const GpuMesh *m, const mat4 &x, vec4 tint, vec3 pose) { insts.push_back({m, x, tint, -1, thin, casts, pose}); }
   // Uploads one vehicle's lattice for this frame (displacement of each node in the body frame, metres; node (i, j, k) is at index (i * LY + j) * LZ + k) and
   // returns the row to pass to inst(), or -1 when the frame is full.
   std::vector<vec4> defs;
@@ -4172,7 +4179,7 @@ struct Renderer {
     glVertexAttrib4f(6, 0, 1, 0, 0);
     glVertexAttrib4f(7, 0, 0, 1, 0);
     glVertexAttrib4f(8, 1, 1, 1, 0);
-    glVertexAttrib1f(9, 0);
+    glVertexAttrib4f(9, 0, 0, 0, 0);
   }  // identity placement for meshes that are not instances
   void play(int f) const {
     GLuint v = 0;
@@ -4263,8 +4270,8 @@ struct Renderer {
         v.tint[1] = q.tint.y;
         v.tint[2] = q.tint.z;
         v.tint[3] = q.tint.w;
-        v.def = (float)(q.def + 1);
-        by[level(sz)].push_back(v);
+        v.def = (float)(q.def + 1), v.pose[0] = q.pose.x, v.pose[1] = q.pose.y, v.pose[2] = q.pose.z;
+        by[m->even ? 0 : level(sz)].push_back(v);
       }
       for (int l = 0; l < LODS; l++)
         if (!by[l].empty()) {
@@ -4469,6 +4476,7 @@ struct Renderer {
     tex(TU_LEAF, GL_TEXTURE_2D_ARRAY, leaf);
     tex(TU_CLOTH, GL_TEXTURE_2D_ARRAY, cloth);
     tex(TU_WOOD, GL_TEXTURE_2D_ARRAY, port);
+    tex(TU_FOLK, GL_TEXTURE_2D_ARRAY, folkTex);
     tex(TU_WORDS, GL_TEXTURE_2D, words);
     tex(TU_LDAT, GL_TEXTURE_2D, lDat);
     tex(TU_LIDX, GL_TEXTURE_2D, lIdx);
@@ -34024,13 +34032,15 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Grasp
   const float bk = L.bulk;
   vec3 hr = norm(j[J_HIPR] - j[J_HIPL]), sr = norm(j[J_SHR] - j[J_SHL]), up = norm(j[J_CHEST] - j[J_PELVIS]), nu = norm(j[J_NECK] - j[J_CHEST]),
        hf = norm(cross(up, hr)), sf = norm(cross(nu, sr)), pv = j[J_PELVIS], ch = j[J_CHEST], hd = j[J_HEAD];
-  float lift = .50f * sat(1 + dot(up, norm(j[J_KNL] + j[J_KNR] - j[J_HIPL] - j[J_HIPR])) - .15f);  // the front of a top rides up as the hips fold
+  const vec3 thighs = norm(j[J_KNL] + j[J_KNR] - j[J_HIPL] - j[J_HIPR]), low = norm(up - thighs * (.55f * std::max(0.f, dot(up, thighs))));  // low: which way up the pelvis is. It goes along with the back only half of the way when he bends over his knees
+  float lift = .50f * sat(1 + dot(up, thighs) - .15f);  // the front of a top rides up as the hips fold
   const float crush = sat(lift * 1.7f + (1 - dot(hr, sr)) * 1.5f);                                  // and it is pushed together round the waist, or wrung
   auto ring = [&](float v, float lo, float ex, vec3 col, Mat mt = M_CLOTH) {  // body cross-section at height v, loosened by a factor plus a margin
     float t = smooth(0, .34f, v);
     vec3 r = norm(lerp(hr, sr, t)), f = norm(lerp(hf, sf, t)), w = torso(v, L.fem);
+    if (v < .09f) f = norm(cross(lerp(up, low, smooth(.09f, -.06f, v)), r));
     w.y += L.belly * .085f * expf(-(v - .13f) * (v - .13f) * 60);
-    vec3 c = v < .36f ? pv + up * v : ch + nu * (v - .36f);
+    vec3 c = v < 0 ? pv + low * v : v < .36f ? pv + up * v : ch + nu * (v - .36f);
     float b = v > .44f ? lerp(1.f, bk, .4f) : bk;
     return Sec{c, r * (w.x * lo * b + ex), f, w.y * lo * b + ex, w.z * lo * b + ex, col, mt, 0, v, .18f + .75f * crush * expf(-(v - .07f) * (v - .07f) * 60)};
   };
@@ -34328,7 +34338,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Grasp
   }
   if (tt == 6)
     for (int i = 0; i < n; i++) g[i].y -= .02f;  // its waistband sits higher than that of a hoodie
-  sk.lap = Q ? 6 : 0;
+  sk.lap = Q ? 6 : lift > .05f ? 4 : 0;  // whoever sits has his top lying on his thighs, from further away as well
   sk.ll = tt == 3 ? .42f : .24f;
   sk.cloth(fabT, GB_TORSO, 1.0f * bk);
   sk.tube(g, n, sg + 2, tt == 1 || tt == 6 ? 1 : 2, 1);
@@ -35028,16 +35038,16 @@ static Skel sized(Skel k, vec3 p, float s) {
 
 // ---- pedestrians ----
 // Pose from a walk phase. react throws the hands up (0..1), cheer celebrates, sit folds the legs.
-static Skel walkSkel(vec3 p, float yaw, float phase, float speed, float react, float cheer, bool sit, const Look &L, int seed) {
+static Skel walkSkel(vec3 p, float yaw, float phase, float speed, float react, float cheer, bool sit, const Look &L, int seed, float now = gTime) {
   if (speed > 2.1f && !sit) {
     Move m;
     m.phase = phase;
     m.speed = speed;
-    return sized(solveBody(moveBody(p, yaw, m, L, gTime + seed)), p, L.scale);
+    return sized(solveBody(moveBody(p, yaw, m, L, now + seed)), p, L.scale);
   }  // running people: see strideOf for the phase
   BodyIn b;
   const vec3 F = yawDir(yaw), U{0, 1, 0}, R_ = cross(F, U);
-  const float st = sit ? 0 : smooth(.05f, .7f, speed), idle = 1 - st, sc = L.scale, tm = gTime + seed * 1.7f;
+  const float st = sit ? 0 : smooth(.05f, .7f, speed), idle = 1 - st, sc = L.scale, tm = now + seed * 1.7f;
   const int kind = seed % 5;
   b.shW = L.fem ? .158f : .185f;
   // the phase runs 4.75 rad per metre, so a planted foot travels back exactly as fast as the body moves on
@@ -80491,14 +80501,48 @@ static Places places;
 //      of FairS in the snapshot, so that a replay shows the same.
 // ============================================================================
 
-// People by the hundred: a few bodies frozen in a few poses and drawn as instances. What is grey on them takes the colour that each one brings along.
+// Extras, as in a film: whoever sits on the rides and in the stands while nobody is near enough to talk to him. Six bodies, each in three degrees of detail, in a top
+// that takes the colour of whoever it is. What they do has been worked out beforehand: for each of some forty moments the place and the normal of every
+// vertex, in a texture. The card shows any two of them blended (VS_SCENE, act), so that a thousand people who each do something else cost a few dozen
+// calls, and the processor two numbers for each.
 struct Extras {
   enum { CLOSE, MIDDLE, AWAY, LODS };
-  static const int BODIES = 6;
-  GpuMesh mesh[BODIES][SIT_N][LODS];
+  // The first three are there for five ways to look, from sixty degrees to the left to sixty to the right. What repeats has its moments one after the other.
+  enum Moment {
+    SIT,
+    LEAN = SIT + 5,  // elbows on the knees
+    STAND = LEAN + 5,
+    SIP = STAND + 5,  // the cup at his mouth
+    CLAP,             // hands together and apart
+    RISE = CLAP + 2,  // half way up from the bench
+    UP,               // on his feet, arms up, and lower
+    BRAVO = UP + 2,   // claps standing
+    WALK = BRAVO + 2,
+    RUN = WALK + 8,
+    CHAINS = RUN + 8,  // on a flying chair, holding on
+    FLY,               // there, arms out
+    ASTRIDE,           // on a carved horse
+    MOMENTS
+  };
+  struct Pose {
+    int a, b;
+    float k;  // how much of b
+  };
+  static constexpr int BODIES = 6, WIDE = 1024;  // WIDE: vertices in a row of the texture, as in the shader
+  static constexpr float TURN = .5236f;           // between two ways to look: thirty degrees
+  static constexpr float PACE = 1.25f, FLIGHT = 4;  // metres a second, walking and running
   Look look[BODIES];
-  int made = 0;
+  GpuMesh mesh[BODIES][LODS];
+  struct Cast {  // what comes out of the workshop
+    std::vector<Cooked> body;
+    std::vector<int16_t> at;  // x, y, z and the normal of every vertex in every moment
+    int n = 0, odd = 0;       // vertices; odd: those that some moment has too many or too few of
+  } cast;
+  std::future<Cast> job;
   bool rich = false;  // made for a better quality than LOW
+  int sent = -1;      // moments that are with the card; -1: nothing is
+
+  // ---- the workshop ----
   void dress() {
     static const uint8_t top[BODIES] = {1, 5, 2, 0, 6, 1}, hat[BODIES] = {2, 1, 0, 0, 0, 5}, hair[BODIES] = {0, 1, 0, 4, 2, 5};
     for (int b = 0; b < BODIES; b++) {
@@ -80514,39 +80558,186 @@ struct Extras {
         if (c->x == c->y && c->y == c->z) c->x += .024f;  // only what he wears on top may be grey
     }
   }
-  bool due() const { return made < BODIES * SIT_N; }
-  // One more of them, a millisecond or two. The picture that needs them is some way off when this begins.
-  void make() {
-    if (rich != (R.tier > 0)) rich = R.tier > 0, made = 0;
-    if (!due()) return;
-    if (!made) dress();
-    const int b = made % BODIES, f = made / BODIES;
-    const Skel k = sitSkel(look[b], f, norm(vec3{1, -.10f, b % 3 * .25f - .25f}));
-    for (int d = 0; d < LODS; d++) {
-      Mesh m;
-      MB mb(&m);
-      if (d == AWAY)
-        drawFar(mb, k, look[b]);
-      else
-        drawPerson(mb, k, look[b], d == CLOSE && rich ? 1 : 2);
-      for (Vtx &v : m.v)
-        if (v.m[0] == M_CLOTH && v.c[0] == v.c[1] && v.c[1] == v.c[2]) v.c[3] = 0;
-      mesh[b][f][d].upload(m);
+  static vec3 ahead(int i) { return norm(vec3{cosf((i - 2) * TURN), -.12f, sinf((i - 2) * TURN)}); }
+  // Who sits has the origin where he sits, who walks and runs under his feet; +x is ahead. Whoever gets up from a bench leaves his feet where they are.
+  static Skel pose(const Look &L, int b, int f) {
+    static constexpr int IDLE[BODIES] = {0, 2, 4, 3, 1, 5}, FAN[BODIES] = {0, 2, 3, 5, 6, 8}, CLAPS[BODIES] = {1, 4, 7, 10, 13, 16};  // see walkSkel, seed: how somebody stands about, and what he does when he is pleased
+    const float sc = L.scale;
+    const vec3 F{1, 0, 0}, U{0, 1, 0}, R_{0, 0, 1}, feet{.38f, -fair::BENCH, 0};
+    auto reach = [&](Skel &k, int q, vec3 h, vec3 pole, vec3 palm) {
+      const int a = q ? J_SHR : J_SHL;
+      k.j[a + 1] = ik2(k.j[a], h, UARM * sc, FARM * sc, pole), k.j[a + 2] = h, k.j[q ? J_PMR : J_PML] = h + palm;
+    };
+    auto stand = [&](int seed, float cheer, float beat) { return walkSkel(feet, 0, 0, 0, 0, cheer, false, L, seed, beat - seed * 1.7f); };  // beat: seconds on the clock of whoever cheers
+    if (f < LEAN) return sitSkel(L, SIT_EASY, ahead(f - SIT));
+    if (f < STAND) return sitSkel(L, SIT_LEAN, ahead(f - LEAN));
+    if (f < SIP) {
+      Skel k = stand(IDLE[b], 0, 0);
+      k.j[J_LOOK] = k.j[J_HEAD] + ahead(f - STAND) * (.2f * sc);
+      return k;
     }
-    made++;
+    if (f < RISE) {
+      Skel k = sitSkel(L, SIT_EASY, ahead(2));
+      const vec3 ch = k.j[J_CHEST] + F * .32f + U * .02f;
+      if (f == SIP) return reach(k, 1, k.j[J_HEAD] + F * .135f + R_ * .02f - U * .10f, R_ - U * .8f, F * -.07f), k;
+      for (int q = 0; q < 2; q++) {
+        const float z = q ? 1.f : -1.f;
+        reach(k, q, ch + R_ * (z * (f == CLAP ? .035f : .14f)), R_ * (z * .8f) - U, R_ * (z * -.07f));
+      }
+      return k;
+    }
+    if (f == RISE) {
+      BodyIn b;
+      b.shW = L.fem ? .158f : .185f, b.up = norm(U + F * .15f);
+      b.pelvis = {.17f, .30f, 0}, b.spine = norm(U + F * .60f), b.hipR = b.shR = R_, b.look = norm(F - U * .05f);
+      for (int q = 0; q < 2; q++) {
+        const float o = q ? 1.f : -1.f;
+        const vec3 an{.42f - .06f * q, -fair::BENCH + ANKLE, o * .13f};
+        (q ? b.anR : b.anL) = an, (q ? b.toeR : b.toeL) = an + norm(F + R_ * (o * .22f)) * .15f, (q ? b.kneeR : b.kneeL) = F + R_ * (o * .2f);
+        (q ? b.haR : b.haL) = b.pelvis + F * .30f + R_ * (o * .26f) + U * .16f, (q ? b.elbR : b.elbL) = -F - U + R_ * (o * .8f), (q ? b.pmR : b.pmL) = U * -.07f;
+      }
+      return sized(solveBody(b), {0, 0, 0}, sc);
+    }
+    if (f < BRAVO) return stand(FAN[b], 1, (f == UP ? .5f : 1.5f) * PI / 8.5f);
+    if (f < WALK) return stand(CLAPS[b], 1, (f == BRAVO ? 1.5f : .5f) * PI / 21);
+    if (f < RUN) return walkSkel({0, 0, 0}, 0, TAU * (f - WALK) / 8, PACE, 0, 0, false, L, b, 0);
+    if (f < CHAINS) {
+      Move m;
+      m.phase = TAU * (f - RUN) / 8, m.speed = FLIGHT;
+      return sized(solveBody(moveBody({0, 0, 0}, 0, m, L, 0)), {0, 0, 0}, sc);
+    }
+    Skel k = sitSkel(L, f == ASTRIDE ? SIT_ASTRIDE : SIT_CHAINS, ahead(2));
+    for (int q = 0; q < 2 && f == FLY; q++) reach(k, q, k.j[q ? J_SHR : J_SHL] + vec3{.10f, .20f, q ? .50f : -.50f}, -U, U * -.06f);
+    return k;
   }
+  // What he has brought along: a cup, or a pennant on a stick. On the rides he has put it away: all of it lies in one point of his hand.
+  static void prop(MB &b, const Skel &k, int body, int f, int d) {
+    const size_t from = b.out->v.size();
+    const vec3 F{1, 0, 0}, U{0, 1, 0}, R_{0, 0, 1}, h = k.j[J_HAR] + (k.j[J_PMR] - k.j[J_HAR]) * .55f;
+    if (body == 0 || body == 3) {
+      if (d == AWAY) return;
+      const vec3 a = f == SIP ? norm(U - F * .8f) : U, o = h - a * .05f;
+      b.st = S(body ? 0x2a5aa8 : 0xc22a1e, M_PLAIN, .5f), b.cyl(o, o + a * .115f, .029f, .040f, d ? 5 : 9, false);
+      b.st = S(0xefe9da, M_PLAIN, .5f), b.cyl(o + a * .112f, o + a * .122f, .043f, .043f, d ? 5 : 9);
+    } else if (body == 1) {
+      const vec3 a = norm(f == UP ? U + R_ * .45f : f == UP + 1 ? U - R_ * .45f : f < STAND || f == CLAP || f == CLAP + 1 ? U + F * .45f + R_ * .35f : U + F * .5f), o = h - a * .10f, t = o + a * .66f;
+      const vec3 side = norm(R_ - a * dot(R_, a)), n = cross(side, a), p = t - a * .30f, q = (t + p) * .5f + side * .46f - U * .03f;
+      b.st = S(0xd8ccb0, M_WOOD, .7f), b.cyl(o, t, .009f, .009f, d ? 3 : 5, false);
+      b.st = S(0xe06a14, M_CLOTH, .9f, Kit::HUNG);
+      for (float e : {1.f, -1.f}) {
+        const uint32_t v = b.vert(t, n * e, {0, 0});
+        b.vert(e > 0 ? p : q, n * e, {0, 1}), b.vert(e > 0 ? q : p, n * e, {1, .5f}), b.tri(v, v + 1, v + 2);
+      }
+    }
+    for (size_t i = from; i < b.out->v.size() && f >= CHAINS; i++) b.out->v[i].p = h;
+  }
+  static int16_t folded(vec3 n) {  // a direction in two bytes: see way8 in VS_SCENE
+    n = n / std::max(fabsf(n.x) + fabsf(n.y) + fabsf(n.z), 1e-6f);
+    const vec2 e = n.z < 0 ? vec2{(1 - fabsf(n.y)) * (n.x < 0 ? -1 : 1), (1 - fabsf(n.x)) * (n.y < 0 ? -1 : 1)} : vec2{n.x, n.y};
+    auto byte = [](float v) { return (unsigned)lrintf((clampf(v, -1, 1) + 1) * 127.5f); };
+    return (int16_t)(uint16_t)(byte(e.x) << 8 | byte(e.y));
+  }
+  static Cast make(const Look *look, bool rich) {
+    Cast o;
+    std::vector<std::vector<int16_t>> at(MOMENTS);
+    Mesh m;
+    for (int b = 0; b < BODIES; b++)
+      for (int d = 0; d < LODS; d++) {
+        size_t n = 0;
+        for (int f = 0; f < MOMENTS; f++) {
+          m.clear();
+          MB mb(&m);
+          const Skel k = pose(look[b], b, f);
+          if (d == AWAY) drawFar(mb, k, look[b]);
+          else drawPerson(mb, k, look[b], d == CLOSE && rich ? 1 : 2);
+          prop(mb, k, b, f, d);
+          if (!f) {
+            for (Vtx &v : m.v)
+              if (v.m[0] == M_CLOTH && v.c[0] == v.c[1] && v.c[1] == v.c[2]) v.c[3] = 0;
+            o.body.push_back(cook(m, 0, false)), n = m.v.size(), o.n += (int)n;
+          }
+          o.odd += abs((int)n - (int)m.v.size()), m.v.resize(n);
+          for (const Vtx &v : m.v)
+            for (int16_t x : {(int16_t)lrintf(clampf(v.p.x, -3.9f, 3.9f) * 8192), (int16_t)lrintf(clampf(v.p.y, -3.9f, 3.9f) * 8192), (int16_t)lrintf(clampf(v.p.z, -3.9f, 3.9f) * 8192), folded(v.n)}) at[f].push_back(x);
+        }
+      }
+    const size_t layer = (size_t)(o.n + WIDE - 1) / WIDE * WIDE * 4;
+    for (auto &r : at) r.resize(layer), o.at.insert(o.at.end(), r.begin(), r.end());
+    return o;
+  }
+  bool due() const { return sent < MOMENTS; }
+  // Has them made while the game goes on, and then hands them over to the card bit by bit. The picture that needs them is some way off when this begins.
+  void make() {
+    if (rich != (R.tier > 0) || (sent < 0 && !job.valid())) {
+      if (job.valid()) job.wait();
+      rich = R.tier > 0, sent = -1, dress();
+      job = std::async(std::launch::async, [l = std::vector<Look>(look, look + BODIES), r = rich] { return make(l.data(), r); });
+    }
+    const int high = (cast.n + WIDE - 1) / WIDE;
+    if (job.valid()) {
+      if (job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+      cast = job.get(), sent = 0;
+      upload();
+    } else if (due()) {
+      Renderer::tex(TU_FOLK, GL_TEXTURE_2D_ARRAY, R.folkTex);
+      for (int i = 0; i < 4 && due(); i++, sent++) glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, sent, WIDE, high, 1, GL_RGBA_INTEGER, GL_SHORT, &cast.at[(size_t)sent * WIDE * high * 4]);
+      if (!due()) cast = Cast();
+    }
+  }
+  void upload() {
+    GpuMesh &one = mesh[0][0];
+    std::vector<GVtx> v;
+    std::vector<uint32_t> idx;
+    v.reserve(cast.n);
+    for (int b = 0; b < BODIES; b++)
+      for (int d = 0; d < LODS; d++) {
+        Cooked &m = cast.body[b * LODS + d];
+        for (Chunk &c : m.ch)
+          for (int l = 0; l < ::LODS; l++) c.first[l] = c.first[0] + (l ? 0 : (uint32_t)idx.size());
+        for (uint32_t i : m.i) idx.push_back(i + (uint32_t)v.size());
+        v.insert(v.end(), m.v.begin(), m.v.end());
+        GpuMesh &g = mesh[b][d];
+        g.know(m), g.c = {.15f, .45f, 0}, g.h = {.75f, 1.05f, .75f};  // in every moment
+      }
+    one.begin();
+    glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(GVtx), v.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * 4, idx.data(), GL_STATIC_DRAW);
+    for (auto &q : mesh)
+      for (GpuMesh &g : q)
+        if (&g != &one) g.vao = one.vao, g.vb = one.vb, g.ib = one.ib, g.shared = true;
+    if (R.folkTex) glDeleteTextures(1, &R.folkTex);
+    glGenTextures(1, &R.folkTex);
+    Renderer::tex(TU_FOLK, GL_TEXTURE_2D_ARRAY, R.folkTex);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA16I, WIDE, (cast.n + WIDE - 1) / WIDE, MOMENTS, 0, GL_RGBA_INTEGER, GL_SHORT, nullptr);
+    for (GLenum p : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_2D_ARRAY, p, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
+  }
+
+  // ---- what others ask for ----
   static vec3 shade(uint32_t h) {  // what somebody wears in the fall: dark and warm, now and then something loud
     static const unsigned c[] = {0x3a3f4a, 0x5a2a26, 0x2f4a3a, 0x6a5a44, 0x24385c, 0x8a8478, 0x1e1f24, 0x7a3c2a, 0xa82a24, 0xd8a22c, 0x2f6ab0, 0xd8d2c4, 0x4a3a5c, 0xb85a24, 0x3f4a2c, 0x5a6a7a};
     return rgb(c[h % 16]) / .62f;
   }
-  // The body of whoever has the number h, null as long as it is not made; top: the colour he brings along.
-  const GpuMesh *pick(uint32_t h, int pose, float dist, vec4 &top) const {
-    const int b = (int)(h % BODIES);
-    if (pose * BODIES + b >= made) return nullptr;
+  static Pose gaze(int first, float a) {  // of SIT, LEAN or STAND; a: how far he looks to the right, radians
+    const float u = clampf(a / TURN + 2, 0, 3.999f);
+    return {first + (int)u, first + (int)u + 1, u - floorf(u)};
+  }
+  static Pose round(int first, int n, float u) {  // a movement of n moments that repeats, u times by now
+    u = (u - floorf(u)) * n;
+    const int i = std::min((int)u, n - 1);
+    return {first + i, first + (i + 1) % n, u - i};
+  }
+  static Pose blend(Pose x, Pose y, float k) {  // the card knows two moments and not four: whoever changes from one thing to another does it from the nearer one of each
+    if (k <= 0) return x;
+    if (k >= 1) return y;
+    return {x.k < .5f ? x.a : x.b, y.k < .5f ? y.a : y.b, k};
+  }
+  // Shows whoever has the number h, at X and in the pose p; nobody is there as long as the bodies are being made.
+  void show(uint32_t h, const mat4 &X, Pose p, float dist) const {
+    if (sent < MOMENTS) return;
     const vec3 c = shade(h >> 8);
     const float n = R.q().near;
-    top = {c.x, c.y, c.z, 1};
-    return &mesh[b][pose][dist < 13 * n ? CLOSE : dist < 48 * n ? MIDDLE : AWAY];
+    R.folk(&mesh[h % BODIES][dist < 13 * n ? CLOSE : dist < 48 * n ? MIDDLE : AWAY], X, {c.x, c.y, c.z, 1}, {p.a + 1.f, p.b + 1.f, p.k});
   }
 };
 static Extras extras;
@@ -81039,13 +81230,15 @@ struct Fairground {
     u -= floorf(u);
     return .16f + .84f * smooth(0, .12f, u) * smooth(.62f, .50f, u);
   }
-  static void sit(const Rider &p, int pose, const mat4 &X, vec3 eye) {
+  static void sit(const Rider &p, Extras::Pose pose, const mat4 &X, vec3 eye) {
     const int out = (int)lroundf(4 * (1 - p.k));
-    vec4 top;
     if (!p.who || out > 3) return;
-    R.thin = out;
-    if (const GpuMesh *m = extras.pick(p.who, pose, len(xform(X, {0, .4f, 0}) - eye), top)) R.inst(m, X, top);
-    R.thin = 0;
+    R.thin = out, extras.show(p.who, X, pose, len(xform(X, {0, .4f, 0}) - eye)), R.thin = 0;
+  }
+  static float glance(uint32_t h, float t) {  // somebody who looks about, radians to the right: now here, now there
+    const float u = t * .31f + (h >> 4 & 63) * .7f, k = floorf(u);
+    auto at = [&](float i) { return ((hash(h, (uint32_t)(int)i) & 255) / 127.5f - 1) * .85f; };
+    return lerp(at(k), at(k + 1), smooth(.72f, 1, u - k));
   }
   // What a chain of bulbs is made brighter by when it is d metres away. The picture lets a lamp fade with the square of the distance as soon as it cannot get any
   // smaller; the eye goes on seeing a point of light, and the ring of the wheel is to be seen from all over the river.
@@ -81074,7 +81267,10 @@ struct Fairground {
       R.casts = casts;
       R.inst(&tub[D < 320 * near_ ? 0 : 1], T, paint(i));
       R.casts = 2;
-      for (int q = 0; q < 4 && D < 300 * near_; q++) sit(inTub(f, i, q), (i + q) % 3 ? SIT_EASY : SIT_LEAN, T * bench(q), v.eye);
+      for (int q = 0; q < 4 && D < 300 * near_; q++) {
+        const Rider p = inTub(f, i, q);
+        sit(p, Extras::gaze((i + q) % 3 ? Extras::SIT : Extras::LEAN, glance(p.who, t)), T * bench(q), v.eye);
+      }
     }
     for (int g = 0; g < 4 && D < 420; g++) burn(wheelBulb[g], X, show(t, g, 4), fabsf(D - fair::WHEEL_R));
     if (night > .02f)
@@ -81093,12 +81289,16 @@ struct Fairground {
         const mat4 C = chairAt(i, f.spin[0], f.speed[0], t);
         R.casts = 2;
         R.inst(&chair, C, paint(i));
-        if (f.mine != RD_CHAIRS * 100 + i && a < 260 * near_) sit(onSeat(f, 0, i), SIT_CHAINS, C, v.eye);
+        if (f.mine != RD_CHAIRS * 100 + i && a < 260 * near_) {
+          const Rider p = onSeat(f, 0, i);
+          const float u = fmodf(t * .11f + (p.who >> 5 & 255) / 255.f, 1);  // now and then somebody lets go and flies
+          sit(p, {Extras::CHAINS, Extras::FLY, p.who >> 13 & 1 ? smooth(.55f, .62f, u) * smooth(.95f, .88f, u) * smooth(.5f * FLY, .8f * FLY, f.speed[0]) : 0}, C, v.eye);
+        }
       }
       for (int i = 0; i < HORSES; i++) {
         const mat4 C = horseAt(i, f.spin[1]);
         R.inst(&horse[i % 3][c > 34 * near_], C, paint(i * 7 + 1));
-        if (f.mine != RD_HORSES * 100 + i && c < 260 * near_) sit(onSeat(f, 1, i), SIT_ASTRIDE, C, v.eye);
+        if (f.mine != RD_HORSES * 100 + i && c < 260 * near_) sit(onSeat(f, 1, i), {Extras::ASTRIDE, Extras::ASTRIDE, 0}, C, v.eye);
       }
       for (int g = 0; g < 2; g++) burn(crownBulb[g], mAt(fair::SWING, f.spin[0]), show(t + 5, g, 2), a - 4), burn(merryBulb[g], mAt(fair::CAROUSEL, -f.spin[1]), show(t + 5, g, 2), c - 6);
       for (int g = 0; g < 3; g++) burn(arch[g], mTrans(fair::ARCH), show(t + 9, g, 3), len(v.eye - fair::ARCH) - 5);
@@ -88607,7 +88807,6 @@ static Hud hud;
 //      gMap, turned and scaled on the GPU. The radar is a round window onto it,
 //      the big map the same drawing with names, a legend and a pin.
 // ============================================================================
-#include <future>
 
 static const char *VS_PLAN = R"GLSL(
 layout(location=0) in vec2 aP; layout(location=1) in vec2 aN; layout(location=2) in vec3 aW; layout(location=3) in vec4 aC; uniform vec2 uX,uY,uO,uScr; uniform float uPpm; out vec4 vC;
@@ -91496,11 +91695,13 @@ struct Game {
     missions.draw(b, s, v);
     fairground.draw(s, v);
     crunch.draw(s, v);
+    if (also) also();
     fx.emitQuads(v, s);
     R.render(v, s.pos + vec3{0, .8f, 0}, terrainY(v.eye.x, v.eye.z), fb, pw, ph);
     if (!plain) front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);
   }
-  bool plain = false;  // the picture without anything written on it, for the tests
+  bool plain = false;               // the picture without anything written on it, for the tests
+  std::function<void()> also;  // and what they put into it
 };
 static Game game;
 

@@ -2,7 +2,8 @@
 # Plays the real game code by script on Linux: no window, no sound, no graphics card. Builds when something changed (a minute and a half on four cores), then runs a test in seconds.
 #   bash tools/lab/lab.sh <test> [arguments]        tests: see lab.cpp         LAB_O=0|1|2 optimisation (1)   LAB_F=-fsanitize=address,undefined   LAB_B=1 build only
 #   Pictures (Mesa draws them, some seconds each) go to work/lab-pics or LAB_PICS; LAB_SIZE=1280x720; LAB_ES=1 through OpenGL ES as on a phone
-# Ends with an error when the compiler complains. What is changed while it builds is built the next time. May be called several times at once.
+# Ends with an error when the compiler complains. What is changed while it builds is built the next time. May be called several times at once, also from several worktrees:
+# no more than two of them build at the same time, or nobody gets anywhere.
 set -e -o pipefail; cd "$(dirname "$0")/../.."; O="${LAB_O:-1}"; B="work/lab-$O${LAB_F:+-x}"; mkdir -p "$B"
 C="-O$O -march=x86-64-v3 $LAB_F"; F="-std=c++17 $C -DGRIDLOCK_LAB -Iwindows"; L="$(dirname "$(readlink -f "$(command -v clang++)")")"
 old() { local t="$1" f; shift; [ -f "$t" ] || return 0; for f in "$@"; do [ "$f" -nt "$t" ] && return 0; done; return 1; }
@@ -21,9 +22,10 @@ exec 9> "$B/lock"; flock 9      # whoever comes while another one builds waits f
 if old "$B/platform.o" android/platform.cpp android/truetype.inc shared/painter.inc shared/lettering.inc $S; then clang++ $F -c android/platform.cpp -o "$B/platform.o"; fi
 if old "$B/es.o" android/es.cpp $S; then clang++ $F -c android/es.cpp -o "$B/es.o"; fi
 if old "$B/lab" gridlock.cpp tools/lab/*.cpp tools/lab/*.inc "$B/platform.o" "$B/es.o" $S; then
+  exec 8> "/tmp/gridlock-build.1"; flock -n 8 || { exec 8> "/tmp/gridlock-build.2"; flock 8; }
   echo "building ..." >&2; touch "$B/begun"
   if [ -z "$LAB_F" ] && [ "$O" != 0 ] && [ -x "$L/opt" ] && [ -x "$L/llvm-split" ] && [ -x "$L/ld.lld" ]; then dealt; else whole; fi
-  touch -r "$B/begun" "$B/lab.new"; mv "$B/lab.new" "$B/lab"
+  touch -r "$B/begun" "$B/lab.new"; mv "$B/lab.new" "$B/lab"; exec 8>&-
 fi
 exec 9>&-
 [ -z "$LAB_B" ] || exit 0
