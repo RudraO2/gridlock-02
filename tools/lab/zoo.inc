@@ -118,17 +118,17 @@ static ZooDay zooDay(vec3 at, float hour, float minutes, bool talk = false, cons
   for (float &v : o.doing) v /= std::max(1, seen_);
   o.road /= std::max(1, seen_);
   o.fled = fauna.fled;
-  double t0 = gwNow();
+  double t0 = busy();
   for (int k = 0; k < 1200; k++) fauna.step(DT);
-  o.ms = (float)(gwNow() - t0) / 1200 * 1000;
+  o.ms = (float)(busy() - t0) / 1200 * 1000;
   static Snap crowd;  // the dearest picture there can be: ten of them close by, the others behind
   crowd = Snap(), crowd.pos = hero.p;
   const vec3 e = hero.p + vec3{0, 1.6f, 0};
   for (int i = 0; i < BEAST_N; i++) crowd.beast[i] = stood(i % 3 ? AN_CAT : AN_DOG, hero.p + vec3{i < 10 ? 2.5f + i * .3f : 8.f + i, 0, (i % 5 - 2) * .8f}, i, BP_GO, i, i, .6f, i * .1f), crowd.beast[i].id = (int16_t)i;
   const View v = from(e, e + vec3{4, -.8f, 0});
-  t0 = gwNow();
+  t0 = busy();
   for (int k = 0; k < 60; k++) R.moving.clear(), fauna.draw(crowd, v);
-  o.msMost = (float)(gwNow() - t0) / 60 * 1000;
+  o.msMost = (float)(busy() - t0) / 60 * 1000;
   R.moving.clear(), R.insts.clear(), R.halos.clear();
   return o;
 }

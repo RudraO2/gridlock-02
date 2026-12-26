@@ -104,17 +104,17 @@ static Burnt burnDown(vec3 at, float wet, int bottles, float limit) {
       measured = true, keep = fires;
       const auto marks = fx.marks;
       const auto hearth = fx.hearth;
-      double t0 = gwNow();
+      double t0 = busy();
       for (int k = 0; k < 240; k++) fires.step(DT);
-      o.tick = (float)(gwNow() - t0) / 240 * 1000;
+      o.tick = (float)(busy() - t0) / 240 * 1000;
       fires = keep, fx.marks = marks, fx.hearth = hearth;
       static Snap now;
       now = Snap(), now.t = gTime, now.pos = at;
       for (int k = 0; k < 90; k++) fx.step(now, 1 / 60.f);
       const View v = from(at + vec3{14, 5, 14}, at);
-      t0 = gwNow();
+      t0 = busy();
       for (int k = 0; k < 40; k++) fx.emitQuads(v, now);
-      o.quads = (float)(gwNow() - t0) / 40 * 1000;
+      o.quads = (float)(busy() - t0) / 40 * 1000;
       o.parts = (int)fx.ps.size();
       if (getenv("LAB_SAY")) printf("%d burn: %.4f ms a tick, %.3f ms a picture, %d particles, %d quads\n", fires.burning, o.tick, o.quads, o.parts, (int)R.parts.size() / 6);
     }

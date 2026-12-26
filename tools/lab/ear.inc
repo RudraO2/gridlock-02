@@ -101,7 +101,7 @@ static void hearStreet() {
 }
 // Places that can be heard. First each kind by itself, at its open door and through the wall, then three streets in the evening: how far a place stands out from the street
 // around it, near its door and twenty metres on.
-static const char *VENUE_NAME[VE_N] = {"blues", "house", "latin", "kitchen", "laundry", "arcade", "grill", "sign"};
+static const char *VENUE_NAME[VE_N] = {"blues", "house", "latin", "kitchen", "laundry", "arcade", "grill", "sign", "organ"};
 static float rms(const std::vector<float> &v) {
   double q = 0;
   for (float x : v) q += x * x;

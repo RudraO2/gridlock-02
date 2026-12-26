@@ -4,9 +4,9 @@
 
 ## The lab in five lines
 ```sh
-LAB_B=1 bash tools/lab/lab.sh                  # build only, 3 to 5 minutes; look for "error" in what it says
+LAB_B=1 bash tools/lab/lab.sh                  # build only, a minute and a half on four cores; ends with an error if there is one
 bash tools/lab/lab.sh                          # without a word: all tests with what they take
-bash tools/lab/lab.sh suite [parts]            # everything against its limits, 3 minutes; each part in a game of its own
+bash tools/lab/lab.sh suite [parts]            # everything against its limits, a minute and a half; each part in a game of its own, side by side
 LAB_PICS=work/now bash tools/lab/lab.sh tour 22 1   # pictures from the player's camera, at 22:00 in rain
 GRIDLOCK_ROOT="$PWD" work/lab-1/lab drive      # the built program itself; copy it first if you go on building
 ```
@@ -25,7 +25,8 @@ A test plays the real game: `run(seconds)` ticks it, `play(seconds)` also makes 
 | `lab/ear.inc` | sound: `lab hear-guns hear-car hear-street hear-venues hear-trouble hear-hits` record the game's own mixer as WAV, `lab/hear.py` draws and measures it |
 | `lab/fire.inc` | fire: `lab burn [hour] [scene] [rain]` how a fire develops, six pictures each: 0 a bottle on the lawn, 1 among rubbish bags, 2 a leaking car and the trail behind it, 3 a row of parked cars, 4 at the foot of a tree, 5 at a newsstand, 6 under an awning; `lab singe [hour]` somebody whose clothes burn. The limits are in `suite fire` |
 | `lab/rules.inc` | what a deed and a job do with the stars: `lab rules` prints how fast stars fall, which jobs can be begun, what is allowed in them, the spray shop, who of the police goes home; `lab stars` takes pictures of the corner of the screen, `lab keys` of the lists of keys for keyboard, gamepad and phone. The limits are in `suite rules` |
-| `lab/fair.inc` | the fair: `lab fair [hour]` rides all three rides and takes pictures from the gate and with every camera; the part `fair` of the suite holds fares, heights, speeds, seats and what happens under the chairs |
+| `lab/crowd.inc` | how many people are about: `lab crowds` counts them at eleven places and five hours; `follow()` walks beside everybody for some seconds and finds jumps |
+| `lab/fair.inc` | the fair: `lab fair [hour]` rides all three rides and takes pictures from the gate and with every camera, `lab fairfolk [hour]` looks at the visitors one by one, `lab fairclose` watches the place empty when it shuts; the part `fair` of the suite holds fares, heights, speeds, seats, visitors by the hour, closing time, food and balloons |
 | `lab/craft.inc` | boats, helicopter, parachute: `lab boats`, `lab flight`, `lab voyage`, `lab work`, `lab chases`, `lab bounds` measure; `lab crafts [hour] [name]`, `lab wakes [hour]`, `lab riverlaw [hour]`, `lab workshow [hour]`, `lab jump [hour]`, `lab crafthands` take pictures; `lab shoals x0 x1 z0 z1 step` draws where the water is open. The limits are in `suite craft` |
 | `dev/` | everyday helpers. `ready.sh`: makes a fresh machine ready. `commit.sh "message" files`: checks exactly what is staged, commits with the owner's identity, pushes to the branch one is on (never main). `ed.py patch.py`: exact replacements in `gridlock.cpp`, all or nothing. `hunks.py regex`: stages only matching hunks. `runs.sh [sha]`: what GitHub's machines say. `sheet.py`, `crop.py`: contact sheets and enlarged details of the lab's pictures (Pillow) |
 | `phone/` | `phone.sh`: runs the Android app itself on Linux against a small stand-in of Android and treats it like the real one does (upright start, turning, pause, screen taken away, headphones, gamepad, closing); `phone.sh govern`: how the resolution settles on made-up phones. `emulator.sh`: starts the finished package in a real Android on GitHub's machines |

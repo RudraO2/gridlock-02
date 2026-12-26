@@ -1,6 +1,12 @@
 // The tests. Each one is a function that sets a scene, presses keys as a player would and prints what came of it.
 namespace lab {
 static const float KMH = 3.6f, RAD = PI / 180;
+// Seconds this thread has worked. What other programs do meanwhile does not count, so whatever is measured with it may run beside them.
+static double busy() {
+  timespec t;
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+  return t.tv_sec + t.tv_nsec * 1e-9;
+}
 
 // ---- setting the scene ----------------------------------------------------------
 static void quiet() {  // nobody about but the player; it is a dry day

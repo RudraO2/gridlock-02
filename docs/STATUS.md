@@ -22,14 +22,15 @@ How to work: `AGENTS.md`. How to test: `tools/README.md`.
 | Sound | guns, blasts, hits, engines, boats, helicopter, animals, the places of the city (bars, clubs, stadium, bells), recorded doors and tyres | `tools/lab/ear.inc`, `tools/sound` |
 | Android | the whole game: touch, gamepad, pause, sound; starts in a real Android 14 on every push | `reports/mobile.md` |
 | Animals, fire | 18 kinds, by place and hour, from cats in the streets to a bear in the hills; fire that spreads by what burns | `reports/wild.md` |
-| Events | the Clifftop Fair above the Hudson: big wheel, flying chairs, carousel, all to ride; the Mud Bowl beside it waits for its derby | `reports/events.md` |
+| Events | the Clifftop Fair above the Hudson: big wheel, flying chairs, carousel, all to ride, food to buy, two hundred visitors in the evening; the Mud Bowl beside it waits for its derby | `reports/events.md` |
+| People | the streets fill and empty with the hour, quiet between two and five at night; near ones talk, shop and call the police, far ones run from a shot too | `reports/world.md`, `lab crowds` |
 | Land | a mountain with a road, a lake, woods, places to find; from the air a city that goes on beyond the map | `reports/wild.md`, `reports/gfx_city.md` 12 |
 | Speed | far people and cars on several cores, tiles sent in slices, cheaper shadows; processor limits in the suite | `reports/gfx_speed.md` |
 
 The Mac: nobody has built the game there since the work on Windows and Android began.
 
 ## How it is kept whole
-- `bash tools/lab/lab.sh suite` plays every system of the game by script and holds what comes out against limits, about 930 of them. GitHub does the same on every push, builds the Windows game and the app, and starts the app in Android.
+- `bash tools/lab/lab.sh suite` plays every system of the game by script and holds what comes out against limits, about 980 of them. GitHub does the same on every push, builds the Windows game and the app, and starts the app in Android.
 - `bash tools/lab/lab.sh` without a word lists all tests. `tour` shows the game as a player sees it, `see` takes pictures of places, `film <job>` of every stage of a job.
 - A limit says what the game is meant to be. If a change breaks one, either the change is wrong or the aim has moved, and then the limit is changed on purpose, with a reason.
 
@@ -37,7 +38,7 @@ The Mac: nobody has built the game there since the work on Windows and Android b
 In this order, unless a look at the game says otherwise. Small enough for one commit each, unless marked (large).
 
 **First: the owner's wishes of 25 December**
-1. (large) *Events of different kinds all over the map*, each with vehicles made for it: the fair with its derby, a drag race at night, motocross, fireworks, balloons, a rally, and one or two in a small desert. Table, order and state: `reports/events.md`. Main missions come later.
+1. (large) *Events of different kinds all over the map*, each with vehicles made for it. The fair is built, next is its derby. Then a drag race at night, motocross, fireworks, balloons, a rally, and one or two in a small desert. Table, order and state: `reports/events.md`. Main missions come later.
 2. *Twelve effects everywhere*, realistic and still quick, on the phone as well: grain, relief, matt and shiny parts, shade in corners, soft shadows, light through thin things, mirrors in water, light patterns on the bed of the water, bright rims, dusty air, glow, film-like tones. Which of them exist and where they are missing stands in `GRAPHICS.md`.
 
 **Open ends of what was built last**
@@ -45,6 +46,7 @@ In this order, unless a look at the game says otherwise. Small enough for one co
 4. A waterfall for the Falls Trail beside the lake; now it leads to a steep stream bed without water.
 5. The mountain, the wood and the lake at LOW and HIGH have not been looked at closely; a part "land" for the suite (heights of picture and feet, the drive up, the leap).
 6. Queens from the air has plain streets without markings and cars.
+6a. The old lawns (`M_GRASS`: Palisade Heights, the park) are turquoise at night and show a woven pattern from thirty metres on, because their noise repeats every 53 cm. The ground of the hills (`M_LAND`) is the example. The piers have no people.
 
 **Money must be worth something** (large; the design with places and prices is in `reports/world.md`, parts B, C and E)
 7. A garage that keeps cars, a workshop that changes them (engine, brakes, armour, tyres, colour, horn), homes to buy, clothes, shops to hold up, shift work, businesses. Today money buys guns, four vehicles and little else.

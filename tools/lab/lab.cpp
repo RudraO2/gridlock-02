@@ -18,6 +18,7 @@
 #include "fire.inc"
 #include "rules.inc"
 #include "land.inc"
+#include "crowd.inc"
 #include "fair.inc"
 #include "suite.inc"
 
@@ -96,7 +97,10 @@ static const struct Test {
     {"park", "", true, [](const Args &) { return park(), 0; }},
     {"tiers", "", true, [](const Args &) { return tiers(), 0; }},
     {"probe", "", true, [](const Args &) { return probe(), 0; }},
+    {"crowds", "", false, [](const Args &) { return crowds(), 0; }},
     {"fair", "[hour]", true, [](const Args &q) { return fairShow(q.num(2, 20.5f)), 0; }},
+    {"fairclose", "", false, [](const Args &) { return fairClose(), 0; }},
+    {"fairfolk", "[hour]", true, [](const Args &q) { return fairFolk(q.num(2, 20.5f)), 0; }},
     // animals
     {"zoo", "[hour]", true, [](const Args &q) { return zoo_(q.num(2, 15)), 0; }},
     {"zoowatch", "[x] [z] [hour] [minutes] [pictures]", true, [](const Args &q) { return zooWatch({q.num(2, -190), 0, q.num(3, 1)}, q.num(4, 15), q.num(5, 3), q.whole(6, 8)), 0; }},

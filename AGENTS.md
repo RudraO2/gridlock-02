@@ -7,7 +7,7 @@ An open-world crime, driving and skating game set in New York in 2002, in one C+
 ```sh
 B=ccr-6219c4dc-81r04n; git fetch origin $B && (git switch $B 2>/dev/null || git switch -c $B FETCH_HEAD)
 bash tools/dev/ready.sh                               # a new machine: compiler, Mesa, shader compiler; two minutes
-LAB_B=1 bash tools/lab/lab.sh > work/build.log 2>&1 & # the lab, 3 to 5 minutes; meanwhile read
+LAB_B=1 bash tools/lab/lab.sh > work/build.log 2>&1 & # the lab, a minute and a half on four cores; meanwhile read
 ```
 Read in this order: this file, `docs/STATUS.md` (what is done and what comes next), the report of your area in `docs/reports/` (the box at its top says what is built; what follows is often the older study), `tools/README.md` for the lab.
 
@@ -51,10 +51,11 @@ A full GTA-style game with original content that looks great and still runs well
 - Shaders: `python3 tools/shaders/glsl_check.py gridlock.cpp` (needs `glslc`). `LAB_GLSL=gridlock.cpp` lets the lab take the shader texts from the file, so that a change of a shader needs no build.
 
 ## Traps, each of them met
-- The lab builds for 3 to 5 minutes: start it in the background, one build at a time, and do not touch `gridlock.cpp` or `tools/lab/*` meanwhile, or the change is taken for built. It ends without an error code even when the compiler complained: look for `error` in what it wrote.
+- One build of the lab at a time. It deals the one big file out to all cores (`tools/lab/lab.sh`, `dealt`); without the packages `llvm` and `lld` it falls back to one core and takes four minutes. What is changed while it builds is built the next time.
 - `run()` in a test only ticks, `play()` also makes the pictures' snapshots. After `run()` things are drawn at old places.
 - A test that sets `alone` or `dummy` puts them back, or the next one breaks.
-- Processor limits (`suite cost`) break when something else is running on the machine. Repeat them when it is quiet.
+- Processor limits (`suite cost`) break when something else is running on the machine, so the suite plays `sound` and `cost` alone at the end and all other parts side by side. Repeat them when it is quiet. Short pieces of work are timed with `busy()`, which others cannot disturb.
+- What somebody does at one single moment is chance: a limit on people takes the mean of many moments (`doing()` in `tools/lab/fair.inc`).
 - In a scene for `lab see` a height with `~` is above the ground, without it above the sea. Yaw 0 looks along +x, 90 along +z (south).
 - `//` in the middle of a long line of shader text swallows the rest of the line; `glsl_check.py` finds it.
 - "Not a car" does not mean motorcycle: `VehSpec::two()`, `boat()`, `heli()`, `craft()` say what one is.

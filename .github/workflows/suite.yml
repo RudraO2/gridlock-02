@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: tools
-        run: sudo apt-get update -q && sudo apt-get install -y -q clang libegl1 libgl1-mesa-dri fonts-liberation fonts-dejavu
+        run: sudo apt-get update -q && sudo apt-get install -y -q clang llvm lld libegl1 libgl1-mesa-dri fonts-liberation fonts-dejavu
       - name: play
         run: |
           mkdir -p work/lab-pics; export LAB_O=2 LAB_SLOW=2 LAB_SEE=1 LAB_SIZE=960x540

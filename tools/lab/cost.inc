@@ -76,7 +76,7 @@ struct Place {
 static const Place PLACES[] = {{"skate", {-66, 0, 1}, 0, 17, 0, -1},          {"midtown", {611, 0, 330}, -90, 19.6f, 0, -1}, {"times", {497, 0, 352}, -96, 21.5f, 0, -1}, {"turtle", {1712, 0, 3}, 0, 15, 0, -1},
                                {"parkave", {1136, 0, 262}, -90, 13, 0, -1},   {"cpark", {505, 0, -1040}, -70, 16, 0, -1},    {"drive", {796, 0, 640}, -90, 16, 0, VK_CAB},   {"drivenight", {620, 0, 700}, -90, 21.5f, 0, VK_SEDAN},
                                {"rainday", {-66, 0, 1}, 0, 15, 1, -1},        {"raintimes", {497, 0, 352}, -96, 21.5f, 1, -1}, {"river", {-268, 0, 330}, 180, 18.7f, 0, -1},
-                               {"quay", {-690, 0, -270}, 180, 15, 0, -1},     {"wood", {-2700, 0, -900}, 200, 15, 0, -1},     {"lake", {-2262, 0, 262}, 190, 15, 0, -1},      {"rim", {-2596, 0, -34}, 25, 15, 0, -1},       {"uphill", {-2447, 0, -264}, 85, 15, 0, VK_SEDAN},
+                               {"quay", {-690, 0, -270}, 180, 15, 0, -1},     {"fair", {-1489, 40, 500}, -90, 20.5f, 0, -1},  {"fairlane", {-1484, 40, 489}, 0, 20.5f, 0, -1},  {"wood", {-2700, 0, -900}, 200, 15, 0, -1},     {"lake", {-2262, 0, 262}, 190, 15, 0, -1},      {"rim", {-2596, 0, -34}, 25, 15, 0, -1},       {"uphill", {-2447, 0, -264}, 85, 15, 0, VK_SEDAN},
                                {"aloft", {616, 240, 1000}, 90, 15, 0, VK_HELI}, {"aloftnorth", {616, 200, 900}, -90, 15, 0, VK_HELI}, {"aloftnight", {616, 240, 1000}, 90, 22, 0, VK_HELI}};
 // Puts the player into a street that lives: people, traffic, light and weather of the place.
 static void goTo(const Place &p) {
@@ -91,7 +91,7 @@ static void goTo(const Place &p) {
     key(K_UP, true);
     (void)i;
   } else
-    player.toFoot({p.at.x, W.ground(p.at.x, p.at.z, 5).y, p.at.z}, p.yaw * RAD);
+    player.toFoot({p.at.x, W.ground(p.at.x, p.at.z, p.at.y + 5).y, p.at.z}, p.yaw * RAD);
   player.board = false;
   gEnv.hour = p.hour;
   gEnv.rain = gEnv.wet = gEnv.rate = p.rain;

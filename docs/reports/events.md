@@ -1,6 +1,6 @@
 # Events all over the map
 
-> **What is built (25 December 2026):** the CLIFFTOP FAIR on the edge of the Palisades (x -1575 to -1386, z 406 to 752, 40 m above the river): a big wheel, flying chairs and a carousel that one can ride, stalls, strings of lamps, a parking field, and THE MUD BOWL, an arena with two stands, ruts and puddles. Still to come there: the derby in the bowl. Everything below "The fair" is design.
+> **What is built (25 December 2026):** the CLIFFTOP FAIR on the edge of the Palisades (x -1575 to -1386, z 406 to 752, 40 m above the river): a big wheel, flying chairs and a carousel that one can ride, stalls that sell and play, strings of lamps, up to two hundred visitors with balloons, bears and candy floss, an organ, a place on the map, a parking field, and THE MUD BOWL, an arena with two stands, ruts and puddles. Still to come there: the derby in the bowl. Everything below "The fair" is design.
 
 The owner's wish: things going on everywhere, **of different kinds**, with vehicles made for them. The desert race was only an example of one or two of them, not the subject. Main missions come later.
 
@@ -9,7 +9,7 @@ One table in the game holds every event: place, name, hours, what the weather do
 
 | | Event | Where | Hours | State |
 |---|---|---|---|---|
-| A | The fair: rides, food, games | Clifftop, Palisade Heights | 12 noon to 1:30 at night | rides, lamps, seats built; games to come |
+| A | The fair: rides, food, games | Clifftop, Palisade Heights | 12 noon to 1:30 at night | built; the games can be watched, not yet played by himself |
 | B | CRUNCH NIGHT: a demolition derby with bangers, to watch or to drive in | The Mud Bowl | 18 to 1 | the arena stands |
 | C | Drag race between lights, a meeting of show cars | River Road under the cliff; a parking deck | 22 to 4; 20 to 2 | design |
 | D | Motocross with riders and people at the fence | the quarry | 10 to 18, not in rain | track and jumps exist |
@@ -29,7 +29,21 @@ One table in the game holds every event: place, name, hours, what the weather do
 
 **The bowl.** Mud is a number per vertex of the land (`vC.b`). Pairs of wheel tracks run along slow curves, water stands in the hollows, and there the pass for mirrors on the ground runs as well: the stand and the lamps are upside down in the puddles.
 
+**The visitors** are the people of the streets (`Life`), not a crowd of their own: the fair adds lanes (`WalkNet::FAIR`) that lead over the street into the town, places to stop (a counter at each stall, the fences of the rides) and clothes. What comes of it:
+- Their number follows `crowd(hour, rain)`: a few at noon, two hundred in the evening, half in the rain. At closing time whoever sits or plays gets up and takes the shortest way out (`WalkNet::home`); sellers go as soon as nobody looks.
+- They carry what they bought: candy floss, a cup, something to eat, a balloon, a bear. After a shot the balloons rise and drift off with the wind.
+- Sellers cook, call and hand things over, between their counter and their goods (`fair::keeper`; the man at the duck pond once stood in the water); at every ride somebody takes the money. Food costs him $3 and does him good.
+- Seen from the big wheel they are all still there: people are kept up to 95 m below him, which also filled the streets below a helicopter.
+
+**The map** knows it by the table `HAPPENING[]`: name, place, hours, mark. When it is shut the mark is grey. The next events are rows of this table.
+
+**Sound.** The carousel has an organ that plays a waltz of its own, the grills hiss, the crowd murmurs, whoever sits in the chairs cheers.
+
+**From afar** the bulbs of the wheel grow with the distance, so that it shines across the river as such wheels do: seen from the piers of Manhattan.
+
 **Money.** $5, $4 and $3 a ride. Nobody is let on with the police behind him.
+
+**Mistakes found on the way,** each with a limit in the suite now: tables of the sound and the traffic had 12 rows for 14 districts, so the hills and the lake read past their end; far figures had a way to run from danger that nobody ever set, so after a shot in a full street only the nearest thirty metres fled; a grenade among far figures hurt nobody; at corners far figures jumped by up to two metres and turned at once; the number of people did not follow the hour while he stood still.
 
 ## G. The small desert (design, not built)
 **Where.** South of Palisade Heights, on the far side of the noise wall: x -2700 to -1260, z 1200 to 2480 (9 by 8 tiles of 160 m). The skyline of Manhattan stands across the river in the east, Knuckle Mountain in the north-west. The way there: Palisade Avenue (x -1560) goes on south from Edgewater Street, 13 m east of the quarry, through the woods and a gap in the wall.

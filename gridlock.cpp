@@ -4844,26 +4844,52 @@ struct Atlas {  // pages of a texture array. A UV's page is the whole part of it
   static constexpr size_t BYTES = (size_t)N * N * 4;
   std::vector<uint8_t *> page;
   std::vector<CGContextRef> ctx;
-  int cx = 4, cy = 4, rowH = 0;
+  struct Step {
+    int x, y, w;
+  };
+  std::vector<std::vector<Step>> edge;  // of each page: how far up it is full, from left to right
+  int pages = 0;
+  double used = 0;  // pixels painted, for whoever asks how well they are packed
   void turn() {
     page.push_back((uint8_t *)mmap(nullptr, BYTES, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0));
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
     ctx.push_back(CGBitmapContextCreate(page.back(), N, N, 8, N * 4, cs, kCGImageAlphaPremultipliedLast));
     CGColorSpaceRelease(cs);
-    cx = cy = 4;
-    rowH = 0;
+    edge.push_back({{0, 0, N}});
+    pages++;
   }
   void begin() { turn(); }
-  // Paints a w x h pixel picture (at most 2040 each way) and returns its UVs as (left, bottom, right, top). Similar heights in a row pack best.
-  vec4 add(int w, int h, const std::function<void(Paint &)> &fn) {
-    if (cx + w + 4 > N) {
-      cx = 4;
-      cy += rowH + 8;
-      rowH = 0;
+  int room() const {  // rows left on the newest page, all across it
+    int top = 0;
+    for (const Step &s : edge.back()) top = std::max(top, s.y);
+    return N - 8 - top;
+  }
+  // Finds the lowest place for w x h on one page and takes it.
+  static bool take(std::vector<Step> &e, int w, int h, int &x, int &y) {
+    y = N;
+    for (size_t i = 0; i < e.size() && e[i].x + w <= N; i++) {
+      int top = 0;
+      for (size_t k = i; k < e.size() && e[k].x < e[i].x + w; k++) top = std::max(top, e[k].y);
+      if (top + h <= N && top < y) x = e[i].x, y = top;
     }
-    if (cy + h + 4 > N) turn();
-    CGContextRef g = ctx.back();
-    float pg = (float)page.size() - 1;
+    if (y == N) return false;
+    std::vector<Step> o;
+    for (const Step &s : e) {  // what it covers is as high as itself now
+      if (s.x < x) o.push_back({s.x, s.y, std::min(s.w, x - s.x)});
+      if (s.x <= x && x < s.x + s.w) o.push_back({x, y + h, w});
+      if (const int a = std::max(s.x, x + w), b = s.x + s.w; a < b) o.push_back({a, s.y, b - a});
+    }
+    e = o;
+    return true;
+  }
+  // Paints a w x h pixel picture (at most 2040 each way) and returns its UVs as (left, bottom, right, top). It goes to the first page that has room, eight pixels away from its neighbours.
+  vec4 add(int w, int h, const std::function<void(Paint &)> &fn) {
+    int cx = 0, cy = 0, k = 0;
+    while (!take(edge[k], w + 8, h + 8, cx, cy))
+      if (++k == (int)page.size()) turn();
+    cx += 4, cy += 4, used += (double)w * h;
+    CGContextRef g = ctx[k];
+    const float pg = (float)k;
     CGContextSaveGState(g);
     CGContextTranslateCTM(g, cx, cy);
     CGContextClipToRect(g, CGRectMake(0, 0, w, h));
@@ -4871,10 +4897,7 @@ struct Atlas {  // pages of a texture array. A UV's page is the whole part of it
     fn(p);
     CGContextRestoreGState(g);
     float o = .5f;
-    vec4 r{pg + (cx + o) / N, (N - cy - o) / N, pg + (cx + w - o) / N, (N - cy - h + o) / N};
-    cx += w + 8;
-    rowH = std::max(rowH, h);
-    return r;
+    return {pg + (cx + o) / N, (N - cy - o) / N, pg + (cx + w - o) / N, (N - cy - h + o) / N};
   }
   void finish() {
     glGenTextures(1, &R.atlas);
@@ -4901,8 +4924,7 @@ struct Atlas {  // pages of a texture array. A UV's page is the whole part of it
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameterf(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY_EXT, 16);
-    page.clear();
-    ctx.clear();
+    page.clear(), ctx.clear(), edge.clear();
     page.shrink_to_fit();
   }
 };
@@ -6073,9 +6095,11 @@ enum Special {
   BK_PARK,
   BK_HELMSLEY
 };
-enum District { DS_HELLS, DS_THEATER, DS_GARMENT, DS_MIDTOWN, DS_EAST, DS_TURTLE, DS_UPPER, DS_PIERS, DS_PARK, DS_JERSEY, DS_BRIDGE, DS_RIVER, DS_HILLS, DS_LAKE };
+enum District { DS_HELLS, DS_THEATER, DS_GARMENT, DS_MIDTOWN, DS_EAST, DS_TURTLE, DS_UPPER, DS_PIERS, DS_PARK, DS_JERSEY, DS_BRIDGE, DS_RIVER, DS_HILLS, DS_LAKE, DS_N };
 static const char *DS_NAME[] = {"HELL'S KITCHEN", "THEATER DISTRICT", "GARMENT DISTRICT",     "MIDTOWN",       "MIDTOWN EAST", "TURTLE BAY", "UPPER SIDE",
                                 "HUDSON PIERS",   "CENTRAL PARK",     "PALISADE HEIGHTS, NJ", "HUDSON BRIDGE", "HUDSON RIVER", "KNUCKLE MOUNTAIN", "LAKE WANNAGO"};
+static_assert(sizeof DS_NAME / sizeof *DS_NAME == DS_N, "a name for every district");
+static const char *placeName(vec3 p);  // what one calls the place: its district, or something in it that has a name of its own
 typedef std::vector<vec2> Poly;  // convex, counter-clockwise seen from above with x right and z down the page (interior on the left of each edge in x,-z)
 struct Block {
   int id, i, n;
@@ -7609,7 +7633,12 @@ struct Woods {
 namespace fair {
 static const float Y = NJ_Y, X0 = -1575, X1 = NjLand::CX0, Z0 = 406.5f, Z1 = 752;  // its ground
 static inline bool in(float x, float z) { return x > X0 && x < X1 && z > Z0 && z < Z1; }
-static bool open(float h) { return h >= 12 || h < 1.5f; }
+static constexpr float FROM = 12, TO = 1.5f;  // from noon until half past one at night
+static bool open(float h) { return h >= FROM || h < TO; }
+static float crowd(float hour, float rain) {  // how many have come, 0 to 1: a few in the afternoon, most after work, hardly anybody in the rain
+  const float h = hour < 6 ? hour + 24 : hour;
+  return open(hour) ? smooth(11.5f, 14, h) * lerp(.55f, 1.f, smooth(16, 19, h)) * smooth(25.5f, 23.5f, h) * (1 - .65f * rain) : 0;
+}
 
 struct Box {
   float x, z, hx, hz;  // middle and half sizes
@@ -7706,13 +7735,16 @@ static const std::vector<Seat> &seats() {
 }
 
 // ---- the midway ----
-enum Trade { TR_DOGS, TR_CAKE, TR_FLOSS, TR_LEMON, TR_SAUSAGE, TR_BOTTLES, TR_RINGS, TR_DARTS, TR_DUCKS, TR_HOOPS, TR_TICKETS, TR_N };
+enum Trade { TR_DOGS, TR_CAKE, TR_FLOSS, TR_LEMON, TR_SAUSAGE, TR_BOTTLES, TR_RINGS, TR_DARTS, TR_DUCKS, TR_HOOPS, TR_TICKETS, TR_N, TR_BALLOONS = TR_N, TR_RIDE };  // the last two stand in the open and have no sign
+static bool food(int trade) { return trade >= TR_DOGS && trade <= TR_SAUSAGE; }
+static bool game(int trade) { return trade >= TR_BOTTLES && trade <= TR_HOOPS; }
 struct Stall {
   vec2 p;
   float yaw;  // its counter looks that way
   int trade;
   unsigned a, b;  // the stripes of its roof
 };
+static const char *const NAME = "CLIFFTOP FAIR";
 static const Stall STALL[] = {
     {{-1481.9f, 437}, PI, TR_TICKETS, 0xb8241c, 0xf0ead8},    {{-1496.1f, 437}, 0, TR_LEMON, 0xe8b820, 0xf6f2e4},      {{-1481.9f, 445.5f}, PI, TR_BOTTLES, 0x1f5fa8, 0xf0ead8},
     {{-1496.1f, 445.5f}, 0, TR_DOGS, 0xc8341c, 0xf2d27a},     {{-1481.9f, 454}, PI, TR_RINGS, 0x2a7a4a, 0xf0ead8},     {{-1496.1f, 454}, 0, TR_DARTS, 0x7a2a7a, 0xf0ead8},
@@ -7722,6 +7754,33 @@ static const Stall STALL[] = {
 static const vec3 ARCH{-1489, Y, 428}, HUB{-1409.5f, Y + 19.2f, 487.5f}, SWING{-1446, Y, 531}, CAROUSEL{-1489, Y, 519};  // the gate; the big wheel's axle; the chairs that fly; the horses
 static constexpr float WHEEL_R = 16.6f, RIM = 2.1f;  // RIM: from the middle to each of its two hoops. Whoever rides is seen from between them
 static const int TUBS = 16;
+static constexpr float SHELF = .06f;  // what a stall shows stands behind this line, metres before its middle, so that its keeper has room
+static vec3 keeper(const Stall &q) {  // where he stands: between his counter and his goods
+  const vec3 f = yawDir(q.yaw);
+  return vec3{q.p.x, Y, q.p.y} + f * .40f + vec3{-f.z, 0, f.x} * .2f;
+}
+static constexpr float FENCE[2] = {9.4f, 6.6f};  // how far out the fences of the chairs and the carousel stand; the way in is in the west
+struct Spot {
+  vec3 p;
+  float yaw;
+};
+static const Spot BALLOONS{{-1478.4f, Y, 505.4f}, -.64f};  // whoever sells them stands where the lanes part
+static const std::vector<Spot> &sights() {  // at the fences, where one leans and looks at the others going round
+  static const std::vector<Spot> s = [] {
+    std::vector<Spot> o;
+    auto round = [&](vec3 c, float r, std::initializer_list<float> at) {
+      for (float a : at) o.push_back({c + vec3{cosf(a), 0, sinf(a)} * (r + .55f), wrapPi(a + PI)});
+    };
+    round(SWING, FENCE[0], {-.95f, -.62f, -.30f, .02f, .36f, .72f, 2.2f, 2.5f}), round(CAROUSEL, FENCE[1], {-1.f, -.55f, -.1f, .3f, .75f, 2.4f});
+    for (float z : {-7.6f, -5.9f, 6.2f, 7.8f}) o.push_back({{HUB.x - 5.85f, Y, HUB.z + z}, 0});
+    return o;
+  }();
+  return s;
+}
+static const std::vector<Spot> &keepers() {  // who takes the money at the rides
+  static const std::vector<Spot> s = {{{HUB.x - 6.2f, Y, HUB.z + 2.35f}, -2.7f}, {SWING + vec3{cosf(PI - .1f), 0, sinf(PI - .1f)} * (FENCE[0] + .6f), 2.7f}, {CAROUSEL + vec3{cosf(PI - .14f), 0, sinf(PI - .14f)} * (FENCE[1] + .6f), 2.7f}};
+  return s;
+}
 struct Cord {
   vec3 a, b;
   float sag;
@@ -7788,6 +7847,7 @@ static float clear(float x, float z) {  // metres to the nearest thing that no t
   return d;
 }
 }  // namespace fair
+static const char *placeName(vec3 p) { return fair::in(p.x, p.z) && p.y < fair::Y + 60 ? fair::NAME : DS_NAME[districtAt(p)]; }
 
 // ============================================================================
 //  5. THE WORLD
@@ -8005,8 +8065,8 @@ struct Emitter {
 };  // 0 hydrant, 1 fountain, 2 steam, 3 food cart smoke, 4 plain fountain plume, 5 lantern, 6 street lamp bulb
 static const int EM_WINDOW = 7;  // and the free place in Sal's shop window, where Places puts what stands there just now
 static const int EM_AWNING = 8;  // a stretch of an awning, which a fire below it can reach
-// Places that can be heard: a door with a band behind it, a kitchen, the dryers of a laundry, an arcade; a food cart, a neon sign. EM_VENUE + kind is its door.
-enum VenueKind { VE_BLUES, VE_HOUSE, VE_LATIN, VE_KITCHEN, VE_LAUNDRY, VE_ARCADE, VE_GRILL, VE_SIGN, VE_N };
+// Places that can be heard: a door with a band behind it, a kitchen, the dryers of a laundry, an arcade; a food cart, a neon sign, the organ of a carousel. EM_VENUE + kind is its door.
+enum VenueKind { VE_BLUES, VE_HOUSE, VE_LATIN, VE_KITCHEN, VE_LAUNDRY, VE_ARCADE, VE_GRILL, VE_SIGN, VE_ORGAN, VE_N };
 static const int EM_VENUE = 20;
 static const vec2 SALS{-76, 41.6f};  // the front of her shop, behind her stall
 struct Shop {
@@ -8447,7 +8507,7 @@ struct Kit {
   void pack(void (Kit::*paint)(Sheet &)) {
     Sheet s;
     (this->*paint)(s);
-    s.layout(Atlas::N - 4 - gAtlas.cy - (gAtlas.cx > 4 ? gAtlas.rowH + 8 : 0));
+    s.layout(gAtlas.room());
     s.uv.resize(s.high.size());
     for (size_t i = 0; i <= s.high.size(); i++) {
       s.pass = (int)i;
@@ -28828,7 +28888,7 @@ struct Kit {
   }
 
   // ---- the fair ----  what of it stands on one tile; the plan is in namespace fair
-  enum FairSign { FS_ARCH, FS_BOWL, FS_NIGHT, FS_PITS, FS_RIDE, FS_PARK, FS_TRADE, FS_N = FS_TRADE + fair::TR_N };
+  enum FairSign { FS_ARCH, FS_BOWL, FS_NIGHT, FS_PITS, FS_RIDE, FS_PARK, FS_TRY, FS_TRADE, FS_MENU = FS_TRADE + fair::TR_N, FS_N = FS_MENU + fair::TR_SAUSAGE + 1 };
   inline static vec4 tFair[FS_N];
   static void paintFair() {
     Atlas &A = gAtlas;
@@ -28874,6 +28934,25 @@ struct Kit {
         p.all(T[i].bg), p.frame(T[i].fg, 4, 2.5f);
         p.text(T[i].s, T[i].font, 34, 170, 25, T[i].fg, 304);
       });
+    static const char *const MENU[][5][2] = {{{"CORN DOG", "3"}, {"FOOT LONG", "4.50"}, {"MYSTERY DOG", "2"}, {"MUSTARD", "FREE"}, {"KETCHUP", "IF YOU MUST"}},
+                                             {{"FUNNEL CAKE", "3"}, {"WITH SUGAR", "3"}, {"WITH MORE SUGAR", "3.50"}, {"APPLES ON TOP", "4.50"}, {"BIB", "1"}},
+                                             {{"PINK", "3"}, {"BLUE", "3"}, {"BOTH", "5.50"}, {"THE STICK", "FREE"}, {"REFUNDS", "NO"}},
+                                             {{"SMALL", "2"}, {"LARGE", "3"}, {"BUCKET", "5"}, {"A REAL LEMON", ".50"}, {"ICE", "FREE"}},
+                                             {{"SAUSAGE", "3"}, {"& PEPPERS", "3"}, {"& ONIONS", "3"}, {"THE WORKS", "4.50"}, {"NAPKINS", "TAKE SIX"}}};
+    static_assert(sizeof MENU / sizeof *MENU == fair::TR_SAUSAGE + 1, "a menu for whatever is sold to eat");
+    for (int i = 0; i <= fair::TR_SAUSAGE; i++)
+      tFair[FS_MENU + i] = A.add(288, 200, [&](Paint &p) {
+        p.all(0x1d2320), p.frame(0x8a6a44, 4, 8);
+        for (int l = 0; l < 5; l++) {
+          p.text(MENU[i][l][0], F_CHALK, 27, 20, 172 - l * 36.f, l ? 0xe8e4d8 : 0xf2d27a, 170, -1);
+          p.text(MENU[i][l][1], F_CHALK, 27, 268, 172 - l * 36.f, 0xf2d27a, 90, 1);
+        }
+      });
+    tFair[FS_TRY] = A.add(260, 124, [=](Paint &p) {
+      p.all(cream), p.frame(red, 4, 5);
+      p.text("3 TRIES  $1", F_IMPACT, 40, 130, 92, red, 230);
+      p.text("WIN ONCE: SMALL BEAR", F_HELV, 17, 130, 56, 0x17171a, 230), p.text("WIN THREE TIMES: BIG BEAR", F_HELV, 17, 130, 35, 0x17171a, 230), p.text("NO LEANING OVER", F_HELV, 13, 130, 16, red, 230);
+    });
   }
   struct Showground {
     Kit &k;
@@ -28950,6 +29029,8 @@ struct Kit {
       m.st = S(0x2a2c30, M_METAL, .5f);
       m.bbox({1.72f, 2.33f, -1.74f}, {1.785f, 2.89f, 1.74f}, 2);
       goods(m, s.trade, r);
+      if (fair::food(s.trade)) decal(m, {-1.21f, 1.32f, -.22f}, {0, 0, -1.5f}, {0, 1.04f, 0}, tFair[FS_MENU + s.trade], .05f);
+      if (fair::game(s.trade)) decal(m, {1.168f, .27f, .55f}, {0, 0, -1.1f}, {0, .525f, 0}, tFair[FS_TRY]);
       const vec3 f = yawDir(s.yaw);
       k.solid(SOL_BOX, p + f * 1.04f, {.13f, 0, 2.08f}, s.yaw, Y - .1f, Y + 1.03f, Y + 1.03f, SF_WOOD);
       k.solid(SOL_BOX, p - f * 1.26f, {.05f, 0, 2.08f}, s.yaw, Y - .1f, Y + 2.62f, Y + 2.62f, SF_WOOD);
@@ -28984,11 +29065,11 @@ struct Kit {
         case fair::TR_RINGS:
           prizes();
           for (int i = 0; i < 24; i++) {
-            const vec3 q{-.85f + (i % 4) * .30f, .55f + (i % 4) * .05f, -1.6f + (i / 4) * .62f};
+            const vec3 q{fair::SHELF - 1.08f + (i % 4) * .30f, .55f + (i % 4) * .05f, -1.6f + (i / 4) * .62f};
             m.st = S(i % 3 ? 0x2a6a3a : 0x8a2a1c, M_PLAIN, .15f);
             m.cyl(q, q + vec3{0, .24f, 0}, .045f, .045f, 8, false), m.cyl(q + vec3{0, .24f, 0}, q + vec3{0, .36f, 0}, .04f, .016f, 8);
           }
-          m.st = planks(0x7a5a38, .4f), m.bbox({-1.05f, 0, -1.85f}, {.35f, .55f, 1.85f}, 4);
+          m.st = planks(0x7a5a38, .4f), m.bbox({-1.21f, 0, -1.85f}, {fair::SHELF, .55f, 1.85f}, 4);
           break;
         case fair::TR_DARTS:
           for (int j = 0; j < 6; j++)
@@ -28999,11 +29080,11 @@ struct Kit {
             }
           break;
         case fair::TR_DUCKS:
-          m.st = S(0x2a6a9a, M_PLAIN, .5f), m.bbox({-.7f, 0, -1.6f}, {.45f, .72f, 1.6f}, 4);
-          m.st = S(0x3a8ab0, M_PLAIN, .06f), m.quad({-.62f, .725f, 1.52f}, {.37f, .725f, 1.52f}, {.37f, .725f, -1.52f}, {-.62f, .725f, -1.52f});
+          m.st = S(0x2a6a9a, M_PLAIN, .5f), m.bbox({fair::SHELF - 1.15f, 0, -1.6f}, {fair::SHELF, .72f, 1.6f}, 4);
+          m.st = S(0x3a8ab0, M_PLAIN, .06f), m.quad({fair::SHELF - 1.07f, .725f, 1.52f}, {fair::SHELF - .08f, .725f, 1.52f}, {fair::SHELF - .08f, .725f, -1.52f}, {fair::SHELF - 1.07f, .725f, -1.52f});
           m.st = S(0xf2c81c, M_PLAIN, .4f);
           for (int i = 0; i < 14; i++) {
-            const vec3 q{r.r(-.5f, .28f), .76f, -1.4f + i * .21f};
+            const vec3 q{fair::SHELF - .17f - r.f() * .78f, .76f, -1.4f + i * .21f};
             m.ball(q, {.085f, .055f, .06f}, 8, 5), m.ball(q + vec3{.06f, .075f, 0}, {.036f, .036f, .034f}, 7, 5);
           }
           prizes();
@@ -29018,7 +29099,7 @@ struct Kit {
             m.tube(o, .012f, 5);
           }
           m.st = S(0xc8641c, M_RUBBER, .8f);
-          for (int i = 0; i < 5; i++) m.ball({.55f, .20f, -1.2f + i * .5f}, {.12f, .12f, .12f}, 10, 7);
+          for (int i = 0; i < 5; i++) m.ball({fair::SHELF - .13f, .12f, -1.2f + i * .5f}, {.12f, .12f, .12f}, 10, 7);
           break;
         case fair::TR_TICKETS:
           m.st = S(0x24343a, M_METAL, .15f, 0, .8f);
@@ -29026,22 +29107,51 @@ struct Kit {
           break;
         default: {  // something to eat
           m.st = S(0xb8bcbe, M_METAL, .35f, 0, .8f), m.bbox({-1.18f, 0, -1.9f}, {-.55f, .92f, 1.9f}, 4);
-          const unsigned c = trade == fair::TR_FLOSS ? 0xf2a6c8 : trade == fair::TR_LEMON ? 0xf2dc3a : trade == fair::TR_CAKE ? 0xd89a4a : 0xa85a2a;
-          for (int i = 0; i < 9; i++) {
-            const vec3 q{.95f + (i % 2) * .16f, 1.05f, -1.75f + i * .3f + (i > 4 ? .9f : 0)};
-            m.st = S(c, trade == fair::TR_FLOSS ? M_CLOTH : M_PLAIN, trade == fair::TR_FLOSS ? .95f : .5f);
-            if (trade == fair::TR_FLOSS)
-              m.ball(q + vec3{0, .33f, 0}, {.13f, .17f, .13f}, 9, 7);
-            else if (trade == fair::TR_LEMON)
-              m.ball(q + vec3{0, .05f, 0}, {.05f, .045f, .045f}, 8, 5);
-            else
-              m.roundBox(q + vec3{0, .035f, 0}, {.10f, .035f, .045f}, .02f);
+          const float y = 1.03f;
+          if (trade == fair::TR_FLOSS) {  // on sticks, in a board with holes
+            m.st = planks(0xd8c8a0, .2f), m.bbox({.90f, y, -1.8f}, {1.20f, y + .07f, 1.8f});
+            for (int i = 0; i < 9; i++) {
+              const vec3 q{i & 1 ? 1.12f : .98f, y + .05f, -1.5f + i * .25f + (i > 4 ? .8f : 0)}, c = q + vec3{0, .33f, 0};
+              m.st = S(0xf4f0e6, M_PLAIN, .8f), m.cyl(q, q + vec3{0, .24f, 0}, .006f, .017f, 6, false);
+              m.st = S(i % 3 == 1 ? 0xa6d0f2 : 0xf2a6c8, M_CLOTH, 1);
+              m.ball(c, {.098f, .125f, .098f}, 12, 8), m.ball(c + vec3{.02f, -.075f, r.r(-.03f, .03f)}, {.075f, .07f, .08f}, 9, 6), m.ball(c + vec3{-.01f, .09f, r.r(-.03f, .03f)}, {.06f, .065f, .055f}, 9, 6);
+            }
+          } else if (trade == fair::TR_LEMON) {  // two heaps of lemons, cups one in the other, and the jar
+            m.st = S(0xf2dc3a, M_PLAIN, .45f);
+            for (float g : {-1.45f, 1.45f})
+              for (int n = 3; n > 0; n--)
+                for (int i = 0; i < n * n; i++) m.ball({1.05f + (i / n - (n - 1) * .5f) * .088f, y + .04f + (3 - n) * .066f, g + (i % n - (n - 1) * .5f) * .098f}, {.042f, .042f, .052f}, 8, 6);
+            for (int i = 0; i < 4; i++) {
+              const vec3 q{1.0f + (i & 1) * .1f, y, .72f + (i / 2) * .11f};
+              m.st = S(0xf6e23a, M_PLAIN, .6f), m.cyl(q, q + vec3{0, .24f + .05f * (i % 3), 0}, .034f, .042f, 10);
+            }
+            m.st = S(0xf4e48a, M_PLAIN, .05f), m.cyl({1.04f, y + .05f, -.7f}, {1.04f, y + .40f, -.7f}, .13f, .13f, 16);
+            m.st = S(0xc8ccce, M_METAL, .25f, 0, .9f), m.cyl({1.04f, y, -.7f}, {1.04f, y + .05f, -.7f}, .15f, .14f, 16), m.cyl({1.04f, y + .40f, -.7f}, {1.04f, y + .44f, -.7f}, .14f, .10f, 16);
+          } else if (trade == fair::TR_CAKE) {  // on paper plates, white with sugar
+            for (int i = 0; i < 7; i++) {
+              const vec3 q{i & 1 ? 1.13f : .98f, y, -1.6f + i * .3f + (i > 3 ? 1.1f : 0)};
+              m.st = S(0xf4f2ea, M_PLAIN, .8f), m.cyl(q, q + vec3{0, .014f, 0}, .09f, .125f, 14);
+              m.st = S(0xc98a3c, M_PLAIN, .7f), m.ball(q + vec3{0, .03f, 0}, {.10f, .026f, .10f}, 12, 5);
+              for (int a = 0; a < 6; a++) m.ball(q + vec3{cosf(a * 1.05f) * .06f, .042f, sinf(a * 1.05f) * .06f}, {.036f, .018f, .036f}, 6, 4);
+              m.st = S(0xf6f2ea, M_PLAIN, .95f), m.ball(q + vec3{0, .050f, 0}, {.066f, .014f, .066f}, 9, 4);
+            }
+          } else {  // in rows on a tray, with what goes on top of it
+            m.st = S(0xc8ccce, M_METAL, .3f, 0, .85f), m.bbox({.86f, y, -1.6f}, {1.22f, y + .02f, -.35f}), m.bbox({.86f, y, .55f}, {1.22f, y + .02f, 1.6f});
+            for (int i = 0; i < 12; i++) {
+              const vec3 q{1.04f, y + .045f, -1.5f + i * .17f + (i > 5 ? 1.15f : 0)};
+              if (trade == fair::TR_DOGS)
+                m.st = S(0xb87432, M_PLAIN, .75f), m.ball(q, {.095f, .030f, .030f}, 8, 6), m.st = S(0xe8d4a0, M_WOOD, .8f), m.cyl(q + vec3{.08f, 0, 0}, q + vec3{.18f, 0, 0}, .005f, .005f, 5);
+              else
+                m.st = S(0xd8a868, M_PLAIN, .8f), m.roundBox(q, {.105f, .024f, .042f}, .02f), m.st = S(0x9a3a1c, M_PLAIN, .3f), m.ball(q + vec3{0, .022f, 0}, {.115f, .020f, .020f}, 8, 5),
+                m.st = S(i & 1 ? 0x3a8a3a : 0xc83a24, M_PLAIN, .4f), m.ball(q + vec3{.02f, .038f, .012f}, {.06f, .008f, .012f}, 6, 4);
+            }
+            for (int i = 0; i < 4; i++) {
+              const vec3 q{1.12f, y, -.12f + i * .15f};
+              m.st = S(i & 1 ? 0xb8241c : 0xf2c21a, M_PLAIN, .3f), m.cyl(q, q + vec3{0, .13f, 0}, .028f, .028f, 9), m.cyl(q + vec3{0, .13f, 0}, q + vec3{0, .20f, 0}, .026f, .005f, 9);
+            }
           }
-          m.st = S(0x1c1c1e, M_PLAIN, .8f), m.bbox({-1.21f, 1.35f, -1.6f}, {-1.19f, 2.3f, -.3f}, 1);
-          m.st = S(0xf0ede4, M_PAINT, .8f);
-          for (int i = 0; i < 6; i++) m.bbox({-1.188f, 2.12f - i * .13f, -1.45f}, {-1.186f, 2.15f - i * .13f, -1.45f + r.r(.5f, 1.05f)}, 1);
           m.st = S(0xd8dcde, M_METAL, .3f, 0, .85f), m.cyl({-.9f, .92f, .9f}, {-.9f, 1.4f, .9f}, .22f, .22f, 14);
-          if (trade == fair::TR_DOGS || trade == fair::TR_SAUSAGE) k.emit.push_back({3, xform(m.X, {-.8f, 1.5f, -.2f})});
+          if (trade == fair::TR_DOGS || trade == fair::TR_SAUSAGE) k.emit.push_back({3, xform(m.X, {-.8f, 1.5f, -.2f})}), k.emit.push_back({EM_VENUE + VE_GRILL, xform(m.X, {.4f, 1.4f, 0})});
         }
       }
     }
@@ -29121,6 +29231,7 @@ struct Kit {
     // What stands still of the rides: the legs of the wheel, its stage, the fences. What turns is drawn by the shows.
     void rides() {
       MB m = k.mb();
+      if (fine && here(fair::CAROUSEL.x, fair::CAROUSEL.z)) k.emit.push_back({EM_VENUE + VE_ORGAN, fair::CAROUSEL + vec3{0, 5.8f, 0}});
       const vec3 h = fair::HUB;
       if (here(h.x, h.z)) {
         for (float s : {-1.f, 1.f}) {
@@ -29154,7 +29265,7 @@ struct Kit {
       for (const vec3 &c : {fair::SWING, fair::CAROUSEL}) {
         if (!here(c.x, c.z)) continue;
         const bool horses = c.x == fair::CAROUSEL.x;
-        const float R = horses ? 5.6f : 3.0f, F = horses ? 6.6f : 9.4f;
+        const float R = horses ? 5.6f : 3.0f, F = fair::FENCE[horses];
         m.st = planks(horses ? 0xb8241c : 0x1f5fa8, .1f), m.cyl({c.x, Y, c.z}, {c.x, Y + .3f, c.z}, R, R, fine ? 32 : 10);
         if (!fine) continue;
         k.solid(SOL_CYL, c, {R, 0, R}, 0, Y - .2f, Y + .3f, Y + .3f, SF_WOOD);
@@ -34785,7 +34896,7 @@ static Skel walkSkel(vec3 p, float yaw, float phase, float speed, float react, f
   return k;
 }
 // Wardrobe: a character type first, then colours and extras that suit it.
-enum Role { RL_ANY, RL_COP, RL_WORKER, RL_TOURIST, RL_COOK, RL_NURSE, RL_DOORMAN, RL_COURIER, RL_CLERK, RL_N };
+enum Role { RL_ANY, RL_COP, RL_WORKER, RL_TOURIST, RL_COOK, RL_NURSE, RL_DOORMAN, RL_COURIER, RL_CLERK, RL_SHOWMAN, RL_HAND };  // SHOWMAN: calls people to his stall at a fair. HAND: runs a ride there
 // ---- on a seat ----
 // For whoever is carried by what he sits on. In the frame of the seat: where one sits is the origin, +x ahead; the feet are where this kind of seat has room for them, the hands at what there is to hold.
 enum Sit { SIT_EASY, SIT_LEAN, SIT_CHAINS, SIT_ASTRIDE, SIT_N };  // on a bench; there, elbows on the knees; on a chair that hangs from chains; on a carved horse, hands round its pole
@@ -34924,6 +35035,32 @@ static Look roleLook(int role, Rng &r) {
       l.bagC = pk({0xc07a1c, 0x24262c, 0x8a2a26});
       l.wear = l.topT ? 0 : WR_SHORTS;
       break;
+    case RL_SHOWMAN:
+      l.topT = 2;
+      l.open = true;
+      l.top = pk({0xa8241c, 0x1f4a8a, 0x2a6a44});
+      l.top2 = rgb(0xe0dccf);
+      l.pants = rgb(0x24242a);
+      l.hatT = 4;
+      l.hat = rgb(0xcdb67c);
+      l.trim = l.top;
+      l.shoeT = 1;
+      l.shoe = rgb(0x1a1614);
+      l.hairT = hair;
+      l.belly = man && r.chance(.4f) ? r.r(.3f, .9f) : 0;
+      break;
+    case RL_HAND:
+      l.topT = 2;
+      l.top = pk({0x2c4468, 0x4a4a44, 0x5a3a28});
+      l.top2 = rgb(0xa8a49a);
+      l.pants = pk({0x2b3a56, 0x26282e});
+      l.baggy = 1.3f;
+      l.hatT = 2;
+      l.hat = pk({0xa8241c, 0x202024, 0xc09a34});
+      l.shoeT = 2;
+      l.shoe = rgb(0x5a4028);
+      l.hairT = hair;
+      break;
     default:
       l.topT = 0;
       l.longS = true;
@@ -34943,11 +35080,15 @@ static Look roleLook(int role, Rng &r) {
   }
   return l;
 }
-// Anybody in the street: mostly private people, now and then somebody at work.
 static vec3 worn(vec3 c) {
   const float L = dot(c, vec3{.21f, .72f, .07f});
   return lerp(vec3{1.02f, 1, .95f} * L, c, .62f) * (L > .30f ? .30f / L + (1 - .30f / L) * .6f : 1.f);
 }  // dye that has seen the wash: a street full of people stays quieter than the player and the signs
+static Look washed(Look l) {
+  for (vec3 *c : {&l.top, &l.top2, &l.pants, &l.hat, &l.bagC}) *c = worn(*c);
+  return l;
+}
+// Anybody in the street: mostly private people, now and then somebody at work.
 static Look randomLook(Rng &r) {
   float k = r.f();
   Look l = k > .30f ? citizenLook(r)
@@ -34959,8 +35100,7 @@ static Look randomLook(Rng &r) {
                                : k < .285f ? RL_COOK
                                            : RL_DOORMAN,
                                r);
-  for (vec3 *c : {&l.top, &l.top2, &l.pants, &l.hat, &l.bagC}) *c = worn(*c);
-  return l;
+  return washed(l);
 }
 static Look citizenLook(Rng &r) {
   auto pk = [&](std::initializer_list<unsigned> c) { return rgb(c.begin()[r.i((int)c.size())]); };
@@ -39144,7 +39284,7 @@ struct CarArt {
     GpuMesh body, guts, wheel, part[VP_N];
   } husk[VK_N];  // burnt out: bare, rusting metal and ash
   Lod lod[VK_N][2];
-  GpuMesh far[VK_N], mids[VK_N], shade[VK_N], guts[VK_N], lit[VK_N][LT_N], wheel[VK_N][3][3], helm, plate[CarSigns::PLATES], livery[VK_N][4], crack[VK_N][8], shard[VK_N][8],
+  GpuMesh far[VK_N], mids[VK_N], shade[VK_N], disc[VK_N], guts[VK_N], lit[VK_N][LT_N], wheel[VK_N][3][3], helm, plate[CarSigns::PLATES], livery[VK_N][4], crack[VK_N][8], shard[VK_N][8],
       sitter[2][CREW];
   Mesh shape[VK_N];  // mids: the middle version with glass and wheels baked in, one draw per car. sitter[0] holds a steering wheel, [1] rides along; crack,
                      // shard: windscreen, rear, left, right, then the four door windows
@@ -39260,8 +39400,14 @@ struct CarArt {
       std::vector<int> ws;
       wheelsFor(k, ws);
       wheels[k] = (int)ws.size();
+      const bool spokes = VEH[k].two();
+      if (!spokes && VEH[k].wheelR > 0) {
+        Mesh s;
+        MB(&s).cyl({0, 0, -VEH[k].wheelW * .5f}, {0, 0, VEH[k].wheelW * .5f}, VEH[k].wheelR, VEH[k].wheelR, 16);
+        disc[k].upload(s);
+      }
       for (size_t i = 0; i < ws.size(); i++)
-        for (int l = 0; l < 3; l++) wheel[k][i][l].upload(q.w[i][l]), wheel[k][i][l].caster = &wheel[k][i][1];  // nobody can tell the bolts of a rim in its shadow
+        for (int l = 0; l < 3; l++) wheel[k][i][l].upload(q.w[i][l]), wheel[k][i][l].caster = spokes ? &wheel[k][i][1] : &disc[k];  // the shadow of a wheel is round, whatever its rim is like
       for (int i = 0; i < VP_N; i++) {
         const Mesh &a = m.part[i].v.empty() ? m.pane[i] : m.part[i];
         vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
@@ -39522,7 +39668,7 @@ static Garage cars;
 // Everything that moves is written into a Snap each tick. The live view and the replay both draw from interpolated Snaps, so a replay shows exactly what
 // happened.
 
-static const int NPC_N = 72, NPC_ALL = NPC_N + 26, BIRD_N = 20, BEAST_N = 28,
+static const int NPC_N = 88, NPC_ALL = NPC_N + 26, BIRD_N = 20, BEAST_N = 28,
                  FAR_N = 320;  // people from NPC_N to NPC_ALL belong to the police module: officers and gangsters
 enum SnapFlag {
   SNF_GROUND = 1,
@@ -39560,12 +39706,19 @@ struct NpcS {
   int16_t item = 0;
 };  // id: which person (stable while they exist), -1 empty. pose: PoseKind, a and b its parameters. look: index into gWardrobe. hold, kit: what the hands do
     // and carry (HD_ and KT_ in 50c_hands.inc). pet: the dog on the leash
+static const int LOOSE_N = 24;
+struct LooseS {
+  vec3 p;
+  int8_t hue = -1;  // -1: none
+};
 struct FarS {
   int16_t link = -1, look = 0, id = 0;
-  int8_t lat = 0;
-  uint8_t kit = 0;
+  int8_t lat = 0, turn = 0;
+  uint16_t kit = 0;
+  uint8_t step = 0;
   float s = 0;
-};  // somebody too far off to matter: s metres along a link of life.net, lat sixteenths of a metre to the right. kit: KT_ and FG_ bits in 50h_far.inc
+};  // somebody too far off to matter: s metres along a link of life.net, lat sixteenths of a metre to the right, turn 1/127 of half a circle off the way he goes,
+    // step 1/256 of two steps ahead of what s says. kit: KT_ bits and Life::FarBits
 struct BirdS {
   vec3 p;
   float yaw = 0, flap = 0, fly = 0, peck = 0;
@@ -39637,6 +39790,7 @@ struct Snap {
   BeastS beast[BEAST_N];
   LawS law;
   FairS fair;
+  LooseS loose[LOOSE_N];
 };
 static float lerpAng(float a, float b, float t) { return a + wrapPi(b - a) * t; }
 static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
@@ -39662,6 +39816,7 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
   o.wing = lerp(a.wing, b.wing, t), o.fold = lerp(a.fold, b.fold, t);
   o.aim = lerp(a.aim, b.aim, t);
   o.grip = lerp(a.grip, b.grip, len(a.grip - b.grip) > 1 ? 1 : t);
+  for (int i = 0; i < LOOSE_N; i++) o.loose[i] = n.loose[i], o.loose[i].p = lerp(a.loose[i].p, b.loose[i].p, len(a.loose[i].p - b.loose[i].p) > 3 ? 1 : t);
   o.fair = n.fair, o.fair.turns = a.fair.turns, o.fair.wheel = a.fair.wheel + wrapPi(b.fair.wheel - a.fair.wheel) * t;
   for (int q = 0; q < 2; q++) o.fair.spin[q] = lerpAng(a.fair.spin[q], b.fair.spin[q], t), o.fair.speed[q] = lerp(a.fair.speed[q], b.fair.speed[q], t);
   for (int i = 0; i < NPC_ALL; i++) {
@@ -39691,7 +39846,7 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
   for (int i = 0; i < FAR_N; i++) {
     const FarS &x = a.far[i], &y = b.far[i];
     o.far[i] = y;
-    if (x.link == y.link && x.id == y.id && fabsf(x.s - y.s) < 2) o.far[i].s = lerp(x.s, y.s, t);
+    if (x.link == y.link && x.id == y.id && fabsf(x.s - y.s) < 2) o.far[i].s = lerp(x.s, y.s, t), o.far[i].turn = (int8_t)lroundf(lerp((float)x.turn, (float)y.turn, t));
   }
   for (int i = 0; i < BIRD_N; i++) {
     const BirdS &x = a.bird[i], &y = b.bird[i];
@@ -41615,6 +41770,7 @@ enum BlipIcon {
   BI_SKATE,
   BI_BOAT,
   BI_HELI,
+  BI_FAIR,
   BI_N
 };
 struct Blip {
@@ -50065,6 +50221,72 @@ struct VenueIn {
   uint32_t key = 0;  // which place; 0 none
   int kind = 0;
   float gain = 0, pan = 0, open = 0;  // open: 0 through the wall .. 1 at the door
+  float at = 0;                       // seconds the band has been playing when somebody first hears it: it does not begin again for everyone who comes by
+};
+// The organ of a carousel and the waltz it plays, written for this game: two halves of sixteen bars. A bass pipe on the one, three pipes on the two and the three; above them the tune in two
+// ranks that beat against each other, a second voice below it that keeps to the chord, and in every other round a glockenspiel. All of it hangs on one bellows.
+struct Organ {
+  static constexpr float DT = 1 / 44100.f, EIGHTH = .174f;  // seconds
+  struct Pipe {
+    float p = 0, hz = 440, t = 9, len = 0;
+    void play(int note, float sec) { hz = 440 * powf(2, (note - 69) / 12.f), t = 0, len = sec; }
+    float level() const { return sat(t * 75) * sat(1 - (t - len) * 16); }
+  } bass, mid[3], tune, under;
+  float rank = 0, bell = 9, bellP = 0, drum = 9, drumP = 0, brush = 9, sway = 0;
+  double at = 0;  // eighths since it began
+  int step = -1;
+  void strike(int n) {
+    enum { o = -1, x = -2 };  // goes on; is silent
+    static const struct {
+      int8_t root, seventh, tune[6];  // semitones above the key note
+    } BAR[32] = {{0, 0, {16, o, 19, o, 16, o}}, {0, 0, {12, o, 16, 14, 12, o}}, {7, 1, {14, o, 17, o, 14, o}}, {7, 1, {11, o, o, o, 7, o}},   {7, 1, {11, 12, 14, o, 17, o}}, {7, 1, {19, o, 17, o, 14, o}},
+                 {0, 0, {16, o, 12, o, 16, o}}, {0, 0, {19, o, o, o, x, x}},    {0, 0, {24, o, 23, 21, 19, o}}, {0, 0, {16, o, 19, o, 16, o}}, {5, 0, {17, o, 21, o, 17, o}},  {5, 0, {21, o, o, 19, 17, o}},
+                 {7, 1, {14, o, 17, 16, 14, o}}, {7, 1, {11, o, 14, o, 17, o}},  {0, 0, {16, o, 19, o, 14, o}}, {0, 0, {12, o, o, o, x, x}},
+                 {5, 0, {21, o, 21, o, 19, o}}, {5, 0, {17, o, 21, o, 24, o}},  {0, 0, {24, o, 19, o, 16, o}}, {0, 0, {19, o, o, o, x, x}},   {2, 1, {18, o, 21, o, 18, o}},  {2, 1, {14, o, 18, o, 21, o}},
+                 {7, 0, {19, o, 18, o, 19, o}}, {7, 0, {23, o, o, o, 19, o}},   {5, 0, {21, o, 22, 21, 19, o}}, {5, 0, {17, o, o, o, 21, o}},  {0, 0, {19, o, 16, o, 12, o}},  {9, 1, {13, o, 16, o, 19, o}},
+                 {2, 1, {18, o, 14, o, 18, o}}, {7, 1, {17, o, 14, o, 11, o}},  {0, 0, {12, o, 16, o, 19, o}}, {0, 0, {24, o, o, o, x, x}}};
+    static const int8_t KEY[4] = {60, 65, 58, 63};
+    const int bar = n / 6 % 32, s = n % 6, key = KEY[n / 192 % 4];
+    const auto &b = BAR[bar];
+    const int chord[3] = {b.root + (b.seventh ? 10 : 0), b.root + 4, b.root + 7};
+    if (s == 0) bass.play(key - 24 + b.root - (bar & 1 ? 5 : 0), EIGHTH * 1.7f), drum = 0;
+    if (s == 2 || s == 4) {
+      brush = 0;
+      for (int i = 0; i < 3; i++) mid[i].play(key + (chord[i] + 17) % 12 - 5, EIGHTH * .9f);
+    }
+    const int v = b.tune[s];
+    if (v < 0) return;
+    int hold = 1, low = v - 3;
+    while (s + hold < 6 && b.tune[s + hold] == o) hold++;
+    auto in = [&](int c) { return (low - c + 48) % 12 == 0; };
+    while (!in(chord[0]) && !in(chord[1]) && !in(chord[2])) low--;
+    tune.play(key + v, EIGHTH * (hold - .25f)), under.play(key + low, EIGHTH * (hold - .3f)), bell = 0;
+  }
+  float next(float w) {  // w: noise
+    at += DT / EIGHTH;
+    if (const int n = (int)at; n != step) strike(step = n);
+    sway += 5.6f * DT, sway -= floorf(sway);
+    const float shake = (1 + .0032f * osc(sway)) * DT;
+    auto pipe = [&](Pipe &q, float a, float b, float c) {
+      q.t += DT;
+      if (q.t > q.len + .0625f) return 0.f;
+      q.p += q.hz * shake, q.p -= floorf(q.p);
+      return (osc(q.p) + a * osc(q.p * 2) + b * osc(q.p * 3) + c * osc(q.p * 4)) * q.level();
+    };
+    float o = pipe(bass, .55f, .30f, .12f) * .34f + pipe(under, .50f, .16f, .06f) * .17f + pipe(tune, .62f, .34f, .20f) * .24f;
+    for (Pipe &q : mid) o += pipe(q, .40f, .25f, 0) * .085f;
+    rank += tune.hz * 1.0045f * shake, rank -= floorf(rank);
+    o += (osc(rank) + .5f * osc(rank * 2)) * tune.level() * .13f + w * (.006f + .09f * expf(-tune.t * 70));
+    if ((bell += DT) < 1 && step / 192 & 1) {
+      bellP += tune.hz * 2 * DT;
+      if (bellP > 100) bellP -= 100;
+      o += (osc(bellP) + .45f * expf(-bell * 14) * osc(bellP * 2.76f)) * expf(-bell * 5) * .11f;
+    }
+    drum += DT, brush += DT;
+    if (drum < .4f) drumP += (52 + 70 * expf(-drum * 30)) * DT, drumP -= floorf(drumP), o += osc(drumP) * expf(-drum * 12) * .34f;
+    if (brush < .2f) o += w * expf(-brush * 34) * .11f;
+    return o * (.93f + .07f * osc(sway + .2f));
+  }
 };
 struct Venue {
   static constexpr float SR = 44100;
@@ -50078,6 +50300,7 @@ struct Venue {
         rest[2] = {1, 2}, dim = 1;
   int left[2] = {};
   Svf door[2], f[4];
+  Organ organ;
   Hiss nz{777};
   float uni() { return .5f + .5f * nz(); }
   static float midi(float n) { return 440 * powf(2, (n - 69) / 12); }
@@ -50088,7 +50311,8 @@ struct Venue {
     for (int i = 0; i < 8; i++) nz();
     root = 40 + key % 7;
     tempo = (kind == VE_HOUSE ? 116 + key % 10 : kind == VE_LATIN ? 90 + key % 12 : 80 + key % 30) / 60.f * (kind == VE_BLUES ? 3 : 4);  // steps a second: triplets, else sixteenths
-    beat = key % 97 * 4;
+    beat = key % 97 * 4 + floor((double)q.at * tempo);
+    organ.at = floor(q.at / Organ::EIGHTH);
   }
   void chordOf(int base, float a, float b, float c) {
     compHz[0] = midi(base + a), compHz[1] = midi(base + b), compHz[2] = midi(base + c);
@@ -50231,6 +50455,9 @@ struct Venue {
         const float p = expf(-hum * 11);
         x[i] = f[0].hp(w) * (.16f + .08f * osc(turn)) + f[1].bp(w) * crack * .42f + f[2].bp(p - .09f) * .5f + f[3].bp(w * p) * .35f;
       }
+    } else if (kind == VE_ORGAN) {  // in the open: the farther away, the duller
+      f[0].set(1700 * powf(6, open), .6f);
+      for (int i = 0; i < n; i++) x[i] = f[0].lp(organ.next(nz()));
     } else  // VE_SIGN: a transformer, twice the beat of the mains, and a tube that is about to go
       for (int i = 0; i < n; i++) {
         hum += 60 / SR;
@@ -52190,8 +52417,9 @@ struct Ears {
     o.street = street;
     if (tick % 5 == 1) survey(p);
     const int ds = districtAt(s.pos);
-    static const float CORE[] = {.80f, 1.0f, .90f, .95f, .82f, .75f, .72f, .55f, .30f, .32f, .45f, .35f},
-                       FOLK[] = {.04f, .22f, .10f, .11f, .07f, .04f, .04f, .02f, .02f, 0, 0, 0};
+    static const float CORE[] = {.80f, 1.0f, .90f, .95f, .82f, .75f, .72f, .55f, .30f, .32f, .45f, .35f, .07f, .05f},
+                       FOLK[] = {.04f, .22f, .10f, .11f, .07f, .04f, .04f, .02f, .02f, 0, 0, 0, 0, 0};
+    static_assert(sizeof CORE / sizeof *CORE == DS_N && sizeof FOLK / sizeof *FOLK == DS_N, "how much city and how many voices every district has");
     const float h = gEnv.hour, night = gEnv.night(), day = 1 - night, late = h > 12 ? 0 : smooth(.2f, 2.2f, h) * smooth(6.5f, 5, h);
     int moving = 0;
     for (const Track &t : tr) moving += t.seen && t.sp > 1.5f && t.d < 130;
@@ -52199,7 +52427,13 @@ struct Ears {
     o.core = CORE[ds];
     o.hum = CORE[ds] * (1.12f - .22f * night - .32f * late) * (.80f + .030f * std::min(moving, 18)) * (1 + .35f * gEnv.wet) * lerp(1, .8f, smooth(8, 60, p.y)) *
             cold;
-    o.crowd = (o.crowd + FOLK[ds] * (1 - .30f * night) * (1 - .8f * late) * (1 - .8f * gEnv.rain)) * cold;
+    float folk = FOLK[ds] * (1 - .30f * night) * (1 - .8f * late) * (1 - .8f * gEnv.rain);
+    if (const float c = fair::crowd(h, gEnv.rain); ds == DS_JERSEY && c > 0) {  // the fair is heard before it is seen
+      float way = 1e9f;
+      for (const fair::Lane &l : fair::walks()) way = std::min(way, l.to(p.x, p.z));
+      folk = std::max(folk, .24f * c * smooth(85, 3, way) * smooth(70, 6, p.y - fair::Y));
+    }
+    o.crowd = (o.crowd + folk) * cold;
     const float north = smooth(PARK_Z1 + 30, PARK_Z1 - 60, p.z) * smooth(PARK_X0 - 30, PARK_X0 + 40, p.x) * smooth(PARK_X1 + 30, PARK_X1 - 40, p.x),
                 jersey = ds == DS_JERSEY ? smooth(NJ_SHORE, NJ_TOP - 80, p.x) : 0,
                 dw = std::min(std::min(fabsf(p.x - SHORE_W), fabsf(p.x - SHORE_E)), fabsf(p.x - NJ_SHORE)), over = inRiver(p.x) ? 1.f : 0.f,
@@ -52249,7 +52483,7 @@ struct Ears {
   struct Place {
     float loud, ref, from, to;  // how loud, at how many metres half of that, open from and to
   };
-  static constexpr Place PLACE[VE_N] = {{.34f, 6, 16.5f, 3.5f}, {.30f, 7, 19, 5}, {.34f, 6, 11, 1}, {.20f, 3.6f, 10.5f, 23.5f}, {.19f, 3, 7, 22}, {.20f, 4, 10, 2}, {.20f, 3.2f, 8, 21}, {.030f, 2, 18, 6.5f}};
+  static constexpr Place PLACE[VE_N] = {{.34f, 6, 16.5f, 3.5f}, {.30f, 7, 19, 5}, {.34f, 6, 11, 1}, {.20f, 3.6f, 10.5f, 23.5f}, {.19f, 3, 7, 22}, {.20f, 4, 10, 2}, {.20f, 3.2f, 8, 21}, {.030f, 2, 18, 6.5f}, {.24f, 13, fair::FROM, fair::TO}};
   void venues(vec3 p) {
     const float hour = gEnv.hour;
     found.clear();
@@ -52261,7 +52495,7 @@ struct Ears {
       if (a > .003f) found.push_back({a, smooth(v.ref * 1.6f, 1.5f, d), kind, at, (uint32_t)(int)floorf(at.x * 4) * 73856093u ^ (uint32_t)(int)floorf(at.z * 4) * 19349663u | 1});
     };
     for (const Emitter &e : W.emit)
-      if (e.kind >= EM_VENUE && e.kind < EM_VENUE + VE_N && fabsf(e.p.x - p.x) + fabsf(e.p.z - p.z) < 80) hear(e.kind - EM_VENUE, e.p);
+      if (const int k = e.kind - EM_VENUE; k >= 0 && k < VE_N && fabsf(e.p.x - p.x) + fabsf(e.p.z - p.z) < PLACE[k].ref * 12) hear(k, e.p);
     for (const Prop &q : W.props)
       if ((q.kind == PR_CART || q.kind == PR_HOTDOG) && !q.broken && fabsf(q.p.x - p.x) + fabsf(q.p.z - p.z) < 36) hear(VE_GRILL, q.p + vec3{0, 1, 0});
     std::sort(found.begin(), found.end(), [](const Found &a, const Found &b) { return a.a > b.a; });
@@ -52277,7 +52511,7 @@ struct Ears {
     }
     for (int i = 0; i < n; i++)
       for (int k = 0; k < 4 && !done_[i]; k++)
-        if (!taken[k]) taken[k] = done_[i] = true, spots[k] = {found[i].key, found[i].kind, found[i].a, 0, found[i].open}, spotP[k] = found[i].p;
+        if (!taken[k]) taken[k] = done_[i] = true, spots[k] = {found[i].key, found[i].kind, found[i].a, 0, found[i].open, (float)gTime}, spotP[k] = found[i].p;
     for (int k = 0; k < 4; k++)
       if (spots[k].gain > 0) {
         spots[k].pan = pan(spotP[k]);
@@ -58690,6 +58924,15 @@ SAY(L_BRIDGE, "Don't look down.", "What a view, huh?", "Halfway! I think.", "You
     "Get the skyline behind us!")
 SAY(L_JERSEY, "We got parking here, y'know.", "That's the best view of the city. From HERE.", "City people...", "Right on red, buddy!",
     "Tomatoes are comin' in nice.", "Nobody pumps their own gas.", "Turnpike's a mess.")
+SAY(L_FAIR, "I can see our house from up there!", "One more ride. ONE.", "I won a bear. Now I have to carry a bear.", "You smell that? That's onions. That's happiness.",
+    "Don't eat BEFORE the chairs. Trust me.", "Those bottles are glued. GLUED, I tell ya.", "All of Manhattan for five bucks.", "My hat's still flyin' around up there.",
+    "We came for ten minutes. That was at four.", "They race cars in that mud? On PURPOSE?", "Hold my floss.", "I'm not dizzy. The fair is dizzy.")
+SAY(L_BARK, "Step right up! Three balls, one dollar!", "Everybody's a winner! Almost everybody!", "You look like you got an arm! Show me the arm!", "Win a bear! You can't buy that bear!",
+    "Ooh, so close! Go again, go again!", "Knock 'em all down, take one home!", "My grandmother can do it! She's banned!")
+SAY(L_FRY, "Fresh off the grill! Come and get it!", "Hot and messy! The way you like it!", "Sugar on everything! Napkins are free!", "Who's hungry? Don't lie to me!", "Your diet ain't here! I checked!",
+    "Extra onions? Of course extra onions.")
+SAY(L_BALLOON, "Balloons! Two dollars a balloon!", "Hold on tight, that one's got plans!", "Red, blue, yellow! None of 'em ever comes back!", "I had fourteen this mornin'. I had SOME this mornin'.")
+SAY(L_RIDE, "Next! Who's next?", "Arms and legs inside! ALL of 'em!", "It's safe! I built it myself!", "Hold on to your hat, hold on to your lunch!", "No refunds, no regrets!")
 SAY(L_DANCE, "Drop it!", "That's my JOINT!", "Turn it up!", "Ayyyy!", "Uh! Uh!", "Rock with it!", "Who brought the tape? RESPECT.")
 SAY(L_STARE, "Can I help you?", "You want somethin'?", "Do I know you?", "What are you lookin' at?", "Personal space, pal.", "Nice shoes.",
     "I don't have any change.")
@@ -58700,7 +58943,7 @@ SAY(L_SPLASH, "He went IN!", "In the HUDSON?! Oh, buddy, no.", "Man overboard!",
 // Straight stretches of pavement, crosswalks, park paths, the bridge's walkways and the plaza, joined at nodes. Every link exists twice, once for each
 // direction. Built once from the map; what stands in the way is seen by the walkers themselves.
 struct WalkNet {
-  enum Kind { SIDE, CROSS, PATH, DRIVE, PLAZA, DECK, PIER, TOWN };  // DRIVE: the park loop, shared with joggers. DECK: the bridge
+  enum Kind { SIDE, CROSS, PATH, DRIVE, PLAZA, DECK, PIER, TOWN, FAIR };  // DRIVE: the park loop, shared with joggers. DECK: the bridge
   struct Link {
     int a = 0, b = 0, rev = 0;
     vec3 p, d;
@@ -58713,6 +58956,7 @@ struct WalkNet {
   };
   std::vector<Node> node;
   std::vector<Link> link;
+  std::vector<float> home;  // per node: metres by the lanes of the fair to the street, 0 everywhere else
   static constexpr float CELL = 40;
   static const int CX = 140, CZ = 66;
   std::vector<std::vector<int>> cell;
@@ -59044,6 +59288,28 @@ struct WalkNet {
       b = split(b, {x, CURB, 8.4f});
       join(a, b, PLAZA, -1.4f, 1.4f);
     }
+    {  // the fair: its lanes are one where they share a point, and lead over the street into the town
+      const size_t first = node.size();
+      auto spot = [&](vec2 q) {
+        for (size_t i = first; i < node.size(); i++)
+          if (len(vec2{node[i].p.x, node[i].p.z} - q) < .5f) return (int)i;
+        return add({q.x, fair::Y, q.y});
+      };
+      for (const fair::Lane &l : fair::walks())
+        for (size_t i = 0; i + 1 < l.p.size(); i++) {
+          const int a = spot(l.p[i]);
+          join(a, spot(l.p[i + 1]), FAIR, .5f - l.hw, l.hw - .5f);
+        }
+      tie((int)first, 21, CROSS, 1 << FAIR);
+      home.assign(node.size(), 0);
+      for (size_t i = first; i < node.size(); i++)
+        if (std::all_of(node[i].out.begin(), node[i].out.end(), [&](int o) { return link[o].kind == FAIR; })) home[i] = 1e9f;
+      for (bool better = true; better;) {
+        better = false;
+        for (const Link &l : link)
+          if (l.kind == FAIR && home[l.b] + l.len < home[l.a] - .01f) home[l.a] = home[l.b] + l.len, better = true;
+      }
+    }
     cell.assign(CX * CZ, {});
     for (int i = 0; i < (int)link.size(); i++)
       if (link[i].rev > i) {
@@ -59103,9 +59369,20 @@ enum Hold {
   HD_TONGS,
   HD_POINT,
   HD_FOLD,
-  HD_LIMP
+  HD_LIMP,
+  HD_FLOSS,
+  HD_CUP,
+  HD_THROW,
+  HD_BUNCH
 };                                                                       // DIVE: rolling out of the way, NpcS::a seconds into it. DANCE: b which dance
-enum KitBits { KT_UMBRELLA = 1, KT_DOG = 2, KT_PRAM = 4, KT_LEFT = 8 };  // LEFT: the right hand is loaded, so gestures use the left
+enum KitBits { KT_UMBRELLA = 1, KT_DOG = 2, KT_PRAM = 4, KT_LEFT = 8, KT_BALLOON = 16, KT_PLUSH = 32, KT_ALL = 63 };  // LEFT: the right hand is loaded, so gestures use the left
+static const unsigned BALLOON_HUE[8] = {0xd8241c, 0x1f6ad8, 0xf2c21a, 0x2aa04a, 0xe85aa0, 0xf07818, 0x7a3ac8, 0xe8e4da};
+static void balloon(MB &b, vec3 p, int hue, bool fine) {  // p: its middle
+  b.st = S(BALLOON_HUE[hue & 7], M_PLAIN, .16f);
+  b.ball(p, {.145f, .18f, .145f}, fine ? 14 : 7, fine ? 10 : 5);
+  if (fine) b.cyl(p - vec3{0, .175f, 0}, p - vec3{0, .205f, 0}, .008f, .020f, 6);
+}
+static float flung(const NpcS &n, float t) { return fmodf(t * .36f + n.id * .43f, 1.f); }  // HD_THROW: how far into the next throw he is, .56 is when it leaves his hand
 
 // Everybody drawn lately, so that a snapshot can name its clothes even after its owner is gone.
 struct Wardrobe {
@@ -59217,6 +59494,14 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
         reach(fr, lerp(j[left ? J_HIPL : J_HIPR] + out * .16f + F * .10f - U * .02f, hd + F * .125f + out * .02f - U * .085f, up), w, out - U * .8f, F * -.07f);
         break;
       }
+      case HD_THROW: {  // takes aim, draws back, lets fly and looks after it
+        const float u = flung(n, t0), back = smooth(.20f, .46f, u) * smooth(.60f, .52f, u), go = smooth(.52f, .60f, u) * smooth(.92f, .70f, u);
+        const vec3 sh = j[left ? J_SHL : J_SHR];
+        reach(fr, lerp(lerp(ch + F * .27f + out * .08f - U * .04f, sh + out * .15f - F * .20f + U * .22f, back), sh + F * .50f + U * .08f, go), w, out * .7f - U * .5f, F * .07f);
+        break;
+      }
+      case HD_FLOSS:
+      case HD_CUP:
       case HD_EAT: {
         float u = fmodf(t0 * .30f + id * .61f, 1.f), up = smooth(0, .18f, u) * smooth(.45f, .32f, u);
         reach(fr, lerp(ch + F * .24f + out * .08f - U * .14f, hd + F * .135f - U * .08f, up), w, out * .6f - U, F * -.05f + U * -.05f);
@@ -59339,6 +59624,8 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
     vec3 d = norm(n.pet - n.p);
     reach(0, j[J_HIPL] - Rt * .12f + d * .16f + U * .05f, 1, -F - U * .4f - Rt * .4f, Rt * .07f);
   }
+  if (n.kit & KT_BALLOON) reach(0, ch - Rt * .19f + F * .20f - U * .15f, 1, -Rt * .7f - U, U * -.06f);
+  if (n.kit & KT_PLUSH) reach(0, ch - Rt * .03f + F * .25f - U * .27f, 1, -Rt - U * .5f, Rt * .07f);
   j[J_LOOK] = j[J_HEAD] + norm(lk) * (.2f * sc);
   return k;
 }
@@ -59364,7 +59651,8 @@ static void leash(MB &b, vec3 a, vec3 c) {
 }
 
 // What n has in his hands. k is his skeleton after personSkel.
-static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap &s, bool fine) {
+static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap &s, int lod) {
+  const bool fine = lod == 0;
   const vec3 F = yawDir(n.yaw), U{0, 1, 0}, Rt{-F.z, 0, F.x}, *j = k.j;
   const bool left = n.kit & KT_LEFT;
   const int ha = left ? J_HAL : J_HAR;
@@ -59424,6 +59712,41 @@ static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap
         b.cyl(c - Rt * .080f + U * .014f, c + Rt * .080f + U * .014f, .015f, .015f, 6);
         b.st = S(0xe0b020, M_PLAIN, .4f);
         b.cyl(c - Rt * .060f + U * .029f, c + Rt * .060f + U * .029f, .004f, .004f, 4);
+        break;
+      }
+      case HD_FLOSS: {
+        const vec3 c = j[ha] + F * .04f + U * .03f;
+        b.st = S(0xf0ece0, M_PLAIN, .8f);
+        b.cyl(c - U * .07f, c + U * .13f, .005f, .016f, 5);
+        b.st = S(n.id & 1 ? 0xf29ac2 : 0x9ac8f0, M_CLOTH, 1);
+        b.ball(c + U * .23f, {.092f, .115f, .092f}, fine ? 12 : 6, fine ? 8 : 4);
+        if (fine) b.ball(c + U * .17f + Rt * .02f, {.070f, .065f, .075f}, 10, 6), b.ball(c + U * .31f - Rt * .015f, {.055f, .060f, .050f}, 10, 6);
+        break;
+      }
+      case HD_CUP: {
+        const vec3 c = j[ha] + F * .045f + U * .02f;
+        b.st = S(0xf2d43a, M_PLAIN, .6f);
+        b.cyl(c - U * .06f, c + U * .07f, .031f, .040f, fine ? 12 : 6);
+        b.st = S(0xf6f2ea, M_PLAIN, .5f);
+        b.cyl(c + U * .07f, c + U * .080f, .042f, .040f, fine ? 12 : 6);
+        if (fine) b.st = S(0xd8241c, M_PLAIN, .5f), b.cyl(c + U * .07f, c + U * .17f - F * .03f, .005f, .005f, 5);
+        break;
+      }
+      case HD_BUNCH:  // what he has to sell, all of it over his head
+        for (int i = 0; i < 15; i++) {
+          const float a = i * 2.4f, q = .40f * sqrtf((i + .3f) / 15);
+          const vec3 c = j[J_HAL] + vec3{cosf(a) * q, 1.62f - 1.6f * q * q + .06f * sinf(i * 1.7f), sinf(a) * q} + vec3{sinf(s.t * .8f + i * .4f), 0, cosf(s.t * .6f + i * .5f)} * .05f;
+          balloon(b, c, i * 3 + 1, fine);
+          if (lod < 2) b.st = S(0xd8d4c8, M_CLOTH, .9f), b.cyl(j[J_HAL], c - U * .20f, fine ? .0028f : .005f, fine ? .0028f : .005f, 3, false);
+        }
+        break;
+      case HD_THROW: {
+        const float u = flung(n, s.t);
+        vec3 c = j[ha] + F * .05f + U * .02f;
+        if (u > .56f) c = lerp(j[ha], n.p + F * 2.5f + U * 1.1f, (u - .56f) / .14f) + U * (.10f * sinf(clampf((u - .56f) / .14f, 0, 1) * PI));
+        if (u > .70f) break;
+        b.st = S(0xf0ece0, M_PLAIN, .5f);
+        b.ball(c, {.036f, .036f, .036f}, 8, 6);
         break;
       }
       case HD_CAMERA: {
@@ -59530,6 +59853,33 @@ static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap
     b.st = S(0x18181a, M_RUBBER, .8f);
     for (float x : {.62f, 1.12f})
       for (float z : {-.19f, .19f}) b.cyl({x, .12f, z - .015f}, {x, .12f, z + .015f}, .12f, .12f, fine ? 14 : 9);
+    b.X = X;
+  }
+  if (n.kit & KT_BALLOON && up && n.hold != HD_BUNCH) {  // it pulls upwards, trails behind him and wanders in the wind
+    const vec3 h = j[J_HAL], c = h + U * 1.22f - F * (.06f + .16f * sat(n.speed)) + vec3{sinf(s.t * .9f + n.id), .4f * sinf(s.t * 1.7f + n.id * 2.f), cosf(s.t * .7f + n.id * 1.7f)} * .075f;
+    balloon(b, c, n.id * 5, fine);
+    if (lod < 2) {
+      b.st = S(0xd8d4c8, M_CLOTH, .9f);
+      b.cyl(h - U * .10f, h + U * .02f, .0028f, .0028f, 3, false), b.cyl(h + U * .02f, c - U * .20f, fine ? .0028f : .005f, fine ? .0028f : .005f, 3, false);
+    }
+  }
+  if (n.kit & KT_PLUSH && up) {  // a bear, under his arm
+    static const unsigned col[] = {0x8a5a34, 0xd8508a, 0xe8c23a, 0x3a78c0, 0xe8e2d4, 0x4a9a5a};
+    const vec3 c = j[J_CHEST] - Rt * .14f + F * .235f - U * .15f, d = norm(F - Rt * .5f);
+    const int a = fine ? 12 : 6, e = fine ? 8 : 4;
+    const mat4 X = b.X;
+    b.X = mTrans(c) * mQuat(qbasis(d, U));
+    b.st = S(col[(unsigned)n.id * 7 % 6], M_CLOTH, 1);
+    b.ball({0, 0, 0}, {.105f, .135f, .115f}, a, e), b.ball({.02f, .205f, 0}, {.092f, .088f, .096f}, a, e);
+    for (float z : {-1.f, 1.f}) {
+      b.ball({.01f, .275f, z * .072f}, {.026f, .034f, .034f}, fine ? 8 : 4, fine ? 6 : 3), b.ball({.09f, -.085f, z * .078f}, {.075f, .045f, .045f}, fine ? 8 : 5, fine ? 6 : 3);
+      if (fine) b.ball({.055f, .065f, z * .115f}, {.055f, .036f, .036f}, 8, 6);
+    }
+    if (fine) {
+      b.st = S(0xf0e4cc, M_CLOTH, 1), b.ball({.088f, .185f, 0}, {.034f, .032f, .038f}, 8, 6);
+      b.st = S(0x141414, M_PLAIN, .2f), b.ball({.122f, .195f, 0}, {.010f, .009f, .012f}, 6, 5);
+      for (float z : {-.034f, .034f}) b.ball({.098f, .235f, z}, {.010f, .012f, .010f}, 6, 5);
+    }
     b.X = X;
   }
   if (n.kit & KT_DOG && n.pose != PK_RAGDOLL && n.pose != PK_FALLEN) {
@@ -59639,7 +59989,8 @@ struct Life {
     AC_WATCH,
     AC_COPS,
     AC_MAP,
-    AC_REST
+    AC_REST,
+    AC_PLAY
   };
   struct Npc {
     bool on = false;
@@ -59665,9 +60016,9 @@ struct Life {
     int kind;
     vec3 p;
     float yaw;
-    int who = -1;
+    int trade = -1, who = -1;
     float cool = 0;
-  };  // a place to do something: see survey()
+  };  // a place to do something: see survey(). trade: whose counter it is at the fair, a fair::Trade
   enum SiteKind {
     ST_SEAT,
     ST_PICNIC,
@@ -59677,8 +60028,9 @@ struct Life {
     ST_NEWS,
     ST_BUS,
     ST_BUSSEAT,
-    ST_LEDGE
-  };  // LEDGE: a wall or a rim that skaters use as well
+    ST_LEDGE,
+    ST_SIGHT
+  };  // LEDGE: a wall or a rim that skaters use as well. SIGHT: where one stands and looks at something
   struct Bird {
     vec3 p, v, home, tgt;
     float yaw = 0, flap = 0, t = 0, fly = 0, peck = 0, pt = 0, scare = -1, top = 0, low = 0;
@@ -59696,6 +60048,7 @@ struct Life {
   int ids = 0;
   long tick = 0;  // pool: running length of the walks near the player
   vec3 me{1e6f, 0, 1e6f}, mv, seenAt{1e6f, 0, 1e6f}, poolAt{1e6f, 0, 1e6f}, nestAt{1e6f, 0, 1e6f};
+  float pollT = 0;  // seconds until the walks are counted again
   float spd = 0, hitT[NPC_N] = {}, hushT = 0, fightT = 0, gawkT = 0, calling = 0, wingT = -9;
   int seenVer = -1, count = 0;
   bool wasBailed = false;
@@ -59735,6 +60088,7 @@ struct Life {
   static float hourly(float h, float day, float eve, float dead) {
     float n = smooth(20.5f, 23.5f, h) + smooth(6.5f, 4.5f, h) * (h < 12), e = smooth(17, 19.5f, h) * (1 - smooth(21.5f, 24, h)),
           rush = expf(-(h - 8.4f) * (h - 8.4f)) + expf(-(h - 12.7f) * (h - 12.7f)) + expf(-(h - 17.6f) * (h - 17.6f));
+    dead *= 1 - .6f * smooth(1, 3.5f, h) * (h < 12);  // the last ones go home between one and half past three
     float w = lerp(lerp(day, eve, e), dead, sat(n));
     return w * (1 + .22f * rush * (1 - sat(n)));
   }
@@ -59742,6 +60096,7 @@ struct Life {
   static float bustle(vec3 p) {
     const float h = gEnv.hour;
     float a;
+    if (fair::in(p.x, p.z)) return 1.1f * fair::crowd(h, gEnv.rain);
     if (p.x > 262 && p.x < 640 && p.z > -10 && p.z < 400)
       a = hourly(h, .97f, 1.1f, .55f);
     else if (p.x > -96 && p.x < 80 && fabsf(p.z) < 75)
@@ -59835,6 +60190,7 @@ struct Life {
     return -1;
   }
 
+  static constexpr float DOWN = 95;  // metres: from a roof, a helicopter or the big wheel one still sees who walks that far below
   // The walks near the player, weighted by how many people use them, and from that how far out he meets people and how far out figures.
   void poll() {
     struct Run {
@@ -59842,20 +60198,21 @@ struct Life {
       float w, c, off;
     };
     std::vector<Run> v;
-    poolAt = me;
+    poolAt = me, pollT = 9;
     net.near(me, 160, [&](int i) {
       const auto &l = at(i);
       if (l.kind == WalkNet::CROSS) return;
       float q = dot(me - l.p, l.d);
       vec3 c = l.p + l.d * clampf(q, 0, l.len);
       float off = len(flat(me - l.p - l.d * q));
-      if (off > 158 || fabsf(c.y - me.y) > 14) return;
+      if (off > 158 || c.y > me.y + 14 || c.y < me.y - DOWN) return;
       const bool ave = fabsf(l.d.x) < .5f;
       float w = l.kind == WalkNet::SIDE    ? (ave ? 1.25f : .55f)
                 : l.kind == WalkNet::PLAZA ? 1.5f
                 : l.kind == WalkNet::DRIVE ? .8f
                 : l.kind == WalkNet::PIER  ? .6f
                 : l.kind == WalkNet::TOWN  ? .7f
+                : l.kind == WalkNet::FAIR  ? .3f * (l.hi - l.lo)
                                            : 1.f;
       const int ds = districtAt(c + vec3{0, 5, 0});
       if (l.kind == WalkNet::SIDE && inPark(l.p.x, l.p.z)) w = .6f;
@@ -59873,12 +60230,16 @@ struct Life {
       for (auto &u : v) m += u.w * span(u, R);
       return m * .18f;
     };
-    for (rIn = 74; rIn > 34 && mass(rIn) > 58; rIn -= 4) {
+    int fixed = 0;  // whoever sells, sits or stands somewhere needs a body as well, and is not there to walk about
+    for (auto &n : folk()) fixed += n.on && (n.site >= 0 || n.post >= 0 || n.puppet);
+    const float room = std::max(22.f, 60.f - fixed), least = clampf(24 + .4f * spd, 24, 34);  // whoever comes fast meets them farther out: they have to jump aside
+    for (rIn = 74; rIn > least && mass(rIn) > room - 2; rIn = std::max(least, rIn - 4)) {
     }
-    wantIn = std::min(60.f, mass(rIn)) * R.q().crowd;
-    for (rOut = 150; rOut > 90 && mass(rOut) - wantIn > FAR_N - 14; rOut -= 6) {
+    const float in = std::min(room, mass(rIn));
+    wantIn = in * R.q().crowd + fixed;
+    for (rOut = 150; rOut > 90 && mass(rOut) - in > FAR_N - 14; rOut -= 6) {
     }
-    wantFar = std::min(FAR_N - 14.f, mass(rOut) - wantIn) * R.q().crowd;
+    wantFar = std::min(FAR_N - 14.f, mass(rOut) - in) * R.q().crowd;
     pool.clear();
     float sum = 0;
     for (auto &u : v)
@@ -59975,22 +60336,23 @@ struct Life {
     n.hold = HD_NONE;
   }
   // Makes somebody of him: clothes, pace, temper and what he carries, by place and hour.
+  Look dress(int kind) { return kind == WalkNet::FAIR ? washed(citizenLook(r)) : randomLook(r); }  // nobody goes to a fair in his hard hat
   void cast(Npc &n) {
     const vec3 p = n.p;
     const int ds = districtAt(p), kind = at(n.link).kind;
     const float h = gEnv.hour, u = r.f();
-    const bool light = h > 6.2f && h < 20, times = ds == DS_THEATER && p.x > 200;
+    const bool light = h > 6.2f && h < 20, times = ds == DS_THEATER && p.x > 200, fair_ = kind == WalkNet::FAIR;
     n.want = r.r(1.05f, 1.62f);
     n.lat = clampf(n.lat, at(n.link).lo, at(n.link).hi);
-    n.look = randomLook(r);
+    n.look = dress(kind);
     const bool green = kind == WalkNet::PATH || kind == WalkNet::DRIVE || kind == WalkNet::PIER,
                home = kind == WalkNet::TOWN || ds == DS_HELLS || ds == DS_TURTLE || ds == DS_UPPER;
-    if ((times || ds == DS_BRIDGE) && u < .34f) {
+    if (((times || ds == DS_BRIDGE) && u < .34f) || (fair_ && u < .10f)) {
       n.look = roleLook(RL_TOURIST, r);
       n.tourist = true;
     } else if (ds == DS_MIDTOWN && light && u < .30f)
       n.look = roleLook(RL_CLERK, r);
-    else if (light && u < (kind == WalkNet::DRIVE ? .55f : green ? .20f : home ? .05f : ds == DS_BRIDGE ? .5f : .012f)) {
+    else if (light && !fair_ && u < (kind == WalkNet::DRIVE ? .55f : green ? .20f : home ? .05f : ds == DS_BRIDGE ? .5f : .012f)) {
       Look &l = n.look;
       l = citizenLook(r);
       l.topT = r.chance(.5f) ? 0 : 6;
@@ -60015,7 +60377,7 @@ struct Life {
       n.pet = n.p + n.dir * .8f;
       n.petYaw = n.yaw;
       n.want = r.r(.95f, 1.2f);
-    } else if (u > (green || home ? .74f : .945f) && light) {
+    } else if (u > (green || home ? .74f : fair_ ? .90f : .945f) && light) {
       n.kit = KT_PRAM;
       n.look = citizenLook(r);
       n.look.bag = n.look.hold = 0;
@@ -60032,7 +60394,13 @@ struct Life {
       else
         n.want = std::min(2.05f, n.want * 1.4f);
     }
-    if (!n.kit && !n.look.hold && r.chance(.07f)) {
+    if (fair_) n.want *= .78f, n.stopT *= .5f;  // whoever comes here has time
+    if (const float q = r.f(); fair_ && !n.kit && !n.look.hold && q < .44f) {  // and soon has his hands full
+      if (q < .25f)
+        n.kit = q < .15f ? KT_BALLOON : KT_PLUSH;
+      else
+        n.hold = q < .32f ? HD_FLOSS : q < .38f ? HD_CUP : HD_EAT, n.phone = 1, n.t = -r.r(0, 40);
+    } else if (!n.kit && !n.look.hold && r.chance(.07f)) {
       n.hold = HD_CALL;
       n.phone = 1;
       n.act = AC_CALL;
@@ -60096,7 +60464,7 @@ struct Life {
     old.swap(sites);
     seenAt = me;
     seenVer = W.version;
-    auto put = [&](int k, vec3 p, float yaw) { sites.push_back({k, p, yaw}); };
+    auto put = [&](int k, vec3 p, float yaw, int trade = -1) { sites.push_back({k, p, yaw, trade}); };
     const float R = 92;
     for (auto &t : W.tile)
       if (t->state == Tile::LIVE && t->dist(me) < R) {
@@ -60149,6 +60517,19 @@ struct Life {
           }
         }
       }
+    if (fair::in(me.x, me.z)) {
+      for (const fair::Stall &q : fair::STALL) {
+        const vec3 p{q.p.x, fair::Y, q.p.y}, f = yawDir(q.yaw), s = side(f);
+        if (len(p - me) > R) continue;
+        put(ST_VEND, fair::keeper(q), q.yaw, q.trade);
+        for (float z : {-.75f, .65f}) put(ST_COUNTER, p + f * 1.72f + s * z, wrapPi(q.yaw + PI), q.trade);
+      }
+      for (const fair::Spot &q : fair::sights())
+        if (len(q.p - me) < R) put(ST_SIGHT, q.p, q.yaw);
+      for (const fair::Spot &q : fair::keepers())
+        if (len(q.p - me) < R) put(ST_VEND, q.p, q.yaw, fair::TR_RIDE);
+      put(ST_VEND, fair::BALLOONS.p, fair::BALLOONS.yaw, fair::TR_BALLOONS);
+    }
     std::vector<int> to(old.size(), -1);
     for (size_t i = 0; i < old.size(); i++)
       if (old[i].who >= 0 || old[i].cool > 0)
@@ -60223,31 +60604,47 @@ struct Life {
         n.lk = gWardrobe.put(n.look);
       }
     const float busy = sat(bustle(me)), h = gEnv.hour;
-    int sat_ = 0;
-    for (auto &n : folk()) sat_ += n.on && n.site >= 0 && n.mode == M_SIT;
+    int sat_ = 0, busy_ = 0;
+    for (auto &n : folk())
+      if (n.on && n.site >= 0) {
+        sat_ += n.mode == M_SIT, busy_ += !n.vendor && n.mode != M_SIT;
+        if (!n.vendor && !fair::open(h) && fair::in(n.p.x, n.p.z) && r.chance(.12f)) n.fuss = n.t + .01f;  // closing time: one after the other gets up
+      }
+    const int most = (int)(16 * R.q().crowd);
     for (size_t k = 0; k < sites.size(); k++) {
       Site &s = sites[k];
+      const bool atFair = s.trade >= 0;
+      if (s.who >= 0 && s.kind == ST_VEND && atFair && !fair::open(h) && npc[s.who].vendor && !upset(npc[s.who])) {  // closing time
+        Npc &n = npc[s.who];
+        if (!behind(n))
+          n.vendor = false, resume(n);  // walks home
+        else if (!seen(n.p))
+          drop(s.who);  // has gone as soon as nobody looks
+      }
       if (s.who >= 0 || (s.cool > 0 && (s.cool -= 1) > 0) || !free_(s.p)) continue;
       if (s.kind == ST_VEND) {
-        if (h < 6 || (h > 23 && busy < .5f)) continue;
+        if (atFair ? !fair::open(h) : h < 6 || (h > 23 && busy < .5f)) continue;
         int i = settle(s.p, s.yaw, M_STAND, AC_VEND);
         if (i < 0) return;
         Npc &n = npc[i];
         Look &l = n.look;
-        l = roleLook(RL_COOK, r);
-        l.top = rgb(r.chance(.5f) ? 0xf0ede4 : 0x3a5a8a);
-        l.topT = 0;
-        l.longS = r.chance(.5f);
-        l.hatT = 2;
-        l.hat = rgb(r.chance(.5f) ? 0xc21d1d : 0xe0b020);
-        l.wear = WR_APRON;
+        l = roleLook(s.trade == fair::TR_RIDE ? RL_HAND : atFair && !fair::food(s.trade) ? RL_SHOWMAN : RL_COOK, r);
+        if (!atFair || fair::food(s.trade)) {
+          l.top = rgb(r.chance(.5f) ? 0xf0ede4 : 0x3a5a8a);
+          l.topT = 0;
+          l.longS = r.chance(.5f);
+          l.hatT = 2;
+          l.hat = rgb(r.chance(.5f) ? 0xc21d1d : 0xe0b020);
+          l.wear = WR_APRON;
+        }
+        if (s.trade == fair::TR_BALLOONS) n.kit = KT_BALLOON;
         n.vendor = true;
         n.hold = HD_TONGS;
         n.phone = 1;
         n.site = (int)k;
         s.who = i;
         n.lk = gWardrobe.put(l);
-      } else if ((s.kind == ST_SEAT || s.kind == ST_LEDGE || s.kind == ST_PICNIC || s.kind == ST_BUSSEAT) && sat_ < 16 && gEnv.rain < .4f &&
+      } else if ((s.kind == ST_SEAT || s.kind == ST_LEDGE || s.kind == ST_PICNIC || s.kind == ST_BUSSEAT) && sat_ < most && gEnv.rain < .4f &&
                  r.chance((now ? .55f : .03f) * busy * (s.kind == ST_LEDGE ? .45f : 1.f))) {
         int i = settle(s.p, s.yaw, M_SIT, r.chance(.25f) ? AC_PAPER : r.chance(.2f) ? AC_BUY : AC_REST);
         if (i < 0) return;
@@ -60260,6 +60657,15 @@ struct Life {
         n.lk = gWardrobe.put(n.look);
         sat_++;
         if (n.act == AC_PAPER) n.look.hold = 0, n.hold = HD_PAPER, n.lk = gWardrobe.put(n.look);
+      } else if ((s.kind == ST_SIGHT || (s.kind == ST_COUNTER && atFair)) && busy_ < most && r.chance((now ? .55f : .04f) * fair::crowd(h, gEnv.rain))) {  // at the counters and the fences of the fair
+        const int i = settle(s.p, s.yaw, M_ACT, s.kind == ST_SIGHT ? AC_WATCH : fair::game(s.trade) ? AC_PLAY : AC_BUY);
+        if (i < 0) return;
+        Npc &n = npc[i];
+        n.look = dress(WalkNet::FAIR), n.look.hold = 0, n.look.bag = n.look.bag == 1 ? 1 : 0;
+        n.site = (int)k, n.fuss = n.act == AC_BUY ? r.r(5, 14) : r.r(8, 45);
+        s.who = i;
+        n.lk = gWardrobe.put(n.look);
+        busy_++;
       }
     }
   }
@@ -60305,6 +60711,7 @@ struct Life {
     }
     return roadClear(l, T * .8f);
   }
+  float pace(int l) const { return at(l).kind == WalkNet::FAIR && !fair::open(gEnv.hour) ? 1.3f : 1.f; }  // on the way home nobody strolls
   // Which way at the next corner: seldom back, gladly over the road when the light allows it. away: the danger he runs from.
   int choose(bool jog, int from, const vec3 *away = nullptr) {
     const auto &l = at(from);
@@ -60327,6 +60734,7 @@ struct Life {
         if (jog && q.kind == WalkNet::CROSS) w -= .5f;
         if (l.kind == WalkNet::DRIVE && q.kind != WalkNet::DRIVE && !jog) w += .2f;
         if (l.kind == WalkNet::PLAZA && q.kind == WalkNet::PLAZA) w += .5f;
+        if (q.kind == WalkNet::FAIR && !fair::open(gEnv.hour)) w = l.kind == WalkNet::FAIR ? 1 / (10 + q.len + net.home[q.b]) : 0;  // it has closed: nobody goes in, and whoever is in there takes the shortest way out
       }
       if (w > bw) {
         bw = w;
@@ -60629,6 +61037,36 @@ struct Life {
     n.mode = M_WALK;
     n.lat = clampf(dot(n.p - at(l).p, side(at(l).d)), at(l).lo, at(l).hi);
   }
+  // Whether he stands behind the counter of a stall, where there is no way out in a hurry.
+  bool behind(const Npc &n) const { return n.vendor && n.site >= 0 && sites[n.site].trade >= 0 && sites[n.site].trade < fair::TR_N; }
+  // What he has in his hand when he turns away from the counter.
+  int bought(const Npc &n) const {
+    const int t = n.site >= 0 ? sites[n.site].trade : -1;
+    return t == fair::TR_FLOSS ? HD_FLOSS : t == fair::TR_LEMON ? HD_CUP : t == fair::TR_TICKETS ? HD_NONE : HD_EAT;
+  }
+  // Balloons that somebody has let go of: up and away with the wind.
+  struct Loose {
+    vec3 p, v;
+    int hue = 0;
+    float t = 0;  // seconds left
+  } loose[LOOSE_N];
+  void rise(vec3 p, int hue, int count) {
+    for (int k = count; k-- > 0;) {
+      Loose *o = std::min_element(loose, loose + LOOSE_N, [](const Loose &a, const Loose &b) { return a.t < b.t; });
+      *o = {p + vec3{r.r(-.3f, .3f), 2.4f + .2f * k, r.r(-.3f, .3f)}, {r.r(-.4f, .4f), r.r(.8f, 1.4f), r.r(-.4f, .4f)}, hue + k, 60};
+    }
+  }
+  void letGo(Npc &n) {
+    if (n.kit & KT_BALLOON) n.kit &= ~KT_BALLOON, rise(n.p, n.id * 5, n.vendor ? 6 : 1);
+  }
+  void drift(float dt) {
+    for (Loose &o : loose)
+      if (o.t > 0) {
+        o.t = o.p.y > me.y + 220 ? 0 : o.t - dt;
+        o.v = damp(o.v, gEnv.wind(gTime) * .5f + vec3{.3f * sinf(gTime * .8f + o.hue), 2.1f, .3f * cosf(gTime * .6f + o.hue * 2.f)}, .9f, dt);
+        o.p += o.v * dt;
+      }
+  }
   void startle(Npc &n, vec3 at, float k) {
     n.react = std::max(n.react, k);
     look(n, at, 1.8f);
@@ -60650,11 +61088,12 @@ struct Life {
     n.act = AC_NONE;
     n.hold = HD_NONE;
     n.kit &= ~KT_UMBRELLA;
+    letGo(n);
     n.t = n.a = 0;
     n.fuss = t * r.r(.8f, 1.3f);
     n.next = -1;
     n.think = 0;
-    if (len(n.p - from) < 13 && n.guts < .26f && !(n.kit & KT_PRAM)) {
+    if ((len(n.p - from) < 13 && n.guts < .26f && !(n.kit & KT_PRAM)) || behind(n)) {
       n.mode = M_COWER;
       n.fuss = t * r.r(.5f, .9f);
       return;
@@ -60695,6 +61134,7 @@ struct Life {
         }
       }
     }
+    frighten(at, R * 1.8f);
     if (who >= 0 && fightT <= 0) {
       fightT = .8f;
       noiseAt(SX_SCREAM, npc[who].p, .5f, r.r(.92f, 1.12f));
@@ -60778,6 +61218,8 @@ struct Life {
           if (e.by == 0) report(e.p, 60, .3f);
           break;
         case EV_EXPLODE:
+          for (int i = 0; i < FAR_N; i++)  // whom it reaches is somebody
+            if (fig[i].link >= 0 && len(figAt(i) - e.p) < e.r && blastAt(e, figAt(i) + vec3{0, .9f, 0}) > .02f) summon(i);
           for (int i = 0; i < NPC_N; i++)
             if (npc[i].on) {
               const vec3 d = npc[i].p + vec3{0, .9f, 0} - e.p;
@@ -61007,6 +61449,7 @@ struct Life {
     n.mode = M_WALK;
     n.act = AC_NONE;
     n.hold = HD_NONE;
+    letGo(n);
     n.kit &= KT_LEFT | KT_DOG;
     n.stun = n.dread = n.downT = 0;
     n.cheer = n.clap = 0;
@@ -61046,6 +61489,7 @@ struct Life {
       n.a = 9;
       n.b = 0;
       n.kit &= ~KT_UMBRELLA;
+      letGo(n);
       n.hold = HD_NONE;
       n.fuss = r.r(12, 26);
       n.next = -1;
@@ -61245,6 +61689,7 @@ struct Life {
           n.yaw = toYaw(n.dir);
           n.from = c.p;
           n.hold = HD_NONE;
+          letGo(n);
           n.kit &= KT_LEFT | KT_DOG;
           n.act = AC_NONE;
           n.slide = n.dir * 1.2f;
@@ -61290,13 +61735,13 @@ struct Life {
         return;
       }
       const Lines *l = &L_WALK;
-      const int kind = n.link >= 0 ? at(n.link).kind : WalkNet::SIDE, ds = districtAt(n.p);
+      const int kind = n.link >= 0 ? at(n.link).kind : WalkNet::SIDE, ds = districtAt(n.p), trade = n.vendor && n.site >= 0 ? sites[n.site].trade : -1;
       if (n.act == AC_COPS)
         l = &L_COPS;
       else if (n.hold == HD_CALL || n.hold == HD_BOOTH)
         l = &L_PHONE;
       else if (n.vendor)
-        l = &L_VEND;
+        l = trade < 0 ? &L_VEND : fair::food(trade) ? &L_FRY : trade == fair::TR_BALLOONS ? &L_BALLOON : trade == fair::TR_RIDE ? &L_RIDE : &L_BARK;
       else if (n.hold == HD_HAIL)
         l = &L_HAIL;
       else if (n.act == AC_BUY || n.hold == HD_EAT)
@@ -61325,6 +61770,8 @@ struct Life {
         l = &L_ROAD;
       else if (kind == WalkNet::DECK)
         l = &L_BRIDGE;
+      else if (kind == WalkNet::FAIR)
+        l = &L_FAIR;
       else if (kind == WalkNet::TOWN)
         l = &L_JERSEY;
       else if (kind == WalkNet::PATH || kind == WalkNet::DRIVE)
@@ -61340,11 +61787,12 @@ struct Life {
   // Something to stop for: whatever is near on this pavement, or just a moment to himself.
   void pause(int i) {
     Npc &n = npc[i];
-    n.stopT = r.r(7, 26);
     const auto &l = at(n.link);
-    if (l.kind == WalkNet::CROSS || l.kind == WalkNet::DRIVE || n.jog || n.limp > 0 || (n.mate >= 0 && !n.lead)) return;
+    const bool fair_ = l.kind == WalkNet::FAIR;
+    n.stopT = fair_ ? r.r(4, 15) : r.r(7, 26);
+    if (l.kind == WalkNet::CROSS || l.kind == WalkNet::DRIVE || n.jog || n.limp > 0 || (n.mate >= 0 && !n.lead) || pace(n.link) > 1) return;
     float s = dot(n.p - l.p, l.d);
-    if (l.kind != WalkNet::PATH && l.kind != WalkNet::PLAZA && (s < 5 || s > l.len - 5)) return;
+    if (l.kind != WalkNet::PATH && l.kind != WalkNet::PLAZA && !fair_ && (s < 5 || s > l.len - 5)) return;
     auto go = [&](vec3 g, float yaw, int act, float t) {
       n.mode = M_GO;
       n.goal = g;
@@ -61361,16 +61809,18 @@ struct Life {
       for (size_t k = 0; k < sites.size(); k++) {
         Site &q = sites[k];
         vec3 d = q.p - n.p;
-        if (q.who >= 0 || q.cool > 0 || q.kind == ST_VEND || fabsf(d.x) > 8 || fabsf(d.z) > 8 || fabsf(d.y) > 1.2f || dot(d, l.d) < -1 || crowded(q.p, .5f, i))
+        const float far_ = fair_ ? 12.f : 8.f;
+        if (q.who >= 0 || q.cool > 0 || q.kind == ST_VEND || fabsf(d.x) > far_ || fabsf(d.z) > far_ || fabsf(d.y) > 1.2f || dot(d, l.d) < -1 || crowded(q.p, .5f, i))
           continue;
-        float w = q.kind == ST_COUNTER  ? .5f
+        float w = q.kind == ST_COUNTER  ? fair_ ? .8f : .5f
                   : q.kind == ST_BOOTH  ? .3f
                   : q.kind == ST_NEWS   ? .3f
                   : q.kind == ST_BUS    ? .25f
+                  : q.kind == ST_SIGHT  ? .6f
                   : q.kind == ST_PICNIC ? 0.f
                   : gEnv.rain > .3f     ? 0.f
                                         : .22f;
-        if (n.kit && q.kind != ST_BUS) w = 0;
+        if (n.kit && q.kind != ST_BUS && q.kind != ST_SIGHT) w = 0;
         if (!r.chance(w)) continue;
         if (q.kind == ST_COUNTER) {
           bool open = false;
@@ -61381,7 +61831,8 @@ struct Life {
         q.who = i;
         bool seat = q.kind == ST_SEAT || q.kind == ST_BUSSEAT || q.kind == ST_LEDGE;
         go(seat ? q.p + yawDir(q.yaw) * .55f : q.p, q.yaw,
-           q.kind == ST_COUNTER            ? AC_BUY
+           q.kind == ST_COUNTER            ? fair::game(q.trade) ? AC_PLAY : AC_BUY
+           : q.kind == ST_SIGHT            ? AC_WATCH
            : q.kind == ST_BOOTH            ? AC_BOOTH
            : q.kind == ST_NEWS             ? AC_SHOP
            : q.kind == ST_BUS              ? AC_BUS
@@ -61390,7 +61841,8 @@ struct Life {
            seat                   ? r.r(25, 90)
            : q.kind == ST_BUS     ? r.r(20, 60)
            : q.kind == ST_BOOTH   ? r.r(14, 40)
-           : q.kind == ST_COUNTER ? r.r(7, 12)
+           : q.kind == ST_COUNTER ? fair::game(q.trade) ? r.r(14, 40) : r.r(7, 14)
+           : q.kind == ST_SIGHT   ? r.r(14, 50)
                                   : r.r(5, 12));
         return;
       }
@@ -61639,7 +62091,7 @@ struct Life {
           n.hold = HD_NONE;
           n.act = AC_NONE;
         }
-        if (n.hold == HD_EAT && n.t > 28) n.hold = HD_NONE;
+        if ((n.hold == HD_EAT || n.hold == HD_FLOSS || n.hold == HD_CUP) && n.t > 28) n.hold = HD_NONE;
         if (n.limp > 0 && n.hold == HD_NONE) n.hold = HD_LIMP;
         if (n.hold == HD_LIMP && n.limp <= 0) n.hold = HD_NONE;
         if (m && !n.lead) {
@@ -61666,7 +62118,7 @@ struct Life {
         }
         bool go = n.slow > 0 || slot_ ? follow(n, 2.6f, false) : true;
         const auto &l = at(n.link);
-        speed = n.want * (n.limp > 0 ? .56f : 1.f);
+        speed = n.want * (n.limp > 0 ? .56f : n.link >= 0 ? pace(n.link) : 1.f);
         if (l.kind == WalkNet::CROSS) {
           bool late = l.nd < 0 || !gMap.walk(l.nd, l.ph, gTime, 2.5f);
           speed = std::max(speed, late ? 2.05f : 1.35f);
@@ -61749,11 +62201,18 @@ struct Life {
             arm = sinf(gTime * .8f + i) > -.45f ? 1.f : 0.f;
             break;
           case AC_BUY:
-            n.hold = n.t > n.fuss * .55f ? HD_EAT : HD_NONE;
+            n.hold = n.t > n.fuss * .55f ? bought(n) : HD_NONE;
             if (n.t < n.fuss * .5f) talk = 1;
+            break;
+          case AC_PLAY:
+            n.hold = HD_THROW;
             break;
           case AC_VEND:
             n.hold = HD_TONGS;
+            if (n.site >= 0 && sites[n.site].trade >= 0 && !fair::food(sites[n.site].trade)) {  // he has nothing to stir, but a voice
+              const float u = fmodf(gTime * .11f + i * .37f, 1.f);
+              n.hold = n.kit & KT_BALLOON ? HD_BUNCH : u < .45f ? HD_NONE : HD_FOLD, talk = u < .45f ? 1.f : 0.f;
+            }
             if (d < 3 && hero.veh < 0) look(n, me, .3f);
             break;
           case AC_NOD:
@@ -61786,13 +62245,15 @@ struct Life {
             break;
         }
         if (!stand && n.t > n.fuss && !excited) {
-          int eat = n.act == AC_BUY ? HD_EAT : HD_NONE;
+          int eat = n.act == AC_BUY ? bought(n) : HD_NONE;
+          const bool won = n.act == AC_PLAY && !n.look.hold && r.chance(.45f);
           if (m) {
             npc[n.mate].stopT = 30;
             npc[n.mate].mode = M_WALK;
           }
           resume(n);
           n.hold = eat;
+          if (won) n.kit |= r.chance(.5f) ? KT_PLUSH : KT_BALLOON, n.cheer = 1;
           if (n.site >= 0) leave(n);
         }
         break;
@@ -62329,13 +62790,15 @@ struct Life {
   // ---- the crowd beyond ----
   // Past a few dozen metres people are only figures: they follow the pavement and the lights and nothing else. One who comes close becomes somebody, and
   // somebody who wanders off becomes a figure again.
-  enum FarBits { FG_JOG = 16, FG_STILL = 32, FG_TOUR = 64, FG_RUN = 128 };
+  enum FarBits { FG_JOG = 64, FG_STILL = 128, FG_TOUR = 256, FG_RUN = 512 };  // beside the KitBits
   struct Fig {
     int link = -1, next = -1, look = 0, id = 0, kit = 0, mate = -1;
-    float s = 0, lat = 0, want = 1.3f, v = 0, wait = 0, to = 0;
-  };  // mate: the figure he walks behind. to: where he would rather walk, to pass a lamp post
+    float s = 0, lat = 0, want = 1.3f, v = 0, wait = 0, to = 0, turn = 0, step = 0;
+  };  // mate: the figure he walks beside. to: where he would rather walk, to pass a lamp post, or how far to the right of his mate. turn: how much he still looks
+      // elsewhere than where he goes; step: how far his legs are ahead of figPhase
   Fig fig[FAR_N];
   int figs = 0;
+  vec3 scare;  // what the figures who run are running from
   float rIn = 60, rOut = 130, wantIn = 30, wantFar = 100;  // rIn: people live within, rOut: figures within
   vec3 spot(const WalkNet::Link &l, float s, float lat) const { return l.p + l.d * s + side(l.d) * lat; }
   static float figPhase(int kit, float s, float scale) { return kit & (FG_JOG | FG_RUN) ? s * TAU / strideOf(kit & FG_RUN ? 4.5f : 3.1f) : s * 4.75f / scale; }
@@ -62346,8 +62809,37 @@ struct Life {
   }
   void lose(int i) {
     for (Fig &o : fig)
-      if (o.mate == i) o.mate = -1;
+      if (o.mate == i) o.mate = -1, o.to = o.lat;
     fig[i].link = -1;
+  }
+  float legs(const Fig &f) const { return figPhase(f.kit, f.s, gWardrobe[f.look].scale) + f.step; }
+  // On to another way, back along this one, or into a run: where he is, how he stands and which foot is in front stay what they were.
+  void onto(Fig &f, int link, int kit) {
+    const auto &l = at(f.link), &x = at(link);
+    const vec3 p = spot(l, f.s, f.lat);
+    const float ph = legs(f), yaw = toYaw(l.d) + f.turn;
+    f.link = link, f.kit = kit, f.next = -1;
+    f.s = dot(p - x.p, x.d), f.lat = dot(p - x.p, side(x.d));
+    if (f.mate < 0) f.to = clampf(f.lat, x.lo, x.hi);
+    f.turn = wrapPi(yaw - toYaw(x.d));
+    f.step = 0, f.step = fmodf(ph - legs(f), TAU);
+  }
+  // He runs, and whatever he held on a string flies away.
+  void bolt(Fig &f, int link) {
+    onto(f, link, (f.kit | FG_RUN) & ~(FG_STILL | KT_BALLOON | KT_UMBRELLA));
+    f.wait = r.r(-3, 0);
+  }
+  void frighten(vec3 at_, float R) {
+    scare = at_;
+    for (Fig &f : fig) {
+      if (f.link < 0 || f.mate >= 0 || f.kit & FG_RUN) continue;
+      const auto &l = at(f.link);
+      const vec3 p = spot(l, f.s, f.lat);
+      const float d = len(p - at_);
+      if (d > R || !r.chance(1.1f - .7f * d / R)) continue;
+      if (f.kit & KT_BALLOON) rise(p, f.id * 5, 1);
+      bolt(f, dot(at_ - p, l.d) > 0 ? l.rev : f.link);
+    }
   }
 
   void newcomer(bool now) {
@@ -62377,7 +62869,7 @@ struct Life {
     if (n.jog || n.kit || n.tourist || !r.chance(.24f)) return;
     int m = blank();
     if (m < 0) return;
-    Look k = randomLook(r);
+    Look k = dress(at(id).kind);
     if (k.bag > 1) k.bag = 0;
     k.hold = 0;
     f.want = std::min(f.want, 1.25f);
@@ -62386,7 +62878,8 @@ struct Life {
     o.look = gWardrobe.put(k);
     o.id = ++ids & 0x7fff;
     o.mate = i;
-    o.lat = o.to = f.lat + (f.lat > 0 ? -.68f : .68f);
+    o.to = f.lat > 0 ? -.68f : .68f;
+    o.lat = f.lat + o.to;
     if (gEnv.rain > .3f) o.kit |= KT_UMBRELLA;
     figs++;
   }
@@ -62443,12 +62936,13 @@ struct Life {
       n.p = p;
       n.gy = p.y;
       n.dir = l.d;
-      n.yaw = n.face = toYaw(l.d);
+      n.face = toYaw(l.d);
+      n.yaw = wrapPi(n.face + g.turn);
       n.want = g.want;
       n.v = l.d * g.v;
       n.sp = g.v;
-      n.phase = figPhase(g.kit, g.s, n.look.scale);
-      n.kit = g.kit & 15;
+      n.phase = legs(g);
+      n.kit = g.kit & KT_ALL;
       n.jog = g.kit & FG_JOG;
       n.tourist = g.kit & FG_TOUR;
       n.guts = r.f();
@@ -62460,8 +62954,8 @@ struct Life {
       }
       if (g.kit & FG_RUN) {
         n.dread = .05f;
-        n.from = p - l.d * 9;
-        n.fuss = 5;
+        n.from = scare;
+        n.fuss = 7;
       }
       who[k] = q;
     }
@@ -62495,6 +62989,8 @@ struct Life {
       f.look = q.lk;
       f.id = q.id;
       f.kit = q.kit | (q.jog ? FG_JOG : 0) | (q.tourist ? FG_TOUR : 0);
+      f.turn = wrapPi(q.yaw - toYaw(l.d));
+      f.step = fmodf(q.phase - legs(f), TAU);
       figs++;
     };
     put(a, n);
@@ -62502,7 +62998,7 @@ struct Life {
       int b = blank();
       if (b >= 0) {
         put(b, npc[m]);
-        fig[b].mate = a;
+        fig[b].mate = a, fig[b].to = fig[b].lat > fig[a].lat ? .68f : -.68f;
       }
       drop(m);
     }
@@ -62516,33 +63012,28 @@ struct Life {
       if (f.link < 0) continue;
       const auto *l = &at(f.link);
       const float h = dt * 2;
+      f.turn = damp(f.turn, 0, 5, h);
       if (f.mate >= 0) {
         const Fig &o = fig[f.mate];
-        if (o.link < 0)
-          f.mate = -1;
-        else {
-          f.link = o.link;
-          f.s = o.s;
-          f.v = o.v;
-          f.kit = (f.kit & ~(FG_STILL | FG_RUN)) | (o.kit & (FG_STILL | FG_RUN));
-        }
+        const int kit = (f.kit & ~(FG_STILL | FG_RUN)) | (o.kit & (FG_STILL | FG_RUN));
+        if (f.link != o.link || (f.kit ^ kit) & FG_RUN) onto(f, o.link, kit);
+        f.kit = kit, f.v = o.v;
+        f.s += f.v * h, f.s += clampf(o.s - f.s, -.6f * h, .6f * h);
+        f.lat += clampf(o.lat + f.to - f.lat, -.6f * h, .6f * h);
       } else {
-        float want = f.kit & FG_RUN ? 4.5f : f.want;
+        float want = f.kit & FG_RUN ? 4.5f : f.want * pace(f.link);
         if (l->kind == WalkNet::CROSS) want = std::max(want, 1.5f);
         if (f.s > l->len - .1f) {
           if (f.next < 0) {
-            f.next = choose(f.kit & FG_JOG, f.link);
+            f.next = choose(f.kit & FG_JOG, f.link, f.kit & FG_RUN ? &scare : nullptr);
             if (at(f.next).kind == WalkNet::CROSS && at(f.next).nd < 0 && l->kind == WalkNet::CROSS) f.next = l->rev;
             f.wait = 0;
           }
           const auto &x = at(f.next);
           bool go = x.kind != WalkNet::CROSS || x.nd < 0 || f.kit & FG_RUN || gMap.walk(x.nd, x.ph, gTime, clampf(x.len / 1.6f - 2, 4, 8));
           if (go) {
-            f.link = f.next;
-            f.next = -1;
-            f.s = 0;
+            onto(f, f.next, f.kit);
             l = &x;
-            f.to = clampf(f.to, x.lo, x.hi);
           } else {
             want = 0;
             if ((f.wait += h) > 50) f.next = -1;
@@ -62553,7 +63044,7 @@ struct Life {
         f.s += f.v * h;
         f.lat += clampf(f.to - f.lat, -.6f * h, .6f * h);
         f.kit = f.v < .1f ? f.kit | FG_STILL : f.kit & ~FG_STILL;
-        if (f.kit & FG_RUN && (f.wait += h) > 9) f.kit &= ~FG_RUN, f.wait = 0;
+        if (f.kit & FG_RUN && (f.wait += h) > 9) onto(f, f.link, f.kit & ~FG_RUN), f.wait = 0;
       }
       if ((tick / 2 + i) % 16 == 0) {
         const auto &q = at(f.link);
@@ -62563,18 +63054,15 @@ struct Life {
               f.to += o;
               break;
             }
-        float d = len(flat(spot(at(f.link), f.s, f.lat) - me));
-        if (rain > .3f && !(f.kit & (15 | FG_JOG)) && f.id % 3) f.kit |= KT_UMBRELLA;
+        const vec3 fp = spot(at(f.link), f.s, f.lat);
+        const float d = len(flat(fp - me));
+        if (rain > .3f && !(f.kit & (KT_ALL | FG_JOG)) && f.id % 3) f.kit |= KT_UMBRELLA;
         if (rain < .1f) f.kit &= ~KT_UMBRELLA;
-        if (d > rOut + 7 || fabsf(at(f.link).p.y - me.y) > 30) {
+        if (const float y = at(f.link).p.y - me.y; d > rOut + 7 || y > 30 || y < -DOWN - 15 || (figs > wantFar + 24 && d > 30 && !seen(fp))) {  // too many for the hour: they go behind his back
           lose(i);
           figs--;
         } else if (d < rIn && f.mate < 0 && !promote(i) && d < rIn - 9 && f.s > 1 && at(f.link).kind != WalkNet::CROSS && !makeRoom()) {
-          f.link = at(f.link).rev;
-          f.s = at(f.link).len - f.s;
-          f.lat = -f.lat;
-          f.to = -f.to;
-          f.next = -1;
+          onto(f, at(f.link).rev, f.kit);
         }
       }
     }
@@ -62625,7 +63113,7 @@ struct Life {
       if (gTime - hitT[i] < 20) {  // somebody he has just shot from far away does not vanish before his eyes
       } else if (L > rIn + 5 && demote(i))
         count--;
-      else if (L > rIn + 45 || fabsf(d.y) > 40 || (hid && (L > rIn + 8 || (spd > 7 && L > 45) || count > wantIn + 14 || n.downT > 40))) {
+      else if (L > rIn + 45 || d.y > 40 || d.y < -DOWN - 25 || (hid && (L > rIn + 8 || (spd > 7 && L > 45) || count > wantIn + 14 || n.downT > 40))) {
         drop(i);
         count--;
       } else if (n.on && gEnv.rain > .3f && !n.kit && !n.jog && n.mode == M_WALK && !n.look.hold && r.chance(.08f))
@@ -62649,7 +63137,7 @@ struct Life {
     bool fresh = jump > 30;
     if (fresh) reset();
     if (fresh || ((W.version != seenVer || len(flat(me - seenAt)) > 28) && tick % 12 == 0)) survey();
-    if (fresh || len(flat(me - poolAt)) > 14) poll();
+    if (fresh || len(me - poolAt) > 14 || (pollT -= dt) < 0) poll();  // now and then even when he stands still: evening comes, or rain
     hear(dt, bailed);
     if (tick % 3 == 0) threats(dt * 3);
     if (fresh)
@@ -62664,6 +63152,7 @@ struct Life {
       if (npc[i].on && person(i, dt, bailed)) hit = i;
     apart(dt);
     flock(dt);
+    drift(dt);
     return hit;
   }
   void write(Snap &s) const {
@@ -62748,9 +63237,12 @@ struct Life {
       o.look = (int16_t)f.look;
       o.id = (int16_t)f.id;
       o.lat = (int8_t)clampf(f.lat * 16, -127, 127);
-      o.kit = (uint8_t)f.kit;
+      o.turn = (int8_t)lroundf(f.turn * (127 / PI));
+      o.step = (uint8_t)((int)lroundf(f.step * (256 / TAU)) & 255);
+      o.kit = (uint16_t)f.kit;
       o.s = f.s;
     }
+    for (int i = 0; i < LOOSE_N; i++) s.loose[i] = {loose[i].p, loose[i].t > 0 ? (int8_t)(loose[i].hue & 7) : (int8_t)-1};
     for (int i = 0; i < BIRD_N; i++) {
       const Bird &b = bird[i];
       s.bird[i] = {b.st < 0 ? vec3{0, -50, 0} : b.p, b.yaw, b.flap, b.fly, b.peck};
@@ -62787,8 +63279,8 @@ struct Life {
     who.clear();
     for (int k = 0; k < n; k++) {
       const NpcS &o = s.npc[q[k].i];
-      int lod = q[k].d < 8.5f && k < 7 ? 0 : q[k].d < 25 && k < 30 ? 1 : 2;
-      who.push_back({o, &gWardrobe[o.look], lod, len(o.p - v.eye), q[k].d < 60 && (o.hold || o.kit), Skel()});
+      int lod = q[k].d < 8.5f && k < 7 ? 0 : q[k].d < 21 && k < 30 ? 1 : 2;
+      who.push_back({o, &gWardrobe[o.look], lod, len(o.p - v.eye), q[k].d < shown(o.kit, 60) && (o.hold || o.kit), Skel()});
     }
     for (const FarS &o : s.far) {
       if (o.link < 0) continue;
@@ -62798,18 +63290,19 @@ struct Life {
       vec3 d = k.p + vec3{0, .9f, 0} - v.eye;
       float L = len(d), z = dot(d, f);
       if (z < 0 || fabsf(dot(d, rt)) > z * tx + 1.5f || fabsf(dot(d, up)) > z * ty + 2) continue;
-      k.yaw = toYaw(l.d);
+      k.yaw = toYaw(l.d) + o.turn * (PI / 127);
       k.id = o.id;
-      k.kit = o.kit & 15;
+      k.kit = o.kit & KT_ALL;
       const Look &w = gWardrobe[o.look];
-      k.phase = figPhase(o.kit, o.s, w.scale);
+      const vec3 dir = yawDir(k.yaw);
+      k.phase = figPhase(o.kit, o.s, w.scale) + o.step * (TAU / 256);
       k.speed = o.kit & FG_STILL ? 0 : o.kit & FG_RUN ? 4.5f : o.kit & FG_JOG ? 3.1f : 1.4f;
-      k.pet = k.p + l.d * .9f - side(l.d) * .5f;
+      k.pet = k.p + dir * .9f - side(dir) * .5f;
       k.petYaw = k.yaw;
       k.petV = k.speed;
       k.petPh = o.s / (petSize(o.id) * zoo::strideOf(zoo::BEAST[AN_DOG], std::max(.1f, k.speed / petSize(o.id))));
-      const bool far = L * zoom >= 58;
-      who.push_back({k, &w, far ? 3 : 2, far ? 1e9f : L, k.kit && L * zoom < 80, Skel()});
+      const bool far = L * zoom >= 46;
+      who.push_back({k, &w, far ? 3 : 2, far ? 1e9f : L, k.kit && L * zoom < shown(k.kit, 80), Skel()});
     }
     // They do not know of each other, so several are drawn at a time, each lot into a mesh of its own. The nearest are the most work.
     static std::vector<Mesh> lot;
@@ -62829,7 +63322,7 @@ struct Life {
           drawFar(m, o.sk, *o.l);
         else
           drawPerson(m, o.sk, *o.l, o.lod);
-        if (o.carries) carry(m, o.n, *o.l, o.sk, s, o.lod == 0);
+        if (o.carries) carry(m, o.n, *o.l, o.sk, s, o.lod);
       }
     });
     for (int t = 0; t < lots; t++)
@@ -62841,7 +63334,10 @@ struct Life {
       float L = len(d);
       if (L < 55 && dot(d, f) > -1) pigeon(b, o, i, L * zoom < 12);
     }
+    for (const LooseS &o : s.loose)
+      if (const float L = len(o.p - v.eye); o.hue >= 0 && L < 320) balloon(b, o.p, o.hue, L * zoom < 12);
   }
+  static float shown(int kit, float d) { return kit & KT_BALLOON ? 190 : d; }  // metres up to which what somebody carries is drawn: a balloon stands out of a crowd
 };
 static Life life;
 // ---- traffic -----------------------------------------------------------------
@@ -66874,12 +67370,12 @@ struct Player {
     if (const float t = carsRay(o, d, h.t, &c, skip); c >= 0) h.t = t, h.car = c, h.sol = -1;
     int who = -1, zone = 0;
     if (const float t = bodies(o, d, h.t, by, self, who, zone); who >= 0) h.t = t, h.npc = who, h.zone = zone, h.car = h.sol = -1;
-    if (by == 0 && h.t > 25)
+    if (by == 0 && h.t > 18)
       for (int i = 0; i < FAR_N; i++) {
         if (life.fig[i].link < 0) continue;
         const vec3 p = life.figAt(i), e = p + vec3{0, .9f, 0} - o;
         const float t = dot(e, d);
-        if (t < 20 || t > h.t + 1 || dot(e, e) - t * t > 1.2f) continue;
+        if (t < 14 || t > h.t + 1 || dot(e, e) - t * t > 1.2f) continue;
         if (const float s = upright(o, d, p, 1.8f, h.t, zone); s < h.t) h.t = s, h.fig = i, h.zone = zone, h.npc = h.car = h.sol = -1;
       }
     if (police.heli.on && !police.heli.down) {
@@ -76256,6 +76752,7 @@ inline float Traffic::density(int id) const {
   float day = .30f + .42f * smooth(5.5f, 7.5f, h) * smooth(24.5f, 20, h) + .28f * peak(8.6f, 2.4f) + .34f * peak(17.6f, 3.2f);
   if (ds == DS_THEATER) day = std::max(day, .85f * smooth(17, 19, h) + .9f * smooth(1.8f, .3f, h));
   static const float per[] = {4.0f, 5.4f, 5.2f, 5.2f, 5.0f, 4.2f, 4.0f, 3.7f, 0, 2.0f, 3.0f, 0, .55f, .55f};
+  static_assert(sizeof per / sizeof *per == DS_N, "cars for every district");
   float k = per[ds];
   if (q.kind == RK_STREET) k *= stHW(33) < q.hw ? .85f : ds == DS_HELLS || ds == DS_TURTLE ? .55f : .72f;
   if (q.kind == RK_BROADWAY) k *= 1.05f;
@@ -79158,15 +79655,20 @@ struct Places {
             if (gKeys.act && spend(1)) gKeys.act = false, player.peep = true, player.lens = .30f, peepAt = hero.p, gDash.hint("The wheel zooms. Walk away or press E when you have seen enough.", 5);
           }
     if (up && hero.veh < 0 && (hero.hp < .99f || len(flat(hero.v)) < 1)) {
-      int near_ = -1;
+      const char *meal = nullptr;
       for (auto &tl : W.tile)
         if (tl->state == Tile::LIVE && tl->dist(hero.p) < 3)
           for (int i = 0; i < tl->nprop; i++) {
             const Prop &q = W.props[tl->prop0 + i];
-            if ((q.kind == PR_HOTDOG || q.kind == PR_CART) && !q.broken && near2(q.p, hero.p, 2.3f, 1.5f)) near_ = i;
+            if ((q.kind == PR_HOTDOG || q.kind == PR_CART) && !q.broken && near2(q.p, hero.p, 2.3f, 1.5f)) meal = "E: hot dog, $3. Breakfast, lunch, first aid.";
           }
-      if (near_ >= 0) {
-        gDash.hint(full(PU_FOOD) ? "Hot dog: you are not hungry" : "E: hot dog, $3. Breakfast, lunch, first aid.", .2f);
+      static const char *FARE[] = {"E: corn dog, $3. A hot dog with ambitions.", "E: funnel cake, $3. Wear nothing dark.", "E: cotton candy, $3. Air, sugar and regret.", "E: lemonade, $3. Some of it is lemon.",
+                                   "E: sausage and peppers, $3. Bring napkins."};
+      if (fair::open(gEnv.hour))
+        for (const fair::Stall &q : fair::STALL)
+          if (fair::food(q.trade) && near2(vec3{q.p.x, fair::Y, q.p.y} + yawDir(q.yaw) * 1.8f, hero.p, 1.4f, 1.5f)) meal = FARE[q.trade];
+      if (meal) {
+        gDash.hint(full(PU_FOOD) ? "You are not hungry" : meal, .2f);
         if (gKeys.act && !full(PU_FOOD) && spend(3)) {
           gKeys.act = false;
           take(PU_FOOD);
@@ -79484,14 +79986,10 @@ struct Fairground {
     bool run = false, set = false;  // set: the new guests have all sat down
     float t = 0;                    // seconds since it began to run, or since they sat down
   } turn[2];
-  float wheelV = 0, hourWas = -1;
+  float whoop = 3, wheelV = 0, hourWas = -1;
 
   static bool open() { return fair::open(gEnv.hour); }
-  // How many have come, 0..1: a few in the afternoon, most after work, hardly anybody in the rain.
-  static float crowd() {
-    const float h = gEnv.hour < 6 ? gEnv.hour + 24 : gEnv.hour;
-    return open() ? smooth(11.5f, 14, h) * lerp(.55f, 1.f, smooth(16, 19, h)) * smooth(25.5f, 23.5f, h) * (1 - .65f * gEnv.rain) : 0;
-  }
+  static float crowd() { return fair::crowd(gEnv.hour, gEnv.rain); }
 
   // ---- where the seats are: where one sits is the origin, +x ahead ----
   static mat4 frame(vec3 p, vec3 x, vec3 y) {
@@ -79598,6 +80096,11 @@ struct Fairground {
       } else if (on && u.t > 2.5f)
         u.run = true, u.t = 0;
       s.spin[q] = fmodf(s.spin[q] + v * dt, TAU);
+    }
+    if (s.speed[0] > .75f * FLY && s.full[fair::TUBS] > 40 && (whoop -= dt) < 0) {  // whoever flies lets everybody know
+      static Rng r(77);
+      whoop = r.r(5, 13);
+      noiseAt(SX_CHEER, fair::SWING + vec3{0, 4, 0}, r.r(.10f, .17f), r.r(1.04f, 1.2f));
     }
     if (ride >= 0 && !on) leave();
     crash(dt);
@@ -79969,6 +80472,9 @@ struct Fairground {
     if (const GpuMesh *m = extras.pick(p.who, pose, len(xform(X, {0, .4f, 0}) - eye), top)) R.inst(m, X, top);
     R.thin = 0;
   }
+  // What a chain of bulbs is made brighter by when it is d metres away. The picture lets a lamp fade with the square of the distance as soon as it cannot get any
+  // smaller; the eye goes on seeing a point of light, and the ring of the wheel is to be seen from all over the river.
+  static float carries(float d) { return 1 + powf(d / 50, 1.25f); }
   void draw(const Snap &sn, const View &v) {
     const FairS &f = sn.fair;
     const float t = sn.t, D = len(v.eye - fair::HUB), near_ = R.q().near, night = gEnv.lamps() ? f.lamps : 0;
@@ -79999,7 +80505,7 @@ struct Fairground {
     if (night > .02f)
       for (int g = 0; g < 4; g++) {
         static const vec3 c[4] = {{1.f, .70f, .36f}, {1.f, .20f, .10f}, {.22f, .52f, 1.f}, {.30f, 1.f, .42f}};
-        const float k = night * show(t, g, 4), x = v.eye.x > fair::HUB.x ? fair::RIM + .2f : -fair::RIM - .2f;
+        const float k = night * show(t, g, 4) * carries(D), x = v.eye.x > fair::HUB.x ? fair::RIM + .2f : -fair::RIM - .2f;
         for (int i = g; i < 32; i += 4) R.halo(xform(X, rimAt(TAU * (i + .5f) / 32, fair::WHEEL_R, x)), vec3{1.f, .74f, .40f} * (.62f * k), .85f);
         for (int i = g & 1; i < 16; i += 2) R.halo(xform(X, rimAt(TAU * i / 16, fair::WHEEL_R * (.22f + .20f * g), x)), c[i % 4] * (.5f * k), .7f);
       }
@@ -80025,11 +80531,16 @@ struct Fairground {
       R.casts = casts;
     }
     if (night < .05f) return;
-    const vec3 warm = vec3{1.f, .74f, .42f} * night;
+    const vec3 glow = vec3{1.f, .74f, .42f} * night, warm = glow * smooth(330, 270, D);
     int n = 0;
     for (const fair::Cord &c : fair::cords()) {
-      for (int i = 2; i < 10 && D < 900; i += 3) R.halo(fair::hang(c, i / 10.f), warm * .30f, .42f);
+      for (int i = 2; i < 10; i += 3) R.halo(fair::hang(c, i / 10.f), glow * (.30f * carries(len(c.a - v.eye))), .42f);
       if (!(n++ & 1) && D < 330) R.light(fair::hang(c, .5f), warm * 1.15f, 12);
+    }
+    for (int i = 0; i < 12; i++) {  // the edges of the two roofs, once their bulbs are too small to be seen
+      const vec3 o{cosf(TAU * i / 12), 0, sinf(TAU * i / 12)};
+      const float k = smooth(60, 160, D);
+      if (k > 0) R.halo(fair::SWING + o * 4.2f + vec3{0, CROWN + .4f, 0}, glow * (.30f * k * carries(D)), .45f), R.halo(fair::CAROUSEL + o * 5.8f + vec3{0, 3.9f, 0}, glow * (.30f * k * carries(D)), .45f);
     }
     if (D > 330) return;
     for (const fair::Stall &q : fair::STALL) R.light(vec3{q.p.x, fair::Y + 2.35f, q.p.y} + yawDir(q.yaw) * .5f, warm * 1.5f, 6.5f);
@@ -80039,6 +80550,31 @@ struct Fairground {
 };
 static Fairground fairground;
 static mat4 seatOf() { return fairground.mySeat(); }
+
+// ---- what goes on, where and when ----
+// A row for each event of the map. The big map and the radar show where it is, in colour while it is on, and the big map says its hours.
+struct Happening {
+  const char *name;
+  vec3 p;          // its gate
+  float from, to;  // hours of the day; from later than to: over midnight
+  int icon;
+  unsigned col;
+  bool on() const { return from < to ? gEnv.hour >= from && gEnv.hour < to : gEnv.hour >= from || gEnv.hour < to; }
+};
+static const Happening HAPPENING[] = {{fair::NAME, fair::ARCH, fair::FROM, fair::TO, BI_FAIR, 0xff5a9a}};
+static std::string hourText(float h) {  // "NOON", "1:30 AM"
+  const int m = (int)lroundf(h * 60) % 1440, a = m / 60 % 12 ? m / 60 % 12 : 12;
+  if (m % 720 == 0) return m ? "NOON" : "MIDNIGHT";
+  return (m % 60 ? fmt("%d:%02d", a, m % 60) : fmt("%d", a)) + (m < 720 ? " AM" : " PM");
+}
+static void happenings() {  // every tick
+  static const std::vector<std::string> sign = [] {
+    std::vector<std::string> o;
+    for (const Happening &q : HAPPENING) o.push_back(std::string(q.name) + ", " + hourText(q.from) + " TO " + hourText(q.to));
+    return o;
+  }();
+  for (const Happening &q : HAPPENING) gDash.blip(q.p, q.on() ? q.col : 0x74727c, q.icon, false, sign[&q - HAPPENING].c_str());
+}
 // ============================================================================
 //  18. MISSIONS
 //      Seventeen jobs that lead into one another, and the machinery they share:
@@ -85716,7 +86252,7 @@ struct Hud {
   }
 
   // ---- where you are, and what you got into ----
-  int dist = -1, distNew = -1;
+  const char *dist = nullptr, *distNew = nullptr;  // names of places, see placeName
   std::string street, streetNew;
   float distT = 9, streetT = 9, newT = 0, askT = 0, lift = 0;
   static std::string address(const char *n, vec3 p) {
@@ -85728,14 +86264,14 @@ struct Hud {
     askT -= dt;
     if (askT <= 0) {
       askT = .25f;
-      distNew = districtAt(s.pos);
+      distNew = placeName(s.pos);
       streetNew = address(gMap.nameAt(s.pos), s.pos);
-      if (distNew == DS_PARK || streetNew == DS_NAME[distNew]) streetNew.clear();
+      if (distNew == DS_NAME[DS_PARK] || streetNew == distNew) streetNew.clear();
       if (distNew != dist || streetNew != street)
         newT += .25f;
       else
         newT = 0;
-      if (newT > .6f || dist < 0) {
+      if (newT > .6f || !dist) {
         if (distNew != dist) distT = 0;
         if (streetNew != street && !streetNew.empty()) streetT = 0;
         dist = distNew;
@@ -85757,11 +86293,11 @@ struct Hud {
       ink.text(FN_DIN, 19, x + 12, y + .5f, C(0xffffff), street, -1, f);
       take(x, y - 13, w, 26);
     }
-    if (a > .01f && dist >= 0) {
+    if (a > .01f && dist) {
       const float up = b > .01f ? 1.f : 0.f;
       lift = a < .3f ? up : damp(lift, up, 16, dt);
       y -= 32 * lift;
-      std::string n = DS_NAME[dist];
+      std::string n = dist;
       Fx f = ol(2.8f, Ink::NIGHT, 2);
       f.track = .02f;
       Ink::Turn r(ink, 30, y, -.03f);
@@ -86871,6 +87407,7 @@ struct Chart {
       band(t, 3.4f, 1, C(0x4e4130));
     }
     rect(-1310, -1240, RIVER_RD + 8, -1000, C(0x4f5146));
+    fairPlan();
     hillPlan();
     // roads over it all, so that none is thinner than a line can be
     for (int pass = 0; pass < 2; pass++)
@@ -86898,6 +87435,29 @@ struct Chart {
       }
     for (float x : {BR_TOWER_E, BR_TOWER_W})
       for (float s : {-1.f, 1.f}) rect(x - 5, BR_Z + s * 15 - 4, x + 5, BR_Z + s * 15 + 4, C(0xb0563a));
+  }
+  // The fair: its meadow and lanes, the roofs of the stalls, the three rides, the bowl of mud between its stands.
+  void fairPlan() {
+    auto C = [](unsigned h) { return Ink::C(h); };
+    rect(fair::X0, fair::Z0, NJ_TOP - 6, fair::Z1, C(0x3e5538));
+    for (const fair::Lane &l : fair::walks()) band(l.p, l.hw, .8f, C(0x9a8560));
+    Poly wall, mud;
+    for (vec3 q : fair::corners(1.6f)) wall.push_back({q.x, q.z});
+    for (vec3 q : fair::corners()) mud.push_back({q.x, q.z});
+    fill(wall, C(0xb0aa9c)), fill(mud, C(0x5e4630));
+    for (int i = 0; i < 2; i++) {
+      const fair::Stand &s = fair::stand(i);
+      const float a = s.x, b = s.at(s.deep * s.rows);
+      rect(std::min(a, b), s.z0, std::max(a, b), s.z1, C(s.roof ? 0x8a4a3a : 0x70767e));
+    }
+    for (const fair::Stall &q : fair::STALL) {
+      const bool side_ = fabsf(sinf(q.yaw)) > .5f;
+      const float hx = side_ ? 2.2f : 1.5f, hz = side_ ? 1.5f : 2.2f;
+      rect(q.p.x - hx, q.p.y - hz, q.p.x + hx, q.p.y + hz, C(q.a));
+    }
+    rect(fair::HUB.x - 2.4f, fair::HUB.z - fair::WHEEL_R, fair::HUB.x + 2.4f, fair::HUB.z + fair::WHEEL_R, C(0xf0ead8));
+    disc(fair::SWING.x, fair::SWING.z, 5.4f, C(0xd86a1c)), disc(fair::SWING.x, fair::SWING.z, 2.4f, C(0xf0ead8));
+    disc(fair::CAROUSEL.x, fair::CAROUSEL.z, 6, C(0xb8241c)), disc(fair::CAROUSEL.x, fair::CAROUSEL.z, 4.2f, C(0xf0ead8)), disc(fair::CAROUSEL.x, fair::CAROUSEL.z, 2.2f, C(0x1f5fa8));
   }
   // The hills: every point as light as the land there lies towards the north west, woods, meadows and rock each in their own tone; the lake; dirt roads and trails.
   void hillPlan() {
@@ -87036,6 +87596,7 @@ struct Chart {
              {"CROWN TOWER", mid(ALEX, 42), 1},      {"ST. PATRICK'S", mid(A5, 50), 1},       {"THE CONCERT HALL", mid(A7, 56), 1},
              {"MODERN ART", mid(A6, 53), 1},         {"GRAND PLAZA", mid(A6, 58), 1},         {"SHIP TERMINAL", {-596, -273}, 1},
              {"HELIPORT", {-522, 976}, 1},           {"GREEN PIER", {-566, 191}, 1},          {"FERRIES", {-510, 495}, 1},
+             {fair::NAME, {-1474, 540}, 0},          {"THE MUD BOWL", {fair::AX, fair::AZ}, 1},
              {"QUARRY MOTOCROSS", {-1696, 606}, 0},  {"EXPORT TERMINAL", {-1208, 585}, 0},    {"CLIFF ROAD", {-1352, 110}, 1},
              {"MARINA", {-1222, -399}, 1},           {"COFFEE WORKS", {-1240, -165}, 1},      {"TANK FARM", {-1291, 830}, 1},
              {"SLANT TOWER", mid(ALEX, 53), 1},      {"KNUCKLE MOUNTAIN", LOOKOUT, 0},        {"LAKE WANNAGO", LAKE, 0},
@@ -87197,7 +87758,8 @@ struct Chart {
   // ---- blips ----
   static int iconOf(int b) {
     static const int k[] = {IC_DOT,    IC_FLAG, IC_PHONE, IC_COP,  IC_CAR,   IC_SPRAY, IC_PISTOL, IC_CROSS,
-                            IC_SHIELD, IC_JOB,  IC_RAMP,  IC_CASH, IC_SKULL, IC_SMILE, IC_BOARD, IC_BOAT, IC_HELI};
+                            IC_SHIELD, IC_JOB,  IC_RAMP,  IC_CASH, IC_SKULL, IC_SMILE, IC_BOARD, IC_BOAT, IC_HELI, IC_WHEEL};
+    static_assert(sizeof k / sizeof *k == BI_N, "a picture for every kind of place");
     return b >= 0 && b < BI_N ? k[b] : (int)IC_DOT;
   }
   static bool pale(unsigned c) {
@@ -87424,7 +87986,8 @@ struct Chart {
     std::vector<std::pair<int, std::string>> leg;
     std::vector<unsigned> lc;
     static const char *what[] = {"",         "Destination", "Phone job", "Police", "Vehicle", "Spray shop", "Weapons", "Hospital", "Police station",
-                                 "Side job", "Stunt",       "Money",     "Enemy",  "Friend",  "Skate spot", "Boats",      "Helicopters"};
+                                 "Side job", "Stunt",       "Money",     "Enemy",  "Friend",  "Skate spot", "Boats",      "Helicopters", "Fair"};
+    static_assert(sizeof what / sizeof *what == BI_N, "a word for every kind of place");
     auto note = [&](const Blip &b) {
       if (b.icon <= 0 || b.icon >= BI_N) return;
       for (auto &q : leg)
@@ -87551,7 +88114,7 @@ struct Chart {
       ink.text(FN_STEN, 46, 36, 48, Ink::C(Ink::NIGHT), "THE MAP", -1);
     }
     const char *st = gMap.nameAt(w3);
-    std::string here = DS_NAME[districtAt(w3)];
+    std::string here = placeName(w3);
     if (*st) here += std::string("   ") + st;
     Ink::Fx sh;
     sh.ol = 1.6f;
@@ -89165,6 +89728,7 @@ struct Game {
     hero.look = norm(hero.mode == PM_BOARD ? yawDir(cam.yaw) : yawDir(mcam.yaw) + vec3{0, -sinf(mcam.pitch), 0});
     stuntStep(DT);
     fairground.step(DT);  // before him, for it may carry him
+    happenings();
     player.step(k, DT);
     if (hero.mode == PM_BOARD) {
       sk8.step(k);

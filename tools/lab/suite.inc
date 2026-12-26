@@ -459,6 +459,60 @@ static void partTown() {
     court.most(w + ", share that has waited for over 75 s", still / std::max(1L, n), .06f);
     court.most(w + ", collisions a minute", (float)bumps, 4);
   }
+  // whoever looks down from sixty metres sees people in the streets, not an empty town
+  const vec3 busy{611, 0, 330};
+  int n[2];
+  for (int up = 0; up < 2; up++) {
+    visit({busy.x - 16, W.ground(busy.x - 16, busy.z, 5).y, busy.z}, 15, 5);
+    const vec3 at = hero.p + vec3{0, up ? 60.f : 0.f, 0};
+    for (int k = 0; k < 120 * 15; k++) hero.p = at, hero.v = {0, 0, 0}, hero.hp = 1, tick();
+    n[up] = crowd().all();
+  }
+  court.least(fmt("of %d people in a busy street, seen from sixty metres above it", n[0]), n[1] / (float)std::max(1, n[0]), .7f);
+  // the hour empties a street although he only stands there: before his eyes they walk away, behind his back they are gone
+  visit(footing(-330, 60), 15, 10);
+  const int noon = crowd().all();
+  gEnv.hour = 4;
+  run(40);
+  court.most(fmt("of %d people in the afternoon, there at four in the morning", noon), crowd().all() / (float)std::max(1, noon), .6f);
+  // whoever is far off walks as smoothly as whoever is near, round corners as well
+  const Steps w = follow(footing(busy.x - 16, busy.z), 25);
+  court.least("people walking in a busy street", (float)w.seen, 150);
+  court.most("the longest step one of them makes from one picture to the next", w.jump, .12f, " m");
+  court.most(fmt("and the sharpest turn of a far one, %s", w.who.c_str()), w.turn / RAD, 15, " degrees");
+  // a shot, and those far off run too
+  visit(footing(busy.x - 16, busy.z), 15, 5);
+  const vec3 bang_ = hero.p;
+  auto runs = [&](float r0, float r1) {
+    int all = 0, run_ = 0;
+    for (int i = 0; i < FAR_N; i++)
+      if (life.fig[i].link >= 0)
+        if (const float d = len(life.figAt(i) - bang_); d > r0 && d < r1) all++, run_ += (life.fig[i].kit & Life::FG_RUN) != 0;
+    return run_ / (float)std::max(1, all);
+  };
+  court.most("of those thirty to sixty metres off, running before the shot", runs(30, 60), 0);
+  gEvents.push(EV_SHOT, bang_, 1, 0, DR_CIVIL);
+  run(1);
+  court.least("and after it", runs(30, 60), .5f);
+  // a grenade among people who are only figures yet
+  visit(footing(busy.x - 16, busy.z), 15, 5);
+  int near_ = -1, most_ = 0;
+  auto around = [&](vec3 p) {
+    int n = 0;
+    for (int i = 0; i < FAR_N; i++) n += life.fig[i].link >= 0 && len(life.figAt(i) - p) < 3;
+    return n;
+  };
+  for (int i = 0; i < FAR_N; i++)
+    if (life.fig[i].link >= 0 && len(life.figAt(i) - hero.p) > 35)
+      if (const int n = around(life.figAt(i)); n > most_) most_ = n, near_ = i;
+  if (near_ >= 0) {
+    const vec3 at = life.figAt(near_);
+    gEvents.push(EV_EXPLODE, at + vec3{0, .3f, 0}, 1, 0, 0, 8);
+    run(.5f);
+    int hurt = 0;
+    for (const auto &n : life.npc) hurt += n.on && len(n.p - at) < 14 && (n.rag >= 0 || n.hp < 1);
+    court.least(fmt("a grenade among %d people, %.0f metres off, hits", most_, len(at - hero.p)), (float)hurt, std::min(3.f, (float)most_));
+  }
   alone = true;
 }
 // ---- the whole map can be built, and no tile is out of proportion --------------------------
@@ -616,6 +670,16 @@ static void partSound() {
     for (const VenueIn &v : ears.spots) music = music || (v.gain > .01f && v.kind < VE_KITCHEN);
     court.must(music == a.music, fmt("%s %s music", a.name, a.music ? "has" : "has no"));
   }
+  // out in the country the city is far away, and nobody talks (the table of the districts once ended before the mountains)
+  for (const vec3 at : {vec3{-2700, 0, -300}, vec3{LAKE.x + 215, 0, LAKE.y}}) {
+    quiet();
+    W.stream(at, {0, 0, 0}, true);
+    player.toFoot(onLand(at + vec3{0, 400, 0}), 0);
+    mcam.init = false;
+    listen(6);
+    court.most(fmt("%s: the hum of the city", DS_NAME[districtAt(hero.p)]), snd.in.hum, .16f);
+    court.most(fmt("%s: voices", DS_NAME[districtAt(hero.p)]), snd.in.crowd, .02f);
+  }
   // the cathedral strikes twelve
   quiet();
   gEnv.hour = 11.995f, gEnv.rate = .5f;
@@ -625,6 +689,7 @@ static void partSound() {
 }
 // ---- models --------------------------------------------------------------------------------------
 static void partModels() {
+  court.most(fmt("pages of signs, of 22 MB each, %.0f %% of them painted", 100 * gAtlas.used / ((double)Atlas::N * Atlas::N * gAtlas.pages)), (float)gAtlas.pages, 14);
   armory.make();
   for (int w = 1; w < WP_N; w++) {
     if (w == WP_DECK) continue;  // his own board
@@ -904,52 +969,157 @@ static void partFair() {
   const vec3 b = hero.p - fair::CAROUSEL;
   court.must(hero.mode == PM_FOOT && fabsf(b.y - Fairground::DECK) < .1f, "on the floor of the carousel one can stand");
   court.least("and is carried round by", fabsf(wrapPi(atan2f(b.z, b.x) - atan2f(a.z, a.x))) * len(flat(b)), .8f, " m");
+  // the visitors: how many come and when, what they do, and that they go home
+  const vec3 mid{-1489, fair::Y, 478};
+  visit(mid, 20.5f, 40);
+  const Visitors eve = visitors();
+  court.want("visitors in the evening", (float)eve.all, 90, 230);
+  court.least("behind the counters and at the gates", (float)eve.sells, 14);
+  court.least("some have a balloon or a bear", (float)(eve.balloons + eve.bears), 6);
+  const Doing at = doing();
+  court.least("at any moment some try the games or buy something", at.plays + at.buys, 3);
+  court.least("some look on at the rides", at.looks, 1.5f);
+  court.least("some eat and drink", at.treats, 1.5f);
+  std::string tight;
+  const float room = keepersRoom(&tight);
+  court.least("no keeper stands in his goods; the least room is in stall " + tight, room, .25f, " m");
+  court.must(placeName(hero.p) == fair::NAME && placeName({-190, 0, 640}) != fair::NAME, "the place has a name of its own");
+  auto sign = [] {
+    for (const Blip &b : gDash.blips)
+      if (b.icon == BI_FAIR) return b;
+    return Blip{};
+  };
+  const Blip lit = sign();
+  court.must(lit.name && std::string(lit.name) == std::string(fair::NAME) + ", NOON TO 1:30 AM", "the map says when it is open");
+  // from the top of the wheel they are all still there: whoever looks down from high up sees the same street
+  player.toFoot(fair::HUB + vec3{0, fair::WHEEL_R, 0}, PI);
+  for (int k = 0; k < 120 * 15; k++) hero.p = fair::HUB + vec3{0, fair::WHEEL_R, 0}, hero.v = {0, 0, 0}, tick();
+  court.least("of them seen from the top of the wheel", visitors().all / (float)std::max(1, eve.all), .7f);
+  visit(mid, 13, 20);
+  court.want("visitors at one o'clock", (float)visitors().all, 12, (float)eve.all * .8f);
+  visit(mid, 20.5f, 20, .8f);
+  court.most("visitors in the rain", (float)visitors().all, eve.all * .75f);
+  visit(mid, .75f, 20);
+  const int last = visitors().all;
+  gEnv.hour = 1.6f;  // it closes
+  run(300);  // from the far end it is a walk of three minutes, and at the street they wait for the light
+  const Visitors shut = visitors();
+  int out = 0;
+  for (const auto &n : life.npc) out += n.on && fair::in(n.p.x, n.p.z) && n.vendor && !life.behind(n);
+  court.least("three quarters of an hour before it closes there are still", (float)last, 8, " visitors");
+  court.most("five minutes after closing", (float)shut.all, 3, " visitors");
+  court.most("whoever sold balloons or tickets has walked home as well", (float)out, 0);
+  player.toFoot({fair::X0 - 60, fair::Y, fair::Z0 - 40}, PI);  // he turns his back on them
+  run(8);
+  court.most("and behind the counters nobody is left once nobody looks, except", (float)visitors().sells, 0);
+  court.must(sign().col != lit.col, "and on the map its light is out");
+  // over the counter
+  for (const fair::Stall &q : fair::STALL) {
+    if (!fair::food(q.trade)) continue;
+    const vec3 at = vec3{q.p.x, fair::Y, q.p.y} + yawDir(q.yaw) * 1.75f;
+    fairAt(at, wrapPi(q.yaw + PI), 19);
+    hero.hp = .4f;
+    press(K_ACT, 1, [] { return hero.cash < 100; });
+    court.must(hero.cash == 97 && hero.hp > .5f, fmt("something to eat at %.0f %.0f: he pays $%ld and is at %.2f", at.x, at.z, 100 - hero.cash, hero.hp));
+  }
+  fairAt({fair::STALL[1].p.x + 1.75f, fair::Y, fair::STALL[1].p.y}, PI, 9);
+  hero.hp = .4f;
+  press(K_ACT, .5f, [] { return hero.cash < 100; });
+  court.must(hero.cash == 100, "in the morning nobody sells anything");
+  // a shot: they run, and let go of their balloons
+  visit(mid, 20.5f, 25);
+  const int had = visitors().balloons;
+  gEvents.push(EV_SHOT, hero.p, 1, 0, DR_CIVIL);
+  run(2);
+  int up_ = 0;
+  float low = 1e9f, high = 1e9f;
+  for (const auto &o : life.loose)
+    if (o.t > 0) up_++, low = std::min(low, o.p.y - fair::Y);
+  run(4);
+  for (const auto &o : life.loose)
+    if (o.t > 0) high = std::min(high, o.p.y - fair::Y);
+  court.least(fmt("of %d balloons in the evening, let go after a shot", had), (float)up_, 3);
+  court.least("and they rise by", high - low, 4, " m in four seconds");
+  // the organ plays by the horses, and a crowd is heard
+  visit(fair::CAROUSEL + vec3{-9, 0, 0}, 20.5f, 5);
+  listen(4);
+  auto organ = [] {
+    for (const VenueIn &v : ears.spots)
+      if (v.kind == VE_ORGAN && v.key && v.gain > 0) return v.gain;
+    return 0.f;
+  };
+  court.want("the organ, nine metres from the horses", organ(), .08f, .24f);
+  court.want("the murmur of the crowd", snd.in.crowd, .10f, .60f);
+  visit(fair::CAROUSEL + vec3{-9, 0, 0}, 5, 5);
+  listen(4);
+  court.most("the organ at five in the morning", organ(), 0);
+  court.most("and the murmur", snd.in.crowd, .02f);
+  alone = true;
 }
 static const struct Part {
   const char *name;
   void (*f)();
+  bool alone;  // holds the whole game against the clock on the wall: nothing may run beside it
 } PARTS[] = {
+    {"law", partLaw},  // the longest first, so that they do not come last when the others are done
     {"story", partStory},
-    {"lots", partLots},
-    {"road", partRoad},
-    {"crash", partCrash},
-    {"kerb", partKerb},
-    {"feet", partFeet},
-    {"arms", partArms},
-    {"law", partLaw},
-    {"rules", partRules},
+    {"zoo", partZoo},
+    {"map", partMap},
     {"craft", partCraft},
+    {"fire", partFire},
     {"town", partTown},
     {"fair", partFair},
-    {"cost", partCost},
+    {"arms", partArms},
+    {"road", partRoad},
+    {"rules", partRules},
+    {"crash", partCrash},
     {"smooth", partSmooth},
-    {"map", partMap},
-    {"save", partSave},
-    {"sound", partSound},
-    {"models", partModels},
-    {"zoo", partZoo},
-    {"fire", partFire},
+    {"kerb", partKerb},
+    {"lots", partLots},
     {"holes", partHoles},
+    {"feet", partFeet},
+    {"save", partSave},
+    {"models", partModels},
     {"eyes", partEyes},
+    {"sound", partSound, true},
+    {"cost", partCost, true},
 };
-static int suite(int n, char **want) {  // the parts by name; none: all of them
-  if (n != 1) {  // each in a game of its own: what one leaves behind cannot spoil the next, and one that crashes does not hide the others
-    std::string bad;
-    int broken = 0;
-    for (auto &p : PARTS) {
-      if (n ? std::none_of(want, want + n, [&](const char *w) { return !strcmp(w, p.name); }) : !strcmp(p.name, "eyes") && !getenv("LAB_SEE")) continue;
-      const int r = system(fmt("%s\"%s\" suite %s", strcmp(p.name, "eyes") ? "env -u LAB_SEE " : "", getenv("LAB_SELF"), p.name).c_str());
-      if (r) broken++, bad += std::string(" ") + p.name;
-    }
-    printf(broken ? "NOT GOOD:%s\n" : "the suite is content\n", bad.c_str());
-    return broken != 0;
+// The parts by name; none: all of them. Each plays in a game of its own: what one leaves behind cannot spoil the next, and one that crashes does not hide the others.
+// They run side by side, one for each core.
+static int suite(int n, char **want) {
+  if (n == 1) {
+    for (auto &p : PARTS)
+      if (!strcmp(p.name, *want)) {
+        court.begin(p.name);
+        p.f();
+        court.close();
+      }
+    return !court.bad.empty();
   }
+  std::vector<std::string> side, alone_;
   for (auto &p : PARTS)
-    if (!strcmp(p.name, *want)) {
-      court.begin(p.name);
-      p.f();
-      court.close();
-    }
-  return !court.bad.empty();
+    if (n ? std::any_of(want, want + n, [&](const char *w) { return !strcmp(w, p.name); }) : strcmp(p.name, "eyes") || getenv("LAB_SEE")) (p.alone ? alone_ : side).push_back(p.name);
+  std::string bad;
+  std::mutex say;
+  auto playPart = [&](const std::string &p) {
+    std::string told;
+    FILE *f = popen(fmt("%s\"%s\" suite %s", p == "eyes" ? "" : "env -u LAB_SEE ", getenv("LAB_SELF"), p.c_str()).c_str(), "r");
+    char b[4096];
+    for (size_t k; f && (k = fread(b, 1, sizeof b, f)) > 0;) told.append(b, k);
+    const int r = f ? pclose(f) : -1;
+    std::lock_guard<std::mutex> one(say);
+    fwrite(told.data(), 1, told.size(), stdout), fflush(stdout);
+    if (r) bad += " " + p;
+  };
+  std::atomic<size_t> next{0};
+  std::vector<std::thread> hands;
+  for (int i = std::max(1, std::min(4, (int)std::thread::hardware_concurrency())); i > 0; i--)
+    hands.emplace_back([&] {
+      for (size_t k; (k = next++) < side.size();) playPart(side[k]);
+    });
+  for (auto &h : hands) h.join();
+  for (auto &p : alone_) playPart(p);
+  printf(bad.empty() ? "the suite is content\n" : "NOT GOOD:%s\n", bad.c_str());
+  return !bad.empty();
 }
 }  // namespace lab
