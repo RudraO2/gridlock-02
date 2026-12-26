@@ -243,3 +243,17 @@ Before the helicopter nobody saw it from above, and it was a plain of asphalt wi
 Cost by numbers: +4 to 6 % triangles in the streets, because the far blocks show through the gaps; from the helicopter 680,000 triangles in 630 calls southwards, 1.3 million in 1,260 northwards. Not measured on a graphics card, above all the shader of the traffic.
 
 Looked at (software renderer): from 110 to 340 m in every direction at 15:00 and 22:00, southwards also at dawn, at dusk and in rain; both ends of five avenues, the banks of both rivers. Not seen: LOW and HIGH.
+
+## 13. The ground (26 December)
+The old lawns were one flat green with blots from a noise that repeats every 53 cm, so from thirty metres on they looked woven, and at night they were turquoise. Gravel, sand and heaps of earth borrowed the material of flat roofs. Now:
+- **Grass, earth and gravel come from two pictures** that the game draws at the start (`makeLeaves`, layers 10 and 11, 512 points, together 2.7 MB with their smaller versions): tufts of grass seen from above, and ground as *relief*, that is the slope of every point, how much light reaches it and which stone it belongs to. The shader lays both twice, turned and at another scale, and lets a slow noise choose between them (`turf`, `earth`).
+- **`M_EARTH`** is the material of everything that is dug up, heaped up or strewn: `soil(colour, stones, driven)`. `stones` says how much of it is gravel, `driven` how many wheels go over it (tracks from `ruts()`). It lies right on slopes and heaps, because it is laid by the side that faces it, not from above. Tree pits, planters, garden paths, the quarry, yards, barges, the lot on 34th Street use it.
+- A stone is a stone because the light falls on its slope (`lean` in the shader). A first version with a dark ring round each stone looked like stickers: a colour cannot stand in for a slope.
+- `nets()` is noise for blots of a metre or two: two nets at an angle, because one alone (it repeats every 1.41 m) is seen from any window.
+- **The moon** had twice as much blue as red. That made grey gravel violet and green lawns turquoise. It is now a pale blue; streets and Midtown look as before, because lamps light them.
+
+Held by `lab ground [hour]` and the part `ground` of the suite: six kinds of ground from five metres up. How much a picture is like itself a little farther on (`echoOf`): lawns .55 and .60 before, .17 and .25 now, the lot on 34th Street .98 before, .25 now; at most .34. And no ground is turquoise or blue at night.
+
+Looked at: by day, in the evening, at night and in rain, at LOW, and as a phone draws it. **Its time was not measured**: a lawn takes two pictures more per point than before, a path or yard four.
+
+Open: single blades close to the eye (tufts placed by the vertex shader round the camera), and grass that lets the low sun through.

@@ -1,6 +1,6 @@
 # Working on this game
 
-An open-world crime, driving and skating game set in New York in 2002, in one C++17 file: `gridlock.cpp`, about 88,000 lines. Its city, models, textures, music and most sounds are generated at start. `windows/` and `android/` are the ports, `shared/` is what both use, `voices/` and `sounds/` hold CC0 recordings. The section index is the banners: `grep -nE '^//  [0-9]+\.' gridlock.cpp`.
+An open-world crime, driving and skating game set in New York in 2002, in one C++17 file: `gridlock.cpp`, about 91,000 lines. Its city, models, textures, music and most sounds are generated at start. `windows/` and `android/` are the ports, `shared/` is what both use, `voices/` and `sounds/` hold CC0 recordings. The section index is the banners: `grep -nE '^//  [0-9]+\.' gridlock.cpp`.
 
 ## The first minutes
 **All work is on the branch `ccr-6219c4dc-81r04n`.** `main` is an older state with older instructions.
@@ -51,11 +51,12 @@ A full GTA-style game with original content that looks great and still runs well
 - Shaders: `python3 tools/shaders/glsl_check.py gridlock.cpp` (needs `glslc`). `LAB_GLSL=gridlock.cpp` lets the lab take the shader texts from the file, so that a change of a shader needs no build.
 
 ## Traps, each of them met
-- One build of the lab at a time. It deals the one big file out to all cores (`tools/lab/lab.sh`, `dealt`); without the packages `llvm` and `lld` it falls back to one core and takes four minutes. What is changed while it builds is built the next time.
+- The lab builds once at a time; a second call waits for the first and takes its result. It deals the one big file out to all cores (`tools/lab/lab.sh`, `dealt`); without the packages `llvm` and `lld` it falls back to one core and takes four minutes. What is changed while it builds is built the next time.
 - `run()` in a test only ticks, `play()` also makes the pictures' snapshots. After `run()` things are drawn at old places.
 - A test that sets `alone` or `dummy` puts them back, or the next one breaks.
 - Processor limits (`suite cost`) break when something else is running on the machine, so the suite plays `sound` and `cost` alone at the end and all other parts side by side. Repeat them when it is quiet. Short pieces of work are timed with `busy()`, which others cannot disturb.
 - What somebody does at one single moment is chance: a limit on people takes the mean of many moments (`doing()` in `tools/lab/fair.inc`).
+- GitHub's processors round differently, so there chance goes another way. What breaks only there is looked for with other rolls of the dice (`lab zooseeds`), not by building as they build.
 - In a scene for `lab see` a height with `~` is above the ground, without it above the sea. Yaw 0 looks along +x, 90 along +z (south).
 - `//` in the middle of a long line of shader text swallows the rest of the line; `glsl_check.py` finds it.
 - "Not a car" does not mean motorcycle: `VehSpec::two()`, `boat()`, `heli()`, `craft()` say what one is.

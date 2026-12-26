@@ -526,7 +526,8 @@ enum Mat : uint8_t {
   M_FUR,     // the coat of an animal, its eyes, nose and horn
   M_LAND,    // the ground of the hills: grass, fallen leaves, rock, gravel, shore, and from afar the roof of the wood
   M_TREE,    // the portrait of a tree on a card that turns to whoever looks
-  M_HULL     // the painted plates of a ship: uv in metres along it and up; param: the height of its deck above the water, twenty-fifths of a metre
+  M_HULL,    // the painted plates of a ship: uv in metres along it and up; param: the height of its deck above the water, twenty-fifths of a metre
+  M_EARTH    // earth, sand and gravel, flat or heaped up: its colour; param: how much of it is stones; rough: .95, or down to .45 the more wheels go over it. See soil()
 };
 
 static const int LX = 7, LY = 3, LZ = 4, LN = LX * LY * LZ;  // soft-body lattice: nodes along the length, height and width of a vehicle
@@ -568,6 +569,7 @@ static Finish S(vec3 c, Mat m = M_PLAIN, float r = .7f, float e = 0, float p = 0
   return s;
 }
 static Finish S(unsigned h, Mat m = M_PLAIN, float r = .7f, float e = 0, float p = 0) { return S(rgb(h), m, r, e, p); }
+static Finish soil(unsigned h, float stones = .12f, float driven = 0) { return S(h, M_EARTH, .95f - .5f * driven, 0, stones); }
 
 struct MB {  // mesh builder: writes into a Mesh through a transform
   Mesh *out;
@@ -1152,6 +1154,18 @@ vec2 ruts(vec2 p,float f){
 #ifdef P_RICH
 // The floor of a wood in the fall: leaves upon leaves, the freshest on top. a: how much of the soil they leave to be seen
 vec4 carpet(vec2 p,vec2 dx,vec2 dy){ vec4 t=textureGrad(uLeaf,vec3(p,2.),dx,dy); float h=t.g; vec3 c=mix(mix(vec3(.150,.086,.040),vec3(.255,.158,.066),smoothstep(.10,.42,h)),mix(vec3(.275,.118,.036),vec3(.395,.275,.066),step(.80,h)),smoothstep(.45,.62,h)); return vec4(c*(.22+.92*t.r)*(.42+.75*t.b),t.a); }
+// Grass from above: tufts of blades that lie across each other, some of them straw. c: its green; dry: how much of it has dried; X, Y: how p changes from pixel to pixel. a: how far a blade stands out of the thatch.
+// Two layers at an angle take turns, so that nobody sees where the picture begins again
+vec4 turf(vec2 p,vec2 X,vec2 Y,vec3 c,float dry){
+  const mat2 A=mat2(.819,.574,-.574,.819),B=mat2(.391,-.921,.921,.391); vec4 a=textureGrad(uLeaf,vec3(A*p*1.9,10.),A*X*1.9,A*Y*1.9),b=textureGrad(uLeaf,vec3(B*p*1.57+.37,10.),B*X*1.57,B*Y*1.57),t=mix(a,b,smoothstep(.40,.60,textureGrad(uNoise,p*.31+.7,X*.31,Y*.31).g));
+  vec3 g=mix(c*vec3(.82,.97,.72),c*vec3(1.20,1.05,.82),t.g); g=mix(g,vec3(1.75,1.36,.66)*lum(c),smoothstep(.80-.80*dry,.92-.62*dry,t.g)); return vec4(g*(.26+1.05*t.r)*(.42+.80*t.b),t.b); }
+// Noise that is not seen to repeat where it is only a metre or two wide: two nets of it at an angle
+float nets(vec2 p){ return ns(p)*.55+ns(mat2(.819,.574,-.574,.819)*p*.67+.4)*.45; }
+// Earth with stones in it. c, st: the colours of the two; much: 0 hardly a stone, 1 nothing but gravel; f: metres to a pixel; n: how the light falls on it, along p. a: how much of it is stone
+vec4 earth(vec2 p,vec2 X,vec2 Y,vec3 c,vec3 st,float much,float f,out vec2 n){
+  const mat2 A=mat2(.819,.574,-.574,.819),B=mat2(.391,-.921,.921,.391); vec4 a=textureGrad(uLeaf,vec3(A*p*1.7,11.),A*X*1.7,A*Y*1.7),b=textureGrad(uLeaf,vec3(B*p*1.31+.37,11.),B*X*1.31,B*Y*1.31),w=textureGrad(uNoise,p*.31+.7,X*.31,Y*.31); a.xy=(a.xy*2.-1.)*A; b.xy=(b.xy*2.-1.)*B; vec4 t=mix(a,b,smoothstep(.40,.60,w.g));
+  much=clamp(much+(w.r-.5)*.7*min(much*4.,1.),0.,1.); float th=mix(1.06,.06,much),far=smoothstep(.006,.025,f),s=mix(smoothstep(th-.05,th+.05,t.z),much*.62,far),in_=smoothstep(.02,.10,t.z)*(1.-s)*(1.-far); n=t.xy*(1.-.75*in_);      // in_: a stone that is not shown lies deep in the earth and lifts it a little
+  return vec4(mix(c*mix(t.a,.5,.25+.6*in_),mix(st,c,.35)*t.a*mix(vec3(1.07,.99,.90),vec3(.94,1.,1.07),.5+.5*cos(t.z*17.)),s)*2.,s); }
 #endif
 vec4 litter(vec2 p,float many,float f){
   const vec3 K[4]=vec3[4](vec3(.33,.20,.045),vec3(.44,.31,.05),vec3(.15,.085,.04),vec3(.25,.085,.03)); if(many<=0.) return vec4(0.);
@@ -1326,7 +1340,7 @@ void main(){
   float sunv=-1.;                                          // share of the sun that arrives here, if the material has worked it out already
   vec3 dye=vec3(1.);                                       // what stands round it colours the light that comes from everywhere: under trees it is dim and warm, and never as blue as the sky
 #ifdef P_RICH
-  Qx=dFdx(vP); Qy=dFdy(vP);
+  Qx=dFdx(vP); Qy=dFdy(vP); vec3 lean=vec3(0.);           // which way the small things on it turn the surface, if their picture knows it: unlike a height it holds at any distance
 #endif
 #ifdef P_BASE
   float rb=length(fwidth(reflect(-V,N)));                  // how far the reflected ray turns from one pixel to the next: gloss is never drawn sharper than that
@@ -1537,32 +1551,34 @@ void main(){
     float fn=nsl(p*.11+uTime*vec2(.011,-.007),0.)*.6+nsl(p*.031-uTime*vec2(.004,.006),0.)*.4,lace=1.-5.*abs(nsl(p*.19+(fn-.5)*.35+uTime*vec2(.004,-.003),0.)-.5),edge=smoothstep(7.,.2,shore+(fn-.5)*7.+sin(uTime*.6+p.y*.07)*.8),fo=edge*mix(smoothstep(.35,.95,lace),.8,smoothstep(.9,.1,shore+sin(uTime*.9+p.y*.21)*.4))*smoothstep(.02,.35,lace+edge*.5); fo=max(fo,smoothstep(.27,.40,wv.w+.16*(fn-.5))*.55*smoothstep(.7,1.,amp)*smoothstep(.05,.5,lace)*(1.-smoothstep(.2,1.2,fg))); if(sw.z>0.){ vec2 w=p+(vec2(nsl(p*.06,1.),nsl(p*.06+.5,1.))-.5)*4.; float net=1.-5.5*abs(nsl(w*.085,0.)-.5),fine=1.-5.*abs(nsl(w*.23+.3,0.)-.5),t=clamp(.42*net+.30*fine+1.1*(nsl(w*.021+.7,1.)-.28),0.,1.); fo=max(fo,smoothstep(1.-sw.z,1.55-sw.z*.72,t+.25)*.9); } c=mix(c,vec3(.62,.66,.68)*(uPal[8].rgb*.55+uSunCol*sh*.35),fo*.75);      // churned water: a carpet that tears into a net, and that into threads
     vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,clamp(.12+wv.z*2.,0.,.7),0.,dl,sl); c+=sl*.5+dl*alb*.3; oC=out_(c,F*(1.-fo)*(1.-hazeAmt(vP))*step(.5,float(hi))); return;
   } else if(id==25){                               // grass: clumps, blades close by, worn paths and fallen leaves
-    vec2 p=vP.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,bl=1.-smoothstep(.006,.03,fg),tu=ns(p*.71+.2),b=.5,b2=.5;      // tu: tufts a hand wide
-    if(bl>0.){ mat2 M=mat2(.8,.6,-.6,.8); b=texture(uNoise,p*vec2(.92,.23)).b; b2=texture(uNoise,M*p*vec2(.27,.85)+.4).b; }      // blades lie across each other in two directions
-    alb=desat(alb,.46)*vec3(1.,1.01,.88)*(.52+.34*l+.24*q)*(.74+.52*g)*mix(vec3(.90,1.02,.86),vec3(1.22,1.03,.76),smoothstep(.30,.72,ns(p*.037+.6))); alb*=(.72+.56*tu)*mix(1.,.30+1.05*max(b,b2)+.40*min(b,b2),bl);
-    float dry=smoothstep(.62,.80,ns(p*.05+.13)+.20*(q-.5)+.10*(tu-.5)); alb=mix(alb,vec3(.150,.118,.075)*(.62+.45*q+.35*g),dry*.72);
-    vec4 lf=litter(p,.03+.42*smoothstep(.42,.70,n0.a*.6+n1.a*.4),fg); alb*=1.-.35*lf.a*(1.-lf.a); alb=mix(alb,lf.rgb*.92,lf.a); rough=.92; wrap=.25; if(hi) { bh=((max(b,b2)+g)*bl*.5+tu*.6)*(1.-lf.a)+q*.4; bk=.016*bl+.005; }; alb*=mix(1.,mix(.72,.88,uNight),uWet)*(1.+.8*uNight);
+    vec2 p=vP.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,tu=nets(p*.71+.2),bl=1.-smoothstep(.004,.02,fg),old=smoothstep(.30,.72,ns(p*.037+.6));      // tu: tufts a hand wide; old: where it has seen less water
+    vec4 t=turf(p,Qx.xz,Qy.xz,desat(alb,.62),.10+.42*old+.25*(tu-.5)); alb=t.rgb*(.60+.42*l+.34*q)*(.66+.68*tu);
+    float bare=smoothstep(.62,.80,ns(p*.05+.13)+.20*(q-.5)+.22*(tu-.5)-.10*(t.a-.5)),gh=t.a; if(bare>0.){ vec2 n; vec4 e=earth(p,Qx.xz,Qy.xz,vec3(.128,.096,.060)*(.75+.5*q),vec3(.150,.138,.118),.16,fg,n); alb=mix(alb,e.rgb,bare*.80); gh*=1.-bare; lean=vec3(n.x,0.,n.y)*bare; }
+    vec4 lf=litter(p,.03+.42*smoothstep(.42,.70,n0.a*.6+n1.a*.4),fg); alb*=1.-.35*lf.a*(1.-lf.a); alb=mix(alb,lf.rgb*.92,lf.a); rough=.92; wrap=.25; if(hi){ bh=(gh*bl+tu*.6)*(1.-lf.a)+q*.4; bk=.012*bl+.006; } alb*=mix(1.,mix(.72,.88,uNight),uWet)*(1.+.5*uNight); dye=mix(vec3(1.),vec3(.92,.74,.56),uNight);
   } else if(id==26&&par>.5){                       // a boulder: speckled, pale where it broke, moss and leaves on its back
     vec3 w=pow(abs(N),vec3(4.)); w/=w.x+w.y+w.z; vec4 a=texture(uNoise,vP.zy*.63)*w.x+texture(uNoise,vP.xz*.63)*w.y+texture(uNoise,vP.xy*.63)*w.z,b=texture(uNoise,vP.zy*2.7+.3)*w.x+texture(uNoise,vP.xz*2.7+.3)*w.y+texture(uNoise,vP.xy*2.7+.3)*w.z;
     float cr=smoothstep(.052,.0,abs(a.a-.5)),ms=smoothstep(.36,.62,N.y*.72+(a.r-.5)*1.1+(b.r-.5)*.5); alb*=(.60+.55*a.r+.35*(b.r-.5))*(.72+.56*b.b)*(1.-.45*cr); alb=mix(alb,alb*vec3(1.25,1.22,1.12),smoothstep(.55,.75,a.g)); alb=mix(alb,mix(vec3(.050,.066,.020),vec3(.088,.104,.034),b.r)*(.6+.8*b.b),ms*.85); rough=mix(.92,.5,uWet*.7*(1.-ms)); if(hi){ bh=a.r*.8+b.r*.45+b.b*.15-cr*.4+ms*.3; bk=.030*(1.-smoothstep(.02,.25,fg)); }
   } else if(id==26){ alb=rock(alb,N,fg,bh,bk); rough=mix(.90,.45,uWet*.8);
+  } else if(id==36){                               // earth, sand and gravel that lie open, flat or heaped up: trodden and driven on, damp in patches
+    bool up=Ng.y>.45; vec3 T=up?vec3(1.,0.,0.):normalize(vec3(-Ng.z,0.,Ng.x)),B=up?vec3(0.,0.,1.):vec3(0.,1.,0.); vec2 p=vec2(dot(vP,T),dot(vP,B)),n; float l=ns(p*.043),tu=nets(p*.71+.2),damp=smoothstep(.50,.72,l*.6+tu*.5),driven=clamp((.95-rough)*2.,0.,1.); vec3 c=desat(alb,.82)*.80; vec2 ru=driven>0.?ruts(p+(tu-.5)*.12,fg)*driven:vec2(0.);
+    vec4 e=earth(p,vec2(dot(Qx,T),dot(Qx,B)),vec2(dot(Qy,T),dot(Qy,B)),c*(.64+.48*l+.24*tu),mix(vec3(lum(c))*vec3(1.12,1.08,1.),c,.4)*1.12,clamp(par+.4*(tu-.5),0.,1.)*(1.-.6*ru.x),fg,n); alb=e.rgb*(1.-.30*damp)*(1.-.30*ru.x)*(1.+.14*ru.y); rough=mix(.95,.74,e.a); if(hi){ bh=tu*.7+l*.4-3.*ru.x+1.6*ru.y; bk=.010; } lean=(T*n.x+B*n.y)*(1.-.5*ru.x); alb*=mix(1.,.60,uWet); rough=mix(rough,.5,uWet*damp); dye=mix(vec3(1.),vec3(.96,.86,.60),uNight);
   } else if(id==33){                               // the ground of the hills. vC: how many leaves lie there, how much of it is bare rock, how much is mud, how bright it is; uv: metres to the edge of the asphalt and of the nearest track. par: it is the roof of the wood as seen from afar, uv.x its height above the ground
-    vec2 p=vP.xz,X=Qx.xz,Y=Qy.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,tu=ns(p*.71+.2),peb=ns(p*1.15+.1)*.55+ns(mat2(.819,.574,-.574,.819)*p*.77+.4)*.45,h=0.,gv_=0.; vec3 a=vec3(0.); wrap=.25; rough=.92; bk=.012;
+    vec2 p=vP.xz,X=Qx.xz,Y=Qy.xz; vec4 n0=texture(uNoise,p*.021),n1=texture(uNoise,p*.13+.3); float l=n0.r,q=n1.r,g=texture(uNoise,p*1.9).b,tu=(nets(p*.71+.2)-.5)*1.4+.5,peb=nets(p*1.15+.1),h=0.,gv_=0.; vec3 a=vec3(0.); wrap=.25; rough=.92; bk=.012;
     if(par<.5){
-      float bl=1.-smoothstep(.006,.03,fg),b=.5,b2=.5,tone=.70+.55*vC.a,eR=uv.x+(q-.5)*.9+(tu-.5)*.4,eD=uv.y+(q-.5)*.8+(tu-.5)*.5; if(bl>0.){ mat2 M=mat2(.8,.6,-.6,.8); b=nq(p,X,Y,vec2(.92,.23),vec2(0.)).b; b2=nq(M*p,M*X,M*Y,vec2(.27,.85),vec2(.4)).b; }
+      float bl=1.-smoothstep(.004,.02,fg),tone=.70+.55*vC.a,eR=uv.x+(q-.5)*.9+(tu-.5)*.4,eD=uv.y+(q-.5)*.8+(tu-.5)*.5,old=smoothstep(.35,.70,nq(p,X,Y,vec2(.037),vec2(.6)).r);
       float lv=smoothstep(.30,.62,vC.r+(l-.5)*.35+(q-.5)*.5),rk=smoothstep(.36,.60,vC.g+(q-.5)*.42+(tu-.5)*.30);
-      vec3 gr=mix(vec3(.112,.108,.046),vec3(.150,.122,.058),smoothstep(.35,.70,nq(p,X,Y,vec2(.037),vec2(.6)).r))*(.52+.34*l+.24*q)*(.74+.52*g)*(.72+.56*tu)*mix(1.,.30+1.05*max(b,b2)+.40*min(b,b2),bl)*1.35;      // grass in the fall: straw between green tufts
+      vec4 tf=lv<1.&&rk<1.?turf(p,X,Y,vec3(.150,.158,.060),.42+.30*old+.25*(tu-.5)):vec4(0.); vec3 gr=tf.rgb*(.60+.42*l+.34*q)*(.62+.76*tu);      // grass in the fall: straw between green tufts
       vec3 fl=mix(vec3(.040,.027,.018),vec3(.070,.046,.026),q)*(.65+.7*g);
-      if(lv>0.){ const mat2 M2=mat2(.6,.8,-.8,.6); vec4 c1=carpet(p*.93,X*.93,Y*.93),c2=carpet(M2*p*.81+.37,M2*X*.81,M2*Y*.81),lf=mix(c1,c2,smoothstep(.42,.58,ns(p*.083+.2))); float moss=smoothstep(.56,.72,ns(p*.045+.7)*.7+q*.3); lf.rgb*=mix(vec3(1.),vec3(.62,.72,.60),moss*.5); fl=mix(fl,lf.rgb*(.55+.45*tu)*mix(.80,1.15,l),lf.a*(.93-.35*moss)); fl=mix(fl,vec3(.052,.066,.020)*(.6+.8*g),moss*(1.-lf.a*.6)*.8); }      // last year's leaves lie dark and damp under this year's, moss where they are gone
+      if(lv>0.){ const mat2 M2=mat2(.6,.8,-.8,.6); vec4 c1=carpet(p*.93,X*.93,Y*.93),c2=carpet(M2*p*.81+.37,M2*X*.81,M2*Y*.81),lf=mix(c1,c2,smoothstep(.44,.56,ns(p*.29+.2))); float moss=smoothstep(.56,.72,ns(p*.045+.7)*.7+q*.3); lf.rgb*=mix(vec3(1.),vec3(.62,.72,.60),moss*.5); fl=mix(fl,lf.rgb*(.55+.45*tu)*mix(.80,1.15,l),lf.a*(.93-.35*moss)); fl=mix(fl,vec3(.052,.066,.020)*(.6+.8*g),moss*(1.-lf.a*.6)*.8); }      // last year's leaves lie dark and damp under this year's, moss where they are gone
       vec4 lg=litter(p,.10+.45*lv,fg); gr=mix(gr,lg.rgb*.92,lg.a);
-      a=mix(gr,fl,lv)*tone; h=mix((max(b,b2)+g)*bl*.5+tu*.6+q*.4,g*.5+tu*.5+q*.5,lv);
+      a=mix(gr,fl,lv)*tone; h=mix(tf.a*bl+tu*.6+q*.4,g*.5+tu*.5+q*.5,lv);
       if(rk>0.){ float rh=0.,rb=0.; vec3 r=rock(vec3(.142,.134,.121)*(.8+.4*vC.a),N,fg,rh,rb); a=mix(a,r,rk); h=mix(h,rh,rk); bk=mix(bk,rb,rk); }
       float gv=gv_=smoothstep(1.75,.95,eR),dr=smoothstep(.30,-.25,eD),rut=0.; if(uv.y<0.){ float t=-uv.y; rut=exp(-pow((t-1.72)/.30,2.)); dr*=1.-.62*smoothstep(2.05,2.45,t+(tu-.5)*.3); }      // on the fire road two ruts and a strip of grass between them
-      if(gv>0.){ vec3 c=mix(vec3(.150,.134,.110),vec3(.215,.198,.170),peb)*(.55+.9*g)*(.8+.4*l); a=mix(a,c,gv*(1.-.35*lv*tu)); h=mix(h,g*.8+peb*.6,gv); }
-      if(dr>0.){ vec3 c=mix(vec3(.118,.086,.056),vec3(.172,.134,.094),peb*.6+.4*l)*(.62+.76*g)*(1.-.34*rut)*(.85+.3*q); vec4 lt=litter(p+1.3,.10+.22*vC.r*(1.-rut),fg); c=mix(c,lt.rgb,lt.a); a=mix(a,c,dr); h=mix(h,g*.6+peb*.5-.5*rut,dr); }
+      vec2 n; if(gv>0.){ vec4 c=earth(p,X,Y,vec3(.120,.100,.075)*(.8+.4*l)*(.85+.3*tu),mix(vec3(.150,.134,.110),vec3(.205,.188,.160),peb),.72+.35*(tu-.5),fg,n); a=mix(a,c.rgb,gv*(1.-.35*lv*tu)); h=mix(h,peb*.2,gv); lean=vec3(n.x,0.,n.y)*gv; }
+      if(dr>0.){ vec4 e=earth(p,X,Y,mix(vec3(.112,.081,.052),vec3(.166,.129,.090),peb*.6+.4*l)*(1.-.34*rut)*(.85+.3*q),vec3(.172,.150,.122),.12+.24*smoothstep(.45,.7,tu)+.10*rut,fg,n); vec3 c=e.rgb; vec4 lt=litter(p+1.3,.10+.22*vC.r*(1.-rut),fg); c=mix(c,lt.rgb,lt.a); a=mix(a,c,dr); h=mix(h,peb*.3-.5*rut,dr); lean=mix(lean,vec3(n.x,0.,n.y)*(1.-lt.a),dr); }
       if(vC.b>0.){ float m_=vC.b*smoothstep(.30,-.6,eD); vec2 ru=ruts(p+(vec2(tu,q)-.5)*.14,fg); float po=smoothstep(.560,.592,ns(p*.043+.2)*.72+q*.28+.030*ru.x+.05*uWet);
         vec3 c=mix(vec3(.034,.024,.015),vec3(.078,.056,.036),clamp(peb*.6+.75*g-.2,0.,1.))*(1.-.38*ru.x)*(1.+.30*ru.y)*(.75+.5*l); a=mix(a,mix(c,vec3(.044,.032,.021),po),m_); rough=mix(rough,mix(mix(.58,.36,ru.x),.05,po),m_); h=mix(h,mix(g*.45+peb*.45-1.1*ru.x+.6*ru.y,0.,po),m_); bk=mix(bk,.034,m_); pond=po*smoothstep(.3,.6,m_); }      // watered and churned up by tyres, and in its hollows the water stands
-      float by=vP.y+(q-.5)*.35-47.,sh=smoothstep(1.05,.55,by)*step(length((p-vec2(-2430.,235.))*vec2(.8,1.)),150.),ws=smoothstep(.42,.12,by); if(sh>0.){ vec3 c=mix(vec3(.170,.142,.104),vec3(.112,.104,.094),smoothstep(.45,.62,peb))*(.65+.7*g)*mix(1.,.46,ws); a=mix(a,c,sh); rough=mix(rough,.42,ws*sh); h=mix(h,peb,sh); }      // sand and pebbles, dark where the water has just been
+      float by=vP.y+(q-.5)*.35-47.,sh=smoothstep(1.05,.55,by)*step(length((p-vec2(-2430.,235.))*vec2(.8,1.)),150.),ws=smoothstep(.42,.12,by); if(sh>0.){ vec4 c=earth(p,X,Y,vec3(.165,.137,.100),vec3(.128,.120,.108),.25+.9*smoothstep(.42,.66,peb),fg,n); c.rgb*=mix(1.,.46,ws); a=mix(a,c.rgb,sh); rough=mix(rough,.42,ws*sh); h=mix(h,0.,sh); lean=mix(lean,vec3(n.x,0.,n.y),sh); }      // sand and pebbles, dark where the water has just been
     }
     else {                                         // seen from the side one looks in between the trunks near its edge, and as long as every tree stands before it for itself it is no more than the dark below them. The wood as one sees it from above: its crowns, in the colours of its trees. vC.r: which colours those are (Woods::hue), vC.g: how many of them are firs
       const vec3 K[6]=vec3[6](vec3(.375,.070,.019),vec3(.458,.120,.021),vec3(.463,.200,.025),vec3(.452,.226,.028),vec3(.263,.086,.023),vec3(.257,.180,.033)); const vec2 Z=vec2(1.,-1.);
@@ -1571,7 +1587,7 @@ void main(){
       vec4 t=mix(a0,a1,fir); float lt=max(t.b-.28,0.)/.72; a=mix(mix(vec3(.034,.026,.018),desat(mix(c0,c1,fir),.86)*(lt*1.25),smoothstep(.13,.32,t.b)),desat(mix(c0,c1,fir),.9)*(.34+.28*(far_>0.?nq(p,X,Y,vec2(.0019),vec2(.7)).r:0.)),far_)*(.80+.4*vC.a)*mix(vec3(1.08,.94,.84),vec3(.92,1.05,1.),nq(p,X,Y,vec2(.0047),vec2(.3)).r);
       float in_=smoothstep(6.5,2.5,uv.x)*(1.-smoothstep(120.,520.,dist))*(1.-down),stems=in_>0.?nq(p,X,Y,vec2(.21),vec2(.1)).r:0.; a=mix(a*mix(mix(.30,1.,smoothstep(180.,700.,dist))*mix(.55,1.,smoothstep(1.,6.5,uv.x)),mix(.55,1.,smoothstep(0.,4.,uv.x)),down),mix(vec3(.020,.018,.012),vec3(.078,.060,.041),smoothstep(.52,.70,stems+(q-.5)*.3)),in_);
       t.xy*=1.-far_; N=normalize(N-vec3(0.,1.,0.)+vec3(t.x,sqrt(max(1.-dot(t.xy,t.xy),.05)),-t.y)); wrap=.42; ao=mix(mix(.55,1.,smoothstep(.2,.7,lt)),1.,far_); bk=0.; }
-    alb=a*mix(1.,mix(.66,.86,uNight),uWet)*(1.+.5*uNight); if(hi) bh=h; else bk=0.; dye=par>.5?vec3(1.06,.94,.70):mix(mix(vec3(1.),vec3(.80,.72,.56),uNight*vC.g),vec3(.80,.68,.50),vC.r*(1.-gv_));
+    alb=a*mix(1.,mix(.66,.86,uNight),uWet)*(1.+.5*uNight); if(hi) bh=h; else bk=0.; dye=par>.5?vec3(1.06,.94,.70):mix(mix(vec3(1.),mix(vec3(.92,.76,.58),vec3(.96,.86,.60),gv_),uNight),vec3(.80,.68,.50),vC.r*(1.-gv_));
   }
 #endif
 
@@ -1693,6 +1709,9 @@ void main(){
   // Derivatives only mean something where all four pixels of a quad have done the same work: taken inside a branch they are garbage on some cards, which
   // showed as white lines round the windows. So the relief is worked out here, and left out where a neighbour has none
   { float on=step(1e-7,bk),mixed=abs(dFdx(on))+abs(dFdy(on)); vec3 B=bump(N,bh,bk); if(on>.5&&mixed<.01&&dot(B,B)>.5) N=B; }
+#ifdef P_RICH
+  N=normalize(N+lean);
+#endif
 #ifdef P_WALL
   if(pane>=.996){ vec3 dl=vec3(0.),sl=dl; if(rough<.8) lamps(vP,N,V,rough,0.,dl,sl); oC=out_(glass+sl*.5,0.); return; }      // nothing but glass here: no need to light the wall
 #endif
@@ -2211,6 +2230,7 @@ static Fam famOf(uint8_t m) {
     case M_GRASS:
     case M_ROCK:
     case M_LAND:
+    case M_EARTH:
       return FM_RICH;
     case M_SIGN:
     case M_LEAF:
@@ -3364,7 +3384,7 @@ struct Renderer {
     mips();
   }
   void makeLeaves() {  // R: light and shade on each leaf  G: its hue  B: how near the front it lies  A: cover. See LEAF_GLSL for the layers
-    const int N = 512, K = 10;
+    static const int N = 512, K = 12, RELIEF = 11;  // the last one is no picture of leaves: its four channels have nothing to do with each other
     std::vector<uint8_t> all[K][10];  // by picture and level
     glGenTextures(1, &leaf);
     glBindTexture(GL_TEXTURE_2D_ARRAY, leaf);
@@ -3407,6 +3427,7 @@ struct Renderer {
         static const float A[] = {-1.30f, 1.30f, -.62f, .62f, 0}, S_[] = {.50f, .50f, .80f, .80f, 1};  // five points spread like the fingers of a hand
         for (int i = 0; i < 5; i++) one(p.x, p.y, a + A[i], L * S_[i], L * S_[i] * .21f, tone * (i & 1 ? 1.04f : .94f), hue, front);
       };
+      auto spread = [](int i) { return vec2{fmodf(i * .7548777f, 1.f), fmodf(i * .5698403f, 1.f)}; };  // evenly over the whole of it, however many: a heap here and a gap there would be seen again in every repetition
       auto twig = [&](vec2 at, float a, float len_, float L, float front) {
         const int n = std::max(3, (int)(len_ / (L * .46f)));
         vec2 p = at;
@@ -3521,9 +3542,65 @@ struct Renderer {
       else if (k == 2)
         for (int i = 0; i < 760; i++) {
           float q = .115f * r.r(.8f, 1.2f);
-          one(r.f(), r.f(), r.r(0, TAU), q, q * r.r(.25f, .33f), r.r(.40f, .92f), r.f(), i / 760.f);
+          const vec2 p = spread(i);
+          one(p.x, p.y, r.r(0, TAU), q, q * r.r(.25f, .33f), r.r(.40f, .92f), r.f(), i / 760.f);
         }
-      else if (k == 3)
+      else if (k == 10) {  // grass from above, half a metre of it: thatch, then tufts of blades that lie across each other, the highest last
+        for (vec4 &q : px) q = {.12f + .10f * r.f(), .85f, 0, 1};
+        const int T = 330, B = 19;
+        for (int i = 0; i < T; i++) {
+          const float x = spread(i).x, y = spread(i).y, h = r.f(), up = i / (float)T;
+          for (int j = 0; j < B; j++) {
+            const float a = r.r(0, TAU), L = r.r(.045f, .105f), w = r.r(.0024f, .0040f), e = a + r.r(-.55f, .55f), hue = lerp(h, r.f(), .45f), front = sat(up * .8f + .2f * r.f()), tone = lerp(.38f, 1.f, front) * r.r(.72f, 1.08f);
+            const vec2 p{x + r.r(-.012f, .012f), y + r.r(-.012f, .012f)}, q = p + vec2{cosf(a), sinf(a)} * (L * .70f);
+            one(p.x, p.y, a, L, w, tone * .86f, hue, front), one(q.x, q.y, e, L * .8f, w * .85f, tone, hue, front);  // its tip bends over
+          }
+        }
+      } else if (k == RELIEF) {  // a shovelful of ground: earth, and stones of all sizes in it, the big ones first and small ones where there is room. R, G: its slope, B: rank of a stone, by which some are chosen (0: earth), A: how light
+        std::vector<float> high((size_t)N * N), rank((size_t)N * N), tone((size_t)N * N);
+        auto id = [](int x, int y) { return (size_t)(y & (N - 1)) * N + (x & (N - 1)); };
+        for (int f = 16; f < N; f *= 2) {  // clods, crumbs and grains
+          std::vector<float> l((size_t)f * f);
+          for (float &v : l) v = r.f() - .5f;
+          for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++) {
+              const float u = (float)x * f / N, v = (float)y * f / N, i = floorf(u), j = floorf(v), p = smooth(0, 1, u - i), q = smooth(0, 1, v - j);
+              auto at = [&](int e, int g) { return l[(size_t)(((int)j + g) % f) * f + ((int)i + e) % f]; };
+              high[id(x, y)] += 7.5f * powf(16.f / f, .62f) * lerp(lerp(at(0, 0), at(1, 0), p), lerp(at(0, 1), at(1, 1), p), q);
+            }
+        }
+        for (float &v : tone) v = r.r(.42f, .58f);
+        for (int i = 0; i < 15000; i++) {
+          const float x = r.r(0, N), y = r.r(0, N), R0 = lerp(15.f, 2.1f, powf(i / 15000.f, .30f)) * r.r(.8f, 1.2f), a = r.r(0, TAU), flat_ = r.r(.62f, 1.f), c = cosf(a), s = sinf(a), p2 = r.r(0, TAU), p3 = r.r(0, TAU);
+          bool room = rank[id((int)x, (int)y)] == 0;
+          for (int e = 0; e < 10 && room; e++) room = rank[id((int)(x + cosf(e * TAU / 10) * R0), (int)(y + sinf(e * TAU / 10) * R0))] == 0;
+          if (!room) continue;
+          const float rk = r.r(.12f, 1), sort = r.f(), light = sort < .16f ? r.r(.70f, .95f) : sort < .40f ? r.r(.22f, .34f) : r.r(.40f, .62f), up = R0 * r.r(.55f, .85f), foot = high[id((int)x, (int)y)], tx = r.r(-.30f, .30f), ty = r.r(-.30f, .30f);
+          for (int j = -(int)R0 - 3; j <= (int)R0 + 3; j++)
+            for (int q = -(int)R0 - 3; q <= (int)R0 + 3; q++) {
+              const float u = q * c + j * s, v = (j * c - q * s) / flat_, w = atan2f(v, u), d = sqrtf(u * u + v * v) / (R0 * (1 + .10f * sinf(2 * w + p2) + .08f * sinf(3 * w + p3)));
+              if (d >= 1) continue;
+              const size_t o = id((int)x + q, (int)y + j);
+              high[o] = foot + up * (powf(1 - d * d, .45f) - .2f) + (u * tx + v * ty) * (1 - d * d), rank[o] = rk, tone[o] = light * r.r(.90f, 1.10f);
+            }
+        }
+        std::vector<float> round_ = high, t((size_t)N * N);  // how high it is round about: what lies lower than that is dark
+        for (int pass = 0; pass < 4; pass++) {
+          for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++) {
+              float m = 0;
+              for (int e = -3; e <= 3; e++) m += round_[pass & 1 ? id(x, y + e) : id(x + e, y)];
+              t[id(x, y)] = m / 7;
+            }
+          round_.swap(t);
+        }
+        for (int y = 0; y < N; y++)
+          for (int x = 0; x < N; x++) {
+            const size_t o = id(x, y);
+            const vec3 n = norm(vec3{high[id(x - 1, y)] - high[id(x + 1, y)], high[id(x, y - 1)] - high[id(x, y + 1)], 2});
+            px[o] = {n.x * .5f + .5f, n.y * .5f + .5f, rank[o], tone[o] * clampf(1 - .13f * (round_[o] - high[o]), .35f, 1.12f)};
+          }
+      } else if (k == 3)
         for (int c = 0; c < 46; c++) {
           float t = r.r(0, TAU), q = .37f * powf(r.f(), .55f), x = .5f + cosf(t) * q, y = .5f + sinf(t) * q, R0 = r.r(.055f, .095f),
                 up = .62f + .30f * (y - .3f), h = r.f();
@@ -3550,7 +3627,8 @@ struct Renderer {
       mean = {mean.x / mean.w, mean.y / mean.w, mean.z / mean.w, 0};
       cov /= N * N;
       std::vector<vec4> a = px, b;
-      for (vec4 &q : a) q = {q.x * q.w, q.y * q.w, q.z * q.w, q.w};
+      if (k != RELIEF)
+        for (vec4 &q : a) q = {q.x * q.w, q.y * q.w, q.z * q.w, q.w};
       for (int l = 0, n = N; n; l++, n /= 2) {  // smaller copies keep the same share of cover, so that trees do not thin out with distance
         if (l) {
           b.assign((size_t)n * n, vec4{0, 0, 0, 0});
@@ -3564,7 +3642,7 @@ struct Renderer {
           a.swap(b);
         }
         float lo = .5f, hi = 6;
-        for (int i = 0; i < 12 && l; i++) {
+        for (int i = 0; i < 12 && l && k != RELIEF; i++) {
           float m = (lo + hi) * .5f, c = 0;
           for (auto &q : a) c += q.w * m > .5f;
           (c / (n * n) < cov ? lo : hi) = m;
@@ -3575,7 +3653,7 @@ struct Renderer {
         for (int i = 0; i < n * n; i++) {
           const vec4 &q = a[i];
           float w = q.w > 1e-3f ? 1 / q.w : 0;
-          vec4 o = w > 0 ? vec4{q.x * w, q.y * w, q.z * w, q.w * sc} : mean;
+          vec4 o = k == RELIEF ? q : w > 0 ? vec4{q.x * w, q.y * w, q.z * w, q.w * sc} : mean;
           out[i * 4] = MB::b8(o.x);
           out[i * 4 + 1] = MB::b8(o.y);
           out[i * 4 + 2] = MB::b8(o.z);
@@ -3899,7 +3977,8 @@ struct Renderer {
     bool moon = e < -2.5f;
     float mi = smooth(-3, -10, e) * smooth(.02f, .2f, mo.y) * (1 - .9f * grey);
     sun = moon ? mo : s;
-    sunCol = moon ? vec3{.105f, .14f, .22f} * mi : c[PA_SUN] * (smooth(-1.5f, 2.f, e) * (1 - .97f * grey) * (1 - .7f * fog));
+    sunCol = moon ? vec3{.122f, .140f, .176f} * mi  // cooler than any lamp, but not blue, or whatever is grey or green by day turns violet and turquoise
+                   : c[PA_SUN] * (smooth(-1.5f, 2.f, e) * (1 - .97f * grey) * (1 - .7f * fog));
     exposure = ex;
     static const float HM[][2] = {{0, .30f},  {2, .13f},     {4.5f, .06f},  {6.5f, .30f},  {8, .28f}, {10, .16f},
                                   {15, .18f}, {17.1f, .34f}, {19.5f, .60f}, {21.5f, .62f}, {24, .30f}},
@@ -9184,7 +9263,7 @@ struct Kit {
     MB m = mb();
     m.X = mAt({x, by, z}, r.r(0, 6));
     if (pit) {
-      m.st = S(0x3b2c20, M_ROOF);
+      m.st = soil(0x4a3828);
       m.box({0, .01f, 0}, {.6f, .012f, .6f});
       m.st = S(0x2a2e2c, M_METAL, .6f);
       for (int s = 0; s < 4; s++) {
@@ -9237,7 +9316,7 @@ struct Kit {
   void planter(vec3 lo, vec3 hi, const char *name, int seed) {
     ledge(lo, hi, S(0x9a938a, M_STONE, .8f, 0, .1f), SF_CONCRETE, name, S(0xb5afa4, M_STONE, .6f, 0, .4f), false);
     MB m = mb();
-    m.st = S(0x3b2c20, M_ROOF);
+    m.st = soil(0x4a3828);
     m.bbox({lo.x + .22f, hi.y - .02f, lo.z + .22f}, {hi.x - .22f, hi.y + .012f, hi.z - .22f});
     Rng r(seed);
     for (int i = 0; i < 460; i++) {
@@ -19681,7 +19760,7 @@ struct Kit {
     wStreet(b, nr, true);
     if (north) library(nr);
     const float X0 = 631, X1 = 713, Z0 = 396, Z1 = 519, T = CURB + .32f, za = north ? Z0 : zm, zb = north ? zm : Z1, s = north ? -1.f : 1.f, zc = 457.5f;
-    Finish gr = S(0x9a948a, M_STONE, .7f, 0, 1), cap = S(0xaaa49a, M_STONE, .5f, 0, 1), gravel = S(0xc8b898, M_GRIP, .95f), grass = S(0x4e7038, M_GRASS, .95f);
+    Finish gr = S(0x9a948a, M_STONE, .7f, 0, 1), cap = S(0xaaa49a, M_STONE, .5f, 0, 1), gravel = soil(0xc8b898, .9f), grass = S(0x4e7038, M_GRASS, .95f);
     MB m = mb();
     padPoly(wRect(X0, X1, za, zb), T, gravel, gr, .34f);
     if (nr) solidBox({X0, 0, za}, {X1, T, zb}, SF_CONCRETE);
@@ -19963,14 +20042,14 @@ struct Kit {
       }
     if (b.n != 34 || !nr) {
       if (b.n == 34) {
-        wSlope({-287, CURB, 961}, {-350, CURB + 6.2f, 961}, 4.6f, S(0x7c6c5c, M_GRIP, .95f), S(0x64584c, M_GRIP, .95f), SF_DIRT, false);
-        wSlope({-406, CURB, 961}, {-364.5f, CURB + 3.1f, 961}, 6, S(0x7c6c5c, M_GRIP, .95f), S(0x64584c, M_GRIP, .95f), SF_DIRT, false);
+        wSlope({-287, CURB, 961}, {-350, CURB + 6.2f, 961}, 4.6f, soil(0x7c6c5c, .3f), soil(0x64584c, .3f), SF_DIRT, false);
+        wSlope({-406, CURB, 961}, {-364.5f, CURB + 3.1f, 961}, 6, soil(0x7c6c5c, .3f), soil(0x64584c, .3f), SF_DIRT, false);
       }
       return;
     }
     // the lot on 34th Street: they are digging the annex. A truck ramp of packed dirt, a hole's worth of equipment, a second ramp down
-    padPoly(wRect(-424, -276, 943, 973), CURB + .01f, S(0x86786a, M_GRIP, .95f), Finish(), 0);
-    Finish dirt = S(0x7c6c5c, M_GRIP, .95f), side = S(0x665a4e, M_GRIP, .95f), ply = S(0xb8905c, M_PLY, .55f), steel = S(0x5a5e60, M_METAL, .5f, 0, .5f);
+    padPoly(wRect(-424, -276, 943, 973), CURB + .01f, soil(0x7a6c5e, .35f, 1), Finish(), 0);
+    Finish dirt = soil(0x7c6c5c, .3f), side = soil(0x665a4e, .3f), ply = S(0xb8905c, M_PLY, .55f), steel = S(0x5a5e60, M_METAL, .5f, 0, .5f);
     wSlope({-287, CURB, 961}, {-344, CURB + 5.4f, 961}, 4.6f, dirt, side, SF_DIRT, true);
     wSlope({-344, CURB + 5.4f, 961}, {-350, CURB + 6.4f, 961}, 4.6f, ply, S(0x7c5c38, M_WOOD, .8f), SF_WOOD, true);
     wSlope({-406, CURB, 961}, {-364.5f, CURB + 3.1f, 961}, 6, dirt, side, SF_DIRT, true);
@@ -19980,13 +20059,6 @@ struct Kit {
         float y = CURB + 5.4f * (-287 - x) / 57;
         m.bbox({x - .08f, 0, 961 + s * 4.75f - .08f}, {x + .08f, y + .5f, 961 + s * 4.75f + .08f});
       }
-    m.st = S(0x5a4c40, M_GRIP, 1);
-    for (int i = 0; i < 14; i++) {
-      float x0 = -424 + (i * 37) % 118, z = 946.5f + (i * 29) % 25, dz = (i * 13) % 7 - 3.f;
-      if (z + dz < 945 || z + dz > 971.5f) dz = 0;
-      for (float s : {-.8f, .8f})
-        patch(m, 8, 1, [&](float u, float v) { return vec3{x0 + u * 30, CURB + .02f + .001f * i, z + s + smooth(0, 1, u) * dz + (.5f - v) * .34f}; });
-    }
     static const unsigned cc[] = {0x8a3a24, 0x2a5a8a, 0x3a6a4a};
     for (int i = 0; i < 3; i++) {
       float z = 953.5f + i * 5;
@@ -20451,7 +20523,7 @@ struct Kit {
       }
       k.ledge(lo, hi, S(c, M_STONE, .7f, 0, .7f), SF_CONCRETE, name, S(rgb(c) * 1.12f, M_STONE, .5f, 0, 1), false);
       Rng r(seed);
-      m.st = S(0x3b2c20, M_ROOF);
+      m.st = soil(0x4a3828);
       m.bbox({lo.x + .3f, hi.y - .02f, lo.z + .3f}, {hi.x - .3f, hi.y + .02f, hi.z - .3f}, 4);
       vec3 c2 = (lo + hi) * .5f, h{(hi.x - lo.x) * .5f - .35f, hedge * .5f, (hi.z - lo.z) * .5f - .35f};
       int n = std::min(1300, (int)(h.x * h.z * 84) + 30);
@@ -24544,7 +24616,7 @@ struct Kit {
         vec2 q = h + vec2{cosf(a), sinf(a)} * r;
         return on(q.x, q.y, .03f);
       };
-      m.st = S(0xa0784e, M_ROOF, .95f);
+      m.st = soil(0xa0784e, .05f);
       const float a0 = -PI * .75f, a1 = -PI * .25f;
       const int n = nr ? 16 : 6, rr = nr ? 8 : 2;
       for (int i = 0; i < n; i++)
@@ -26400,7 +26472,7 @@ struct Kit {
     MB m = mb();
     m.st = S(0x6a4438, M_METAL, .8f);
     m.bbox({x0, WATER_Y - 1.2f, zc - B}, {x1, Y, zc + B}, 4 | 8);
-    const Finish sand = S(0xb89a68, M_ROOF, .95f), rim = S(0xd8a81c, M_METAL, .7f);
+    const Finish sand = soil(0xb89a68, .25f), rim = S(0xd8a81c, M_METAL, .7f);
     m.st = sand;
     m.quad({x0 + 12, Y, zc + B}, {x1, Y, zc + B}, {x1, Y, zc - B}, {x0 + 12, Y, zc - B});
     m.quad({x0, Y + 3, zc + B}, {x0 + 12, Y, zc + B}, {x0 + 12, Y, zc - B}, {x0, Y + 3, zc - B});
@@ -27115,8 +27187,8 @@ struct Kit {
     float q = landNoise(p.x * .15f, p.z * .15f), w = landNoise(p.x * .9f, p.z * .9f);
     int i = (int)(p.x - PIT_X0), j = (int)(p.z - PIT_Z0);
     float r = i >= 0 && j >= 0 && i < NjLand::PX && j < NjLand::PZ ? njLand().rut[j * NjLand::PX + i] : 99;
-    if (r < 5.2f && n.y > .5f) return S(lerp(rgb(0x5c4026), rgb(0x7c5a36), smooth(2.6f, 5.2f, r)) * (.86f + .2f * w + .1f * q), M_ROOF, .9f);
-    return n.y < .62f && r > 20 ? S(rgb(0x8a7462) * (.75f + .5f * q), M_ROCK, .95f) : S(rgb(0x9e8565) * (.70f + .3f * q + .12f * w), M_ROOF, .95f);
+    if (r < 5.2f && n.y > .5f) return S(lerp(rgb(0x5c4026), rgb(0x7c5a36), smooth(2.6f, 5.2f, r)) * (.86f + .2f * w + .1f * q), M_EARTH, .95f, 0, .12f);
+    return n.y < .62f && r > 20 ? S(rgb(0x8a7462) * (.75f + .5f * q), M_ROCK, .95f) : S(rgb(0x9e8565) * (.70f + .3f * q + .12f * w), M_EARTH, .95f, 0, .35f);
   }  // bare rock only on the walls of the pit, not on banked earth beside the track
   void grass(float x0, float x1, float z0, float z1, float y, unsigned c = 0x687a40) {
     if (x1 - x0 < .05f || z1 - z0 < .05f) return;
@@ -28632,7 +28704,7 @@ struct Kit {
     MB m = mb();
     vec3 h{b.x0 + 14, y, b.z0 + 14};
     if (t.has(h.x + 20, h.z + 20)) {
-      m.st = S(0xa8784a, M_ROOF, .95f);
+      m.st = soil(0xa8784a, .05f);
       const int N = fine ? 20 : 8;
       for (int i = 0; i < N; i++) {
         float a = PI / 2 * i / N, c = PI / 2 * (i + 1) / N;
@@ -28785,7 +28857,7 @@ struct Kit {
     for (vec2 z : {vec2{-744, -607}, vec2{-593, -490}}) {
       float c = std::max(t.z0, z.x), d = std::min(t.z1, z.y);
       if (b > a && d > c) {
-        m.st = S(0x8a6c48, M_ROOF, .95f);
+        m.st = soil(0x8a6c48, .4f);
         m.quad({a, y + .07f, d}, {b, y + .07f, d}, {b, y + .07f, c}, {a, y + .07f, c});
       }
     }
@@ -28794,7 +28866,7 @@ struct Kit {
       vec3 p{i & 1 ? r.r(-1828, -1818) : r.r(-1795, -1788), y, -725 + i * 34.f};
       float h = r.r(1.4f, 3), w = h * 1.7f;
       if (fabsf(p.z + 600) < 10 || !t.has(p.x, p.z)) continue;
-      m.st = S(rgb(0x94744c) * r.r(.8f, 1.1f), M_ROOF, .95f);
+      m.st = S(rgb(0x94744c) * r.r(.8f, 1.1f), M_EARTH, .95f, 0, .5f);
       lathe(m, p, {0, 1, 0}, {{w, 0}, {w * .72f, h * .45f}, {w * .3f, h * .9f}, {.05f, h}}, fine ? 14 : 6);
       if (fine)
         for (float s : {0.f, PI}) solid(SOL_WEDGE, p - yawDir(s) * (w * .42f), {w * .42f, 0, w * .5f}, s, y, y, y + h * .85f, SF_DIRT);
@@ -29552,7 +29624,7 @@ struct Kit {
       land(-1960, xe, PIT_Z1, 1200);
       quarry(t, fine);
       Showground{*this, t, fine}.build();
-      m.st = S(0x9a7448, M_ROOF, .95f);
+      m.st = soil(0x9a7448, .3f);
       if (t.has(-1790, 425)) {
         m.quad({-1806, Y + .02f, 453}, {-1794, Y + .02f, 453}, {-1735, Y + .02f, 412}, {-1747, Y + .02f, 405});
         m.quad({-1747, Y + .02f, 405}, {-1735, Y + .02f, 412}, {-1733.5f, Y + .02f, 400}, {-1746.5f, Y + .02f, 400});
@@ -30163,11 +30235,11 @@ struct Kit {
       }
     }
     if (on(110)) {
-      m.st = S(0xc8b48c, M_ROOF, .95f);
+      m.st = soil(0xb8a888, .75f);
       m.quad({RIVER_RD + NJ_HW + 2.6f, Y + .01f, 190}, {NJ_SHORE, Y + .01f, 190}, {NJ_SHORE, Y + .01f, 30}, {RIVER_RD + NJ_HW + 2.6f, Y + .01f, 30});
       m.st = S(0x6a4438, M_METAL, .8f);
       m.bbox({-1258, WATER_Y - 1, 70}, {-1212, .8f, 142}, 4);
-      m.st = S(0x9a7448, M_ROOF, .95f);
+      m.st = soil(0x9a7448, .3f);
       m.quad({-1257.5f, .82f, 122}, {-1212.4f, .82f, 122}, {-1212.4f, .82f, 90}, {-1257.5f, .82f, 90});
       m.quad({-1224, .82f, 118}, {-1212.4f, 3.4f, 116}, {-1212.4f, 3.4f, 96}, {-1224, .82f, 94});
       m.quad({-1212.4f, .8f, 118}, {-1212.4f, .8f, 94}, {-1212.4f, 3.4f, 96}, {-1212.4f, 3.4f, 116});
@@ -30181,7 +30253,7 @@ struct Kit {
         ladder({-1230, WATER_Y, 142}, PI / 2, .8f - WATER_Y);
         ladder({-1230, WATER_Y, 70}, -PI / 2, .8f - WATER_Y);
       }
-      m.st = S(0x8a7058, M_ROOF, .95f);
+      m.st = soil(0x8a7058, .5f);
       for (float z : {82.f, 129.f}) {
         m.cyl({-1247, .8f, z}, {-1247, 6.2f, z}, 7.5f, .4f, fine ? 22 : 8);
         if (fine)
@@ -30192,8 +30264,8 @@ struct Kit {
       }
       vec3 a{-1283.6f, Y, 106}, b{-1270.6f, Y + 3.0f, 106};
       Way w({a, b});
-      ribbon(w, 0, 1, -3.4f, 3.4f, .02f, S(0x9a7448, M_ROOF, .95f));
-      m.st = S(0x9a7448, M_ROOF, .95f);
+      ribbon(w, 0, 1, -3.4f, 3.4f, .02f, soil(0x9a7448, .3f));
+      m.st = soil(0x9a7448, .3f);
       for (float s : {-1.f, 1.f}) m.quad({a.x, Y, a.z + s * 3.4f}, {b.x, Y, b.z + s * 5.4f}, {b.x, b.y, b.z + s * 3.4f}, {a.x, a.y, a.z + s * 3.4f});
       m.quad({b.x, Y, b.z + 5.4f}, {b.x, Y, b.z - 5.4f}, {b.x, b.y, b.z - 3.4f}, {b.x, b.y, b.z + 3.4f});
       if (fine) {
@@ -30774,7 +30846,7 @@ struct Kit {
           m.cyl({c.x + a, H.y(c.x + a, c.z + b) - .5f, c.z + b}, {c.x + a, D + (roof_ ? 2.6f : 1.05f), c.z + b}, .10f, .09f, fine ? 8 : 4);
           if (fine) k.solid(SOL_CYL, {c.x + a, 0, c.z + b}, {.12f, 0, .12f}, 0, y - 3, D + 1, D + 1, SF_WOOD, true);
         }
-      m.st = S(0x5a4632, M_ROOF, .95f);
+      m.st = soil(0x5a4632, .1f);
       for (int i = 0; i < 4; i++) {
         const float a = i * PI / 2;
         const vec3 u{cosf(a), 0, sinf(a)}, v{-u.z, 0, u.x}, A = c + vec3{0, 2.5f, 0} + u * 3.7f - v * 3.7f, B = c + vec3{0, 2.5f, 0} + u * 3.7f + v * 3.7f, T = c + vec3{0, 4.2f, 0};
@@ -44937,6 +45009,8 @@ static const Plumage FOWL[AN_N - AN_FEET] = {{"duck", .34f, 1, 1, .115f, .024f, 
                                              {"turkey", .62f, 1.12f, 1.0f, .230f, .022f, .029f, .034f, .010f, .62f, .26f, .230f, .34f},
                                              {"heron", .50f, .74f, .62f, .480f, .018f, .028f, .125f, .008f, .94f, .24f, .420f, .12f},
                                              {"owl", .38f, 1.16f, 1.12f, .020f, .070f, .084f, .030f, .012f, .62f, .24f, .085f, .15f}};
+// Metres to a whole step of any animal. A bird's foot goes back by one and a half of its leg while it stands, and it stands for six tenths of a step: see drawFowl.
+static float strideOf(int kind, float v) { return kind < AN_FEET ? strideOf(BEAST[kind], v) : FOWL[kind - AN_FEET].leg * 1.5f / .6f; }
 struct Feathers {
   vec3 back, flank, chest, belly, neck, head, bill, tail, wing, tip, leg, ring;
 };
@@ -72317,7 +72391,7 @@ struct Harbor {
       if (i == BARGE) {
         m.st = S(0x5a4038, M_METAL, .85f);
         m.bbox({0, -3, -6}, {52, -.2f, 6});
-        m.st = S(0x7a6a4a, M_ROOF, .95f);
+        m.st = soil(0x7a6a4a, .4f);
         for (float x : {9.f, 21.f, 33.f, 44.f}) m.cyl({x, -.2f, 0}, {x, 3.6f, 0}, 5.6f, .5f, 20);
         m.st = S(0x6a4a40, M_METAL, .85f);
         for (float z : {-5.8f, 5.8f}) m.bbox({0, -.2f, z - .15f}, {52, .7f, z + .15f});
@@ -72882,6 +72956,28 @@ struct Fauna {
     flee(q);
   }
   // Legs on the ground: turns towards the goal, goes round what stands in the way. Returns true on arrival.
+  // Where it comes down if it goes over an edge that way: L metres on, or before the wall that stands there. What is no higher than .2 m above it is floor, all else is wall
+  static vec3 landing(const Beast &q, vec3 d, float L) {
+    const float wide = NATURE[q.kind].wide, free_ = W.ray(q.p + vec3{0, .2f, 0}, d, L + wide, true) - wide;
+    const vec3 g = q.p + d * clampf(free_, 0, L);
+    return {g.x, floorAt({g.x, q.p.y, g.z}, .2f), g.z};
+  }
+  // It stands on whatever is below it, on its way or at rest. False: that was an edge, and it leaps down
+  bool footing(Beast &q, float dt) {
+    if ((q.car >= 0 && q.high) || q.kind == AN_OWL) return true;  // on a car or on a branch, which are no floor
+    const float size = Menagerie::size(q.kind);
+    if ((tick + q.id) % 3 == 0) {
+      const float y = floorAt(q.p, std::max(.30f, size * .3f));
+      if (y < q.p.y - clampf(size * 1.2f, .18f, .45f) && q.kind != AN_HORSE) {
+        leap(q, landing(q, yawDir(q.yaw), .35f + .2f * q.sp), q.doing);
+        return false;
+      }
+      q.a.y = y;
+    }
+    if (q.p.y != q.a.y) q.p.y = damp(q.p.y, q.a.y, 16 + 5 * q.sp, dt);  // the faster it runs the faster it takes the stairs
+    return true;
+  }
+  static void paces(Beast &q, float dt) { q.at += q.sp * dt / zoo::strideOf(q.kind, std::max(q.sp, .1f)); }
   bool walk(Beast &q, float dt, float reach) {
     const Nature &n = NATURE[q.kind];
     const vec3 e = flat(q.goal - q.p);
@@ -72909,16 +73005,7 @@ struct Fauna {
     q.p += q.v * dt;
     vec3 nn;
     if ((tick + q.id) % 2 == 0) W.collide(q.p, n.wide, std::max(.24f, size * .25f), size * .5f, nn);
-    if ((tick + q.id) % 3 == 0) {
-      const float y = floorAt(q.p, std::max(.30f, size * .3f));
-      if (y < q.p.y - clampf(size * 1.2f, .18f, .45f) && q.kind != AN_HORSE) {  // an edge: down it goes
-        const vec3 to = q.p + yawDir(q.yaw) * (.35f + .2f * q.sp);
-        leap(q, {to.x, floorAt({to.x, q.p.y, to.z}, .1f), to.z}, q.doing);
-        return false;
-      }
-      q.a.y = y;
-    }
-    if (q.sp > 0 || (tick + q.id) % 12 == 0) q.p.y = damp(q.p.y, q.a.y, 16, dt);
+    if (!footing(q, dt)) return false;
     if ((tick + q.id) % 8 == 0) {  // the slope under it
       const vec3 f = yawDir(q.yaw) * (size * .35f);
       const float s = clampf((floorAt(q.p + f, .3f + size * .2f) - floorAt(q.p - f, .3f + size * .2f)) / (size * .7f), -.7f, .7f);
@@ -73149,7 +73236,7 @@ struct Fauna {
         const vec3 from = c.p;
         const bool up = q.high && q.doing == DO_REST;
         q.car = -1, q.under = q.high = false;
-        if (up) return leap(q, [&] { vec3 g = q.p + norm(flat(q.p - from) + vec3{0, 0, .1f}) * 1.6f; g.y = floorAt({g.x, q.p.y - .1f, g.z}, 0); return g; }(), DO_REST), void(q.fear = 5), void(q.foe = from);
+        if (up) return leap(q, landing(q, norm(flat(q.p - from) + vec3{0, 0, .1f}), 1.6f), DO_REST), void(q.fear = 5), void(q.foe = from);
         q.fear = 0;
         return frighten(q, from, 6);
       }
@@ -73163,7 +73250,7 @@ struct Fauna {
         const bool earnest = q.lift > 0;
         q.goal = earnest ? hero.p : hero.p - norm(e) * 2.9f;
         walk(q, dt, .5f);
-        q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+        paces(q, dt);
         if (q.doing == DO_LEAP) break;
         if (earnest && L < 1.9f && fabsf(hero.p.y - q.p.y) < 1.6f && hero.veh < 0 && !hero.dead) {
           player.thrown(norm(e) * 6.5f + vec3{0, 3.4f, 0}, vec3{r.r(-2, 2), 0, r.r(-2, 2)});
@@ -73188,15 +73275,17 @@ struct Fauna {
       }
       case DO_REST:
         q.sp = damp(q.sp, 0, 8, dt);
-        q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+        paces(q, dt);
         if (q.pose == BP_GO && q.sp > .02f) walk(q, dt, 0);
+        else footing(q, dt);
+        if (q.doing == DO_LEAP) break;
         if (q.kind == AN_CAT && greets(q)) break;
         if (q.t <= 0) q.fear > 0 ? frighten(q, q.foe, q.fear, q.wheel, q.rush) : idle(q);
         break;
       case DO_GO:
       case DO_STALK: {
         const bool there = walk(q, dt, q.tree >= 0 ? toBark(q) : q.high ? .16f : .12f + n.wide);
-        q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+        paces(q, dt);
         if (q.doing == DO_LEAP) break;  // it came to an edge
         if (q.doing == DO_GO && (tick + q.id) % 60 == 0 && lane(q.p)) q.want = std::max(q.want, n.trot);  // nobody dawdles on the roadway
         if (q.doing == DO_GO && q.kind == AN_CAT && !q.high && greets(q)) break;
@@ -73208,9 +73297,7 @@ struct Fauna {
           if (there) {  // the leap that never catches anything
             for (auto &p : life.bird)
               if (p.st == 0 && len(p.p - q.p) < 5) p.scare = .01f;
-            vec3 to = q.p + yawDir(q.yaw) * 1.5f;
-            to.y = floorAt(to, .2f);
-            return leap(q, to, DO_REST);
+            return leap(q, landing(q, yawDir(q.yaw), 1.5f), DO_REST);
           }
         } else if (there) {
           if (q.tree >= 0) return mount(q);
@@ -73222,7 +73309,7 @@ struct Fauna {
       }
       case DO_FLEE: {
         const bool there = walk(q, dt, q.tree >= 0 ? toBark(q) : q.under ? .30f : .6f);
-        q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+        paces(q, dt);
         if (q.doing == DO_LEAP) break;
         if (there && q.tree >= 0) return mount(q);
         if (there && q.under) {
@@ -73242,6 +73329,7 @@ struct Fauna {
       case DO_HIDE:
         q.sp = damp(q.sp, 0, 8, dt);
         q.yaw += clampf(wrapPi(yawOf(q.foe - q.p) - q.yaw), -2, 2) * dt;  // it keeps an eye on what drove it here
+        if (!footing(q, dt)) break;
         if (!q.under && q.fear > 0 && q.t <= 0) {
           flee(q);
           break;
@@ -73364,14 +73452,12 @@ struct Fauna {
     } else {  // round his legs
       strike(q, BP_RUB);
       const float R = .27f, a = yawOf(e * -1.f), out = (L - R) * 2.5f;
-      const vec3 g = hero.p + yawDir(a + .55f) * R;
       q.yaw += clampf(wrapPi(a + PI / 2 + out - q.yaw), -4, 4) * dt;
       q.sp = damp(q.sp, .30f, 5, dt);
       q.p += yawDir(q.yaw) * (q.sp * dt);
-      q.p.y = damp(q.p.y, floorAt(q.p, .25f), 14, dt);
-      (void)g;
+      if (!footing(q, dt)) return;
     }
-    q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+    paces(q, dt);
     if (L < 1.2f && q.sayT < 0) {
       const bool purr = r.chance(.8f);
       say(q, purr ? SX_PURR : SX_MEOW, purr ? .34f : .36f, r.r(.92f, 1.12f));
@@ -73673,7 +73759,7 @@ struct Fauna {
         q.round += .5f * go_ * dt;
     } else
       q.sp = 0;
-    q.at += q.sp * dt / zoo::strideOf(zoo::BEAST[q.kind], std::max(q.sp, .1f));
+    paces(q, dt);
     q.p = bark(s, q.tall, q.round);
     const float slope = up || q.sp < .05f ? PI / 2 : -PI / 2;
     q.pitch = damp(q.pitch, slope, 12, dt);

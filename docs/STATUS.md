@@ -1,4 +1,4 @@
-# Status, 25 December 2026
+# Status, 26 December 2026
 
 Everything is on **one branch, `ccr-6219c4dc-81r04n`**: the four graphics branches are merged there, and all that came after. `main` is still the last state that was tested in the running game. **Nothing on the branch has run on a graphics card yet**: it was built, played by script and looked at on machines without one.
 
@@ -13,7 +13,7 @@ How to work: `AGENTS.md`. How to test: `tools/README.md`.
 ## What is built
 | Subject | State | Read |
 |---|---|---|
-| Graphics | light, streets, fronts, trees, water with waves, evenings, car paint, people, fire and smoke, bullet holes. Quality LOW, MEDIUM, HIGH, chosen by a measurement at the first start | `GRAPHICS.md`, `reports/gfx_*.md` |
+| Graphics | light, streets, fronts, trees, grass, earth and gravel with relief, water with waves, evenings, car paint, people, fire and smoke, bullet holes. Quality LOW, MEDIUM, HIGH, chosen by a measurement at the first start | `GRAPHICS.md`, `reports/gfx_*.md` |
 | Cars | every kind drives in its own way (table `FEEL`), damage shows but hardly slows, thrown out only when more than 100 km/h are gone at once; parked cars everywhere are real ones, also on roofs and in yards | `reports/feel.md` |
 | Boats, helicopter | a runabout, a jet ski, the launch of the harbour police and a light helicopter to take and drive, a parachute; wakes to jump over; launches that chase him on the river; two races on the water, scenic flights for guests; the world has an edge | `reports/craft.md` |
 | Weapons | 14, each with its own mechanics, from one table (`ARMS`); models built like the real thing (`Armory`); shooting from vehicles; fists and clubs with a heavy blow, a guard and a parry | `reports/combat.md` |
@@ -30,7 +30,7 @@ How to work: `AGENTS.md`. How to test: `tools/README.md`.
 The Mac: nobody has built the game there since the work on Windows and Android began.
 
 ## How it is kept whole
-- `bash tools/lab/lab.sh suite` plays every system of the game by script and holds what comes out against limits, about 980 of them. GitHub does the same on every push, builds the Windows game and the app, and starts the app in Android.
+- `bash tools/lab/lab.sh suite` plays every system of the game by script and holds what comes out against limits, about 1,030 of them. GitHub does the same on every push, builds the Windows game and the app, and starts the app in Android.
 - `bash tools/lab/lab.sh` without a word lists all tests. `tour` shows the game as a player sees it, `see` takes pictures of places, `film <job>` of every stage of a job.
 - A limit says what the game is meant to be. If a change breaks one, either the change is wrong or the aim has moved, and then the limit is changed on purpose, with a reason.
 
@@ -46,7 +46,8 @@ In this order, unless a look at the game says otherwise. Small enough for one co
 4. A waterfall for the Falls Trail beside the lake; now it leads to a steep stream bed without water.
 5. The mountain, the wood and the lake at LOW and HIGH have not been looked at closely; a part "land" for the suite (heights of picture and feet, the drive up, the leap).
 6. Queens from the air has plain streets without markings and cars.
-6a. The old lawns (`M_GRASS`: Palisade Heights, the park) are turquoise at night and show a woven pattern from thirty metres on, because their noise repeats every 53 cm. The ground of the hills (`M_LAND`) is the example. The piers have no people.
+6a. The piers have no people at any hour (`PIER` in the net of walks): the promenade by the river is empty.
+6b. Grass close to the eye: single blades, and low sun that shines through them (`reports/gfx_city.md` 13).
 
 **Money must be worth something** (large; the design with places and prices is in `reports/world.md`, parts B, C and E)
 7. A garage that keeps cars, a workshop that changes them (engine, brakes, armour, tyres, colour, horn), homes to buy, clothes, shops to hold up, shift work, businesses. Today money buys guns, four vehicles and little else.

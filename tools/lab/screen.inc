@@ -56,8 +56,10 @@ static struct {
   GLenum error = 0;
   float mean = 0, black = 0, white = 0;  // brightness 0..255; shares of points that are nearly black or nearly white
 } shotStats;
+static std::vector<uint8_t> drawn;  // the last picture, three bytes to a point, from its lower left corner
 static void grab(const std::string &name) {
-  std::vector<uint8_t> a((size_t)scr.w * scr.h * 4), b((size_t)scr.w * scr.h * 3);
+  std::vector<uint8_t> a((size_t)scr.w * scr.h * 4), &b = drawn;
+  b.resize((size_t)scr.w * scr.h * 3);
   glBindFramebuffer(GL_FRAMEBUFFER, scr.fb);
   scr.read(0, 0, scr.w, scr.h, GL_RGBA, GL_UNSIGNED_BYTE, a.data());
   for (size_t i = 0; i < b.size() / 3; i++)

@@ -6,6 +6,25 @@ static BeastS stood(int kind, vec3 at, float yaw, int pose = BP_GO, float t = 1,
   q.p = at, q.yaw = yaw, q.kind = (int8_t)kind, q.pose = q.from = (int8_t)pose, q.t = t, q.coat = (uint8_t)coat, q.v = v, q.at = step, q.id = 1, q.mix = 1;
   return q;
 }
+// How far the feet of a bird slide while they stand on the ground, as a share of the way it goes.
+static float skating(int kind) {
+  const float v = .4f, dx = zoo::strideOf(kind, v) / 40;
+  float slid = 0;
+  int n = 0;
+  std::vector<vec3> was;
+  for (int k = 0; k <= 40; k++) {
+    BeastS q = stood(kind, {k * dx, 0, 0}, 0, BP_FOLD, 1, 0, v, k / 40.f);
+    Mesh m;
+    MB b(&m);
+    zoo::drawFowl(b, q, true);
+    std::vector<vec3> now;
+    for (auto &p : m.v) now.push_back(p.p);
+    for (size_t i = 0; i < now.size() && was.size() == now.size(); i++)
+      if (now[i].y < .0065f && was[i].y < .0065f) slid += fabsf(now[i].x - was[i].x) / dx, n++;  // lower than any foot on its way forward
+    was = now;
+  }
+  return n ? slid / n : 1;
+}
 static void zooStage(float hour) {
   quiet();
   alone = true;
@@ -58,7 +77,8 @@ static void zoo_(float hour) {
 struct ZooDay {
   float n[AN_N] = {}, sec = 0;                    // how many of each kind were about, on average
   float doing[Fauna::DO_SOAR + 1] = {};            // share of the time in each Doing
-  float road = 0, roadMost = 0, air = 0, wall = 0; // share of time on a lane and the longest stay; worst distance to the floor and depth in a wall, metres
+  float road = 0, roadMost = 0, air = 0, wall = 0; // share of time on a lane and the longest stay; worst distance to the floor for more than a moment and depth in a wall, metres
+  float hang = 0, edge = 0;                        // the longest anything was a hand's breadth or more off the floor without leaping, seconds; how high it was for no more than a moment, as it walked over an edge
   std::string airWho, wallWho, roadWho;
   float ms = 0, msMost = 0;                       // one tick, one picture, milliseconds
   int fled = 0;
@@ -73,8 +93,10 @@ static ZooDay zooDay(vec3 at, float hour, float minutes, bool talk = false, cons
   for (auto &q : fauna.b) q.on = false;
   fauna.fled = 0;
   ZooDay o;
-  float lane_[BEAST_N] = {};
+  float lane_[BEAST_N] = {}, hang_[BEAST_N] = {};
   int seen_ = 0;
+  auto walks = [](const Fauna::Beast &q) { return q.on && q.car < 0 && (q.doing == Fauna::DO_REST || q.doing == Fauna::DO_GO || q.doing == Fauna::DO_STALK || q.doing == Fauna::DO_FLEE || q.doing == Fauna::DO_HIDE || q.doing == Fauna::DO_GREET || q.doing == Fauna::DO_CHARGE); };
+  auto lift = [](const Fauna::Beast &q) { return fabsf(q.p.y - W.ground(q.p.x, q.p.z, q.p.y + .3f).y); };
   const int n = (int)(minutes * 60 * 60);
   for (int k = 0; k < n; k++) {
     gEnv.hour = hour;
@@ -82,6 +104,17 @@ static ZooDay zooDay(vec3 at, float hour, float minutes, bool talk = false, cons
     game.advance(1 / 60.f, true);
     clean();
     hero.hp = 1;
+    for (int i = 0; i < BEAST_N; i++) {  // whoever walks over an edge notices it within three ticks, and that is no hanging in the air
+      const auto &q = fauna.b[i];
+      const float a = walks(q) ? lift(q) : 0;
+      hang_[i] = a > .10f ? hang_[i] + 1 / 60.f : 0;
+      if (hang_[i] < 3.5f / 60) {
+        o.edge = std::max(o.edge, a);
+        continue;
+      }
+      if (hang_[i] > o.hang) o.hang = hang_[i];
+      if (a > o.air) o.air = a, o.airWho = fmt("%s doing %d at %.1f %.2f %.1f", Menagerie::name(q.kind), q.doing, q.p.x, q.p.y, q.p.z);
+    }
     if (k % 6) continue;
     o.sec += .1f;
     for (int i = 0; i < BEAST_N; i++) {
@@ -98,9 +131,7 @@ static ZooDay zooDay(vec3 at, float hour, float minutes, bool talk = false, cons
         if (lane_[i] > o.roadMost) o.roadMost = lane_[i], o.roadWho = fmt("%s doing %d pose %d at %.1f %.2f %.1f", Menagerie::name(q.kind), q.doing, q.pose, q.p.x, q.p.y, q.p.z);
       } else
         lane_[i] = 0;
-      if (q.doing != Fauna::DO_LEAP && q.doing != Fauna::DO_CLIMB && q.doing != Fauna::DO_FLY && q.doing != Fauna::DO_SWIM && q.doing != Fauna::DO_HAUL && q.doing != Fauna::DO_STAND && q.doing != Fauna::DO_SOAR && q.car < 0) {
-        const float a = fabsf(q.p.y - W.ground(q.p.x, q.p.z, q.p.y + .3f).y);
-        if (a > o.air) o.air = a, o.airWho = fmt("%s doing %d at %.1f %.2f %.1f", Menagerie::name(q.kind), q.doing, q.p.x, q.p.y, q.p.z);
+      if (walks(q)) {
         vec3 p = q.p, nn;
         W.collide(p, .02f, .3f, .1f, nn);
         const float w = len(flat(p - q.p));
@@ -131,6 +162,14 @@ static ZooDay zooDay(vec3 at, float hour, float minutes, bool talk = false, cons
   o.msMost = (float)(busy() - t0) / 60 * 1000;
   R.moving.clear(), R.insts.clear(), R.halos.clear();
   return o;
+}
+// lab zooseeds [x] [z] [hour] [from] [to]: the same place with other luck each time, and what went wrong in each. What happens to animals hangs on chance, and one machine shows another chance than the next
+static void zooSeeds(vec3 at, float hour, int from_, int to) {
+  for (int s = from_; s < to; s++) {
+    fauna.r = Rng(717 + s * 7919);
+    const ZooDay o = zooDay(at, hour, 2.5f);
+    printf("seed %3d: over an edge %.2f m, off the floor %.2f m, longest %.2f s (%s); in a wall %.2f m (%s); on the road %.1f s (%s)\n", s, o.edge, o.air, o.hang, o.airWho.c_str(), o.wall, o.wallWho.c_str(), o.roadMost, o.roadWho.c_str());
+  }
 }
 static void zooTalk(vec3 at, float hour, float minutes) {
   const ZooDay o = zooDay(at, hour, minutes, true);

@@ -711,6 +711,7 @@ static void partZoo() {
     court.most(n + ", triangles some way off", beasts.hide[k][1].i.size() / 3.f, 1900);
     court.most(n + ", triangles far off", beasts.hide[k][2].i.size() / 3.f, 1000);
   }
+  for (int k : {AN_DUCK, AN_GOOSE, AN_SWAN, AN_CROW, AN_TURKEY, AN_HERON}) court.most(std::string(Menagerie::name(k)) + ", its feet slide on the ground by", skating(k), .05f, " of its way");  // hawk and owl never walk
   struct Aim {
     const char *name;
     vec3 at;
@@ -725,11 +726,19 @@ static void partZoo() {
     court.want(n + fmt(", %ss about", Menagerie::name(a.kind)), o.n[a.kind], a.least, a.most);
     court.most(n + ", share of their time on the roadway", o.road, .05f);
     court.most(n + ", longest stay on the roadway (" + o.roadWho + ")", o.roadMost, 14, " s");
-    court.most(n + ", off the floor (" + o.airWho + ")", o.air, .32f, " m");
+    court.most(n + ", off the floor (" + o.airWho + ")", o.air, .25f, " m");
+    court.most(n + ", off the floor for", o.hang, .30f, " s");
     court.most(n + ", inside a wall (" + o.wallWho + ")", o.wall, .05f, " m");
     court.most(n + ", one tick", o.ms, .10f * slowness(), " ms");
     court.most(n + ", one picture", o.msMost, 1.6f * slowness(), " ms");
     if (a.at.z < -900) court.least(n + ", ducks on the pond", o.n[AN_DUCK], 4), court.least(n + ", carriage horses", o.n[AN_HORSE], 2.5f);
+  }
+  for (int k = 1; k < 4; k++) {  // what befalls them is chance, and other processors roll other dice: the street where most is about has to hold with more than one
+    fauna.r = Rng(717 + k * 7919);
+    const ZooDay o = zooDay({-190, 0, 640}, 22.5f, 1.5f);
+    court.most(fmt("luck %d, off the floor (", k) + o.airWho + ")", o.air, .25f, " m");
+    court.most(fmt("luck %d, off the floor for", k), o.hang, .30f, " s");
+    court.most(fmt("luck %d, inside a wall (", k) + o.wallWho + ")", o.wall, .05f, " m");
   }
   {  // a shot: whoever hears it is somewhere else, out of sight or up high soon after
     zooDay({-190, 0, 1}, 15, .7f);
@@ -852,6 +861,17 @@ static void partEyes() {
     court.want(fmt("%s, brightness", n), shotStats.mean, 24, 190);
     court.most(fmt("%s, share of black", n), shotStats.black, .30f);
     court.most(fmt("%s, share burnt out", n), shotStats.white, .10f);
+  }
+}
+// ---- the ground: no pattern that comes again and again, and the night makes nothing blue or turquoise ----
+static void partGround() {
+  if (!scr.w) return court.must(true, "no pictures without LAB_SEE=1");
+  for (const Cover &c : COVER) {
+    const Covered day = covered(c, 14), night = covered(c, 22.5f);
+    const std::string n = c.name;
+    court.most(n + fmt(", its strongest echo in itself (%.2f m on)", day.every), day.echo, .34f);
+    court.most(n + ", at night as much blue as", night.rgb.z / std::max(night.rgb.x, night.rgb.y), .92f, " of its red or green");
+    court.most(n + ", and as much green as", night.rgb.y / night.rgb.x, std::max(1.f, day.rgb.y / day.rgb.x) + .05f, " of its red");
   }
 }
 // ---- on the water and in the air: quick, forgiving, and a way out for everybody ----
@@ -1059,9 +1079,12 @@ static void partFair() {
 static const struct Part {
   const char *name;
   void (*f)();
+  bool looks;  // draws pictures: only with LAB_SEE=1
   bool alone;  // holds the whole game against the clock on the wall: nothing may run beside it
 } PARTS[] = {
-    {"law", partLaw},  // the longest first, so that they do not come last when the others are done
+    {"eyes", partEyes, true},  // the longest first, so that they do not come last when the others are done
+    {"ground", partGround, true},
+    {"law", partLaw},
     {"story", partStory},
     {"zoo", partZoo},
     {"map", partMap},
@@ -1080,9 +1103,8 @@ static const struct Part {
     {"feet", partFeet},
     {"save", partSave},
     {"models", partModels},
-    {"eyes", partEyes},
-    {"sound", partSound, true},
-    {"cost", partCost, true},
+    {"sound", partSound, false, true},
+    {"cost", partCost, false, true},
 };
 // The parts by name; none: all of them. Each plays in a game of its own: what one leaves behind cannot spoil the next, and one that crashes does not hide the others.
 // They run side by side, one for each core.
@@ -1096,29 +1118,29 @@ static int suite(int n, char **want) {
       }
     return !court.bad.empty();
   }
-  std::vector<std::string> side, alone_;
+  std::vector<const Part *> side, alone_;
   for (auto &p : PARTS)
-    if (n ? std::any_of(want, want + n, [&](const char *w) { return !strcmp(w, p.name); }) : strcmp(p.name, "eyes") || getenv("LAB_SEE")) (p.alone ? alone_ : side).push_back(p.name);
+    if (n ? std::any_of(want, want + n, [&](const char *w) { return !strcmp(w, p.name); }) : !p.looks || getenv("LAB_SEE")) (p.alone ? alone_ : side).push_back(&p);
   std::string bad;
   std::mutex say;
-  auto playPart = [&](const std::string &p) {
+  auto playPart = [&](const Part &p) {
     std::string told;
-    FILE *f = popen(fmt("%s\"%s\" suite %s", p == "eyes" ? "" : "env -u LAB_SEE ", getenv("LAB_SELF"), p.c_str()).c_str(), "r");
+    FILE *f = popen(fmt("%s\"%s\" suite %s", p.looks ? "" : "env -u LAB_SEE ", getenv("LAB_SELF"), p.name).c_str(), "r");
     char b[4096];
     for (size_t k; f && (k = fread(b, 1, sizeof b, f)) > 0;) told.append(b, k);
     const int r = f ? pclose(f) : -1;
     std::lock_guard<std::mutex> one(say);
     fwrite(told.data(), 1, told.size(), stdout), fflush(stdout);
-    if (r) bad += " " + p;
+    if (r) bad += std::string(" ") + p.name;
   };
   std::atomic<size_t> next{0};
   std::vector<std::thread> hands;
   for (int i = std::max(1, std::min(4, (int)std::thread::hardware_concurrency())); i > 0; i--)
     hands.emplace_back([&] {
-      for (size_t k; (k = next++) < side.size();) playPart(side[k]);
+      for (size_t k; (k = next++) < side.size();) playPart(*side[k]);
     });
   for (auto &h : hands) h.join();
-  for (auto &p : alone_) playPart(p);
+  for (auto &p : alone_) playPart(*p);
   printf(bad.empty() ? "the suite is content\n" : "NOT GOOD:%s\n", bad.c_str());
   return !bad.empty();
 }

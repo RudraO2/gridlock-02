@@ -29,8 +29,13 @@ Each comes at its hour, and only where he cannot see it appear: deer at dusk and
 - **Deer** lift their heads when somebody moves, throw up the white tail and take one way as a herd. They clear guard rails, logs and stones in their stride (`Nature::over`, `hurdle`), as foxes do, and cross a road before a car, but only if the last one is over when it comes.
 - Whoever flees looks where the way is free (`clearWay`), and neither crosses the road a car is coming on nor runs along its edge (`cuts`: its turning circle needs two metres). Who has no way out crouches and waits for a gap.
 
-### Limits (`lab suite zoo`, 81)
+### Limits (`lab suite zoo`, 100)
 Triangles per kind, how many are about in four places, time spent on the roadway (at most 5 %, 14 s at a stretch), nobody in a wall or off the floor, all flee from a shot, room left before cars at 30 to 130 km/h, a tame cat is at the player's feet within 14 s, the bear's warnings in their order, a herd that runs within a second after a shot, room between deer and cars at 40 to 160 km/h (93 cm at the least, of eighty deer), processor time.
+
+### Where they stand (26 December)
+- Birds on foot took the length of their stride from the table of four-legged animals and read past its end: they skated, and once the game crashed on it. `zoo::strideOf(kind, speed)` knows both; the suite measures how far soles slide (at most a twentieth of the way).
+- An animal's height follows the floor in every state, also when it rests (`footing`), the faster the faster it runs. A leap over an edge first looks where it comes down (`landing`), so nobody ends in a wall.
+- The limits "off the floor" and "inside a wall" are played with four different rolls of the dice. **GitHub's processors round the last digit differently, so there chance goes another way than here**: a limit that breaks only there is looked for with `lab zooseeds [x] [z] [hour] [from] [to]`, which plays the same street with as many rolls as one likes.
 
 ### Seen and measured
 - Seen (drawn by the processor): every kind and pose close by at 15:00, cats in the street by day and at 22:00, eyes in the headlamps, rats by rubbish bags, squirrels on a trunk, ducks, geese and swans on the pond, the carriage stand by day and at 21:30, the carriage in the park, dogs on leashes; bear, deer, turkeys, heron, hawk and owl in the street and in the hills at 8:00, 14:00, 17:30 and 22:30.
