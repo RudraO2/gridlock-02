@@ -62,6 +62,13 @@ A full GTA-style game with original content that looks great and still runs well
 - "Not a car" does not mean motorcycle: `VehSpec::two()`, `boat()`, `heli()`, `craft()` say what one is.
 - Whatever moves in the world must be in `Snap`, or replays do not show it.
 
+## Several at once
+Each works in a git worktree of their own, on a subject of their own, and one leads.
+- `bash tools/dev/side.sh <topic>` in the worktree puts it on the branch `side/<topic>`, from the newest state of the common branch. `commit.sh` does not push such a branch. Nobody but the lead pushes, and nobody but the lead writes `docs/STATUS.md`; the others send the lines for it with their report.
+- The lead joins on the common branch: `side.sh join <topic>`, a build, the whole suite, a look at the pictures, then a push. Afterwards the other one starts again from there with `side.sh <topic>`.
+- Small commits, joined often: what is on a side branch exists on this machine only.
+- The cores belong to all: check the types first, put several changes into one build, play single tests and parts of the suite (`suite road kerb`), small pictures, the whole suite once before the report. Limits of `cost` and `sound` count only when the machine is quiet.
+
 ## Branches
 | Branch | Holds |
 |---|---|
