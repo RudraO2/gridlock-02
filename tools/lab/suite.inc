@@ -1,6 +1,6 @@
 // lab suite [parts]: every system of the game is played by script and what comes out is held against limits. A limit says what the game is meant to be, not what it
 // happens to do today: if a change breaks one, either the change is wrong or the aim has moved, and then the limit is changed on purpose, with a reason.
-// Without a word it goes through all parts; it returns 1 if anything is outside. Times are only judged loosely (LAB_SLOW=2 doubles them for a slow machine).
+// Without a word it goes through all parts; it returns 1 if anything is outside. Times are judged by how quick the machine is at that moment, see pace().
 namespace lab {
 static struct Court {
   std::string part;
@@ -34,9 +34,34 @@ static struct Court {
   void least(const std::string &what, float v, float lo, const char *unit = "") { want(what, v, lo, 1e9f, unit); }
   void must(bool ok, const std::string &what) { say(ok, what); }
 } court;
-static float slowness() {
+// How much slower this machine is just now than it was when the limits for times were set, at least 1. It lends its processor to others as well, and an hour in which
+// everything takes a fifth longer is not the game's fault. The yardstick is work of the same kind: hops through more memory than fits near the processor, sums on the way.
+static float pace() {
+  static const std::vector<uint32_t> ring = [] {
+    std::vector<uint32_t> v(3 << 20);
+    for (uint32_t i = 0; i < v.size(); i++) v[i] = i;
+    Rng r(5);
+    for (uint32_t i = (uint32_t)v.size() - 1; i > 0; i--) std::swap(v[i], v[r.i((int)i)]);  // one circle through all of it
+    return v;
+  }();
+  static volatile float sink;
+  double best = 1e9;
+  for (int k = 0; k < 7; k++) {
+    const double t = gwNow();
+    uint32_t at = k * 1009;
+    float s = 0;
+    for (int i = 0; i < 40000; i++) {
+      at = ring[at];
+      for (int q = 0; q < 4; q++) s += dot(norm(vec3{(float)(at >> q & 255), 1 + s * .001f, (float)(at >> (q + 7) & 255)}), vec3{.1f, .2f, .3f});
+    }
+    sink = s;
+    best = std::min(best, gwNow() - t);
+  }
+  return std::max(1.f, (float)(best * 1000 / 4.0));  // ms it took then
+}
+static float slowness() {  // what every limit for a time is stretched by; LAB_SLOW for a machine that is known to be slow
   const char *s = getenv("LAB_SLOW");
-  return s ? std::max(1.f, (float)atof(s)) : 1;
+  return std::max(pace(), s ? (float)atof(s) : 1);
 }
 
 // ---- driving: quick, planted, forgiving; every car its own --------------------------------
@@ -56,7 +81,9 @@ static void partRoad() {
                             {VK_POLICE, 4, 6, 32, 1.2f, {1.6f, 3.4f}, {.8f, 2.2f}, {2, 12}},
                             {VK_VAN, 8, 11.5f, 40, .9f, {5, 8.5f}, {2.2f, 4.5f}, {1, 12}},
                             {VK_TRUCK, 12, 17, 44, .8f, {4, 7.5f}, {1.2f, 3}, {1, 13}},
-                            {VK_BUS, 20, 29, 46, .75f, {3, 6}, {.5f, 1.8f}, {1, 14}}};
+                            {VK_BUS, 20, 29, 46, .75f, {3, 6}, {.5f, 1.8f}, {1, 14}},
+                            {VK_BANGER, 5.5f, 8, 37, .88f, {4, 7}, {3, 5.5f}, {1, 10}}};  // tired springs and too many horses
+  static_assert(sizeof AIM / sizeof *AIM == VK_SPORTBIKE, "limits for every car");
   for (auto &a : AIM) {
     const Road o = road(a.kind);
     const std::string n = VEH[a.kind].name;
@@ -126,6 +153,26 @@ static void partCrash() {
   court.least("health after twenty knocks at 35 km/h", c.health, .45f);
   court.must(!(c.broken >> VP_WHEEL_FL & 15), "twenty knocks at 35 km/h: the wheels stay on");
   court.must(!c.wrecked && c.fireT <= 0, "twenty knocks at 35 km/h: no fire");
+  // a derby car is made for this: he stays in its cage at any speed, and what crashes leave of it neither burns nor drives
+  const After hard = wall(VK_BANGER, 160);
+  court.must(!hard.out, "160 km/h into a wall in a derby car: he stays in");
+  quiet();
+  plane();
+  block({900, 0, 20}, 0, 30, 4, 12);
+  Vehicle &b = cars.v[seat(VK_BANGER, {900, 0, 0}, PI / 2)];
+  int blows = 0;
+  while (!b.dead() && blows < 60) {
+    b.p = {900, W.ground(900, 5, 2).y + .45f, 0}, b.q = qbasis({0, 0, 1}, {0, 1, 0}), b.v = {0, 0, 90 / KMH}, b.w = {0, 0, 0};
+    hands(0, 0);
+    run(1), blows++;
+  }
+  court.want("walls at 90 km/h until a derby car stands still", (float)blows, 4, 20);
+  b.p = {900, W.ground(900, -60, 2).y + .45f, -60}, b.v = b.w = {0, 0, 0};
+  hands(0, 1);
+  run(12);
+  court.must(b.p.z < -58, "a knocked-out engine does not move it any more");
+  court.must(!b.wrecked && b.fireT <= 0, "a derby car never burns from crashes");
+  hands(0, 0);
 }
 // ---- the story: every job can be begun when it is meant to and leads to its end ----------------
 static void partStory() {
@@ -594,6 +641,14 @@ static void partSave() {
   court.must(now_.cash == 4321 && now_.weapon == WP_RIFLE && now_.ammo[WP_RIFLE] == 91 && now_.clip[WP_RIFLE] == 17 && (now_.guns & d.guns) == d.guns, "money and weapons come back");
   court.must(now_.rides == d.rides && now_.jobs == d.jobs, "cars and jobs come back");
   court.want("armour that comes back", now_.armor, .49f, .51f);
+  // Vehicles stand in the file by name. A file from before that has numbers in it, and those were given out when there was no derby car yet
+  court.must(a.find("rides muscle 0x336699") != std::string::npos, "a car is saved under its name");
+  SaveData old, all;
+  court.must(Saves::parse(std::string(a).replace(a.find("rides muscle"), 12, "rides 4 0xff0000 11"), old), "a file with numbers for its cars can be read");
+  court.must(old.rides == std::vector<std::pair<int, unsigned>>{{VK_MUSCLE, 0xff0000}, {VK_SPORTBIKE, 0x336699}}, "old numbers mean the same vehicles");
+  for (int k = 0; k < VK_N; k++) all.rides.push_back({k, 0x101010u * (unsigned)(k % 9)});
+  SaveData back;
+  court.must(Saves::parse(Saves::text(all), back) && back.rides == all.rides, "every kind of vehicle survives a save");
   std::string junk = a.substr(0, a.size() / 2) + "\xff\x01 nonsense 99999999999999999999\n\n";
   SaveData r;
   Saves::parse(junk, r);

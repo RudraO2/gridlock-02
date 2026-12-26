@@ -112,12 +112,13 @@ struct Bill {
   float game, draw, worst;  // milliseconds of the processor
   long calls, tris;
 };
-static Bill bill(const Place &p, int N = 40) {  // what a picture of this place costs on average, without a driver
+static Bill bill(const Place &p, int N = 40) {  // what a picture of this place costs, without a driver; times are those of the middle one of them all
   tapGl();
   R.scale = 1, R.budget = 1e9f;
   goTo(p);
   passes.clear();
   Bill o = {};
+  std::vector<float> game_, draw_;
   for (int k = 0; k < N; k++) {
     const double a = gwNow();
     seen = game.advance(1 / 60.f, true);
@@ -125,8 +126,10 @@ static Bill bill(const Place &p, int N = 40) {  // what a picture of this place 
     game.draw(seen, 1 / 60.f, 0, 1600, 900, 1);
     const double c = gwNow();
     clean();
-    o.game += (float)(b - a) * 1000 / N, o.draw += (float)(c - b) * 1000 / N, o.worst = std::max(o.worst, (float)(c - a) * 1000);
+    game_.push_back((float)(b - a) * 1000), draw_.push_back((float)(c - b) * 1000), o.worst = std::max(o.worst, (float)(c - a) * 1000);
   }
+  for (auto *q : {&game_, &draw_}) std::nth_element(q->begin(), q->begin() + N / 2, q->end());
+  o.game = game_[N / 2], o.draw = draw_[N / 2];
   for (auto &q : passes) o.calls += q.second.calls / N, o.tris += q.second.tris / N;
   return o;
 }

@@ -76,6 +76,55 @@ static void closeCars(float hour, float rain) {
     shot(fmt("car_%d_%s", n++, VEH[k.kind].name), 5);
   }
 }
+// lab car <kind> [hour] [rain] [mud] [dress]: one kind from all sides, then from as far as each simpler version of it is used, magnified so that they can be compared.
+static void oneCar(const std::string &tag, float hour, float rain, float mud, int dress) {
+  int kind = -1;
+  for (int k = 0; k < VK_N; k++)
+    if (tag == VEH_TAG[k]) kind = k;
+  if (kind < 0) {
+    printf("kinds:");
+    for (const char *t : VEH_TAG) printf(" %s", t);
+    printf("\n");
+    return;
+  }
+  quiet();
+  alone = true;
+  const vec3 at{796, 0, 640};
+  W.stream(at, {0, 0, 0}, true);
+  player.toFoot(at + vec3{0, W.ground(at.x, at.z, 5).y, 30}, -PI / 2);
+  player.board = false;
+  play(.5f);
+  gEnv.rain = gEnv.rate = gEnv.wet = rain;
+  const vec3 p{at.x, W.ground(at.x, at.z, 5).y, at.z};
+  const int i = cars.spawn(kind, p, -PI / 2, VM_PARKED);
+  own(i);
+  Vehicle &c = cars.v[i];
+  c.mud = mud;
+  if (dress >= 0) {
+    c.dress = (int8_t)dress;
+    if (kind == VK_BANGER) c.col = rgb(derby::ENTRANT[dress].col);
+  }
+  play(.6f);
+  const float L = c.s().half.x, H = c.s().half.y * 2;
+  struct View {
+    const char *name;
+    vec3 eye, to;
+    float fov;
+  };  // forward, up, to the right of the car
+  const View V[] = {{"front", {L + 2.6f, 1.6f, 3.0f}, {L * .25f, H * .42f, 0}, 50},   {"rear", {-L - 2.6f, 1.7f, -3.0f}, {-L * .25f, H * .42f, 0}, 50},
+                    {"side", {0, 1.1f, 6.6f}, {0, H * .45f, 0}, 50},                   {"above", {.6f, 6.4f, 2.6f}, {0, .4f, 0}, 50},
+                    {"window", {.35f, 1.25f, 1.9f}, {-.3f, .75f, -.2f}, 62},           {"hood", {L + .9f, 1.75f, .9f}, {L * .5f, H * .55f, 0}, 60},
+                    {"middle", {29, 3.4f, -4}, {0, H * .42f, 0}, 13},                  {"far", {80, 7, -5}, {0, H * .42f, 0}, 4.8f},
+                    {"outline", {158, 11, -5}, {0, H * .42f, 0}, 2.5f}};
+  const vec3 f = c.fwd(), r = c.right();
+  auto P = [&](vec3 v) { return p + f * v.x + vec3{0, v.y, 0} + r * v.z; };
+  for (const View &v : V) {
+    if (v.eye.x > 20) c.q = qaxis({0, 1, 0}, PI / 2 + .7f), play(.1f);  // turned, for one can only look along the avenue
+    gEnv.hour = hour;
+    seen = from(P(v.eye), P(v.to), v.fov * RAD);
+    shot(fmt("%s_%s", tag.c_str(), v.name), 5);
+  }
+}
 // lab stance: how each car stands on its wheels at its limit: in a hard bend, and under the brakes.
 static void stance() {
   alone = true;

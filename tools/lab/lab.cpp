@@ -49,6 +49,7 @@ static const struct Test {
     {"lots", "", false, [](const Args &) { return lotsShow(), 0; }},
     {"ride", "", true, [](const Args &) { return ride(), 0; }},
     {"cars", "[hour] [rain]", true, [](const Args &q) { return closeCars(q.num(2, 15), q.num(3, 0)), 0; }},
+    {"car", "<kind> [hour] [rain] [mud] [dress]", true, [](const Args &q) { return oneCar(q.word(2) ? q.word(2) : "", q.num(3, 15), q.num(4, 0), q.num(5, 0), q.whole(6, -1)), 0; }},
     // weapons and trouble
     {"arms", "", false, [](const Args &) { return arms(), 0; }},
     {"far", "", false, [](const Args &) { return far(), 0; }},

@@ -1,6 +1,6 @@
 # Events all over the map
 
-> **What is built (25 December 2026):** the CLIFFTOP FAIR on the edge of the Palisades (x -1575 to -1386, z 406 to 752, 40 m above the river): a big wheel, flying chairs and a carousel that one can ride, stalls that sell and play, strings of lamps, up to two hundred visitors with balloons, bears and candy floss, an organ, a place on the map, a parking field, and THE MUD BOWL, an arena with two stands, ruts and puddles. Still to come there: the derby in the bowl. Everything below "The fair" is design.
+> **What is built (25 December 2026):** the CLIFFTOP FAIR on the edge of the Palisades (x -1575 to -1386, z 406 to 752, 40 m above the river): a big wheel, flying chairs and a carousel that one can ride, stalls that sell and play, strings of lamps, up to two hundred visitors with balloons, bears and candy floss, an organ, a place on the map, a parking field, and THE MUD BOWL, an arena with two stands, ruts and puddles. The cars for the derby in it are built (below), the show itself comes next. Everything below "The derby car" is design.
 
 The owner's wish: things going on everywhere, **of different kinds**, with vehicles made for them. The desert race was only an example of one or two of them, not the subject. Main missions come later.
 
@@ -10,7 +10,7 @@ One table in the game holds every event: place, name, hours, what the weather do
 | | Event | Where | Hours | State |
 |---|---|---|---|---|
 | A | The fair: rides, food, games | Clifftop, Palisade Heights | 12 noon to 1:30 at night | built; the games can be watched, not yet played by himself |
-| B | CRUNCH NIGHT: a demolition derby with bangers, to watch or to drive in | The Mud Bowl | 18 to 1 | the arena stands |
+| B | CRUNCH NIGHT: a demolition derby, to watch or to drive in | The Mud Bowl | 18 to 1 | the arena stands, the cars are built |
 | C | Drag race between lights, a meeting of show cars | River Road under the cliff; a parking deck | 22 to 4; 20 to 2 | design |
 | D | Motocross with riders and people at the fence | the quarry | 10 to 18, not in rain | track and jumps exist |
 | E | Fireworks from a barge; hot-air balloons to ride in | the Hudson; the hills | 21; 5:30 to 9 | design |
@@ -44,6 +44,19 @@ One table in the game holds every event: place, name, hours, what the weather do
 **Money.** $5, $4 and $3 a ride. Nobody is let on with the police behind him.
 
 **Mistakes found on the way,** each with a limit in the suite now: tables of the sound and the traffic had 12 rows for 14 districts, so the hills and the lake read past their end; far figures had a way to run from danger that nobody ever set, so after a shot in a full street only the nearest thirty metres fled; a grenade among far figures hurt nobody; at corners far figures jumped by up to two metres and turned at once; the number of people did not follow the hour while he stood still.
+
+## The derby car
+**The Duchess** (`VK_BANGER`, `CarBuild::banger`): two tons of a full-size hardtop of 1974 after a night with saw and torch. No glass, no lamps, no chrome; a cage of tubes, one seat, a petrol can where the back bench was; eight short pipes through a hole in the hood, which thunder (`MOTOR`); springs that gave up long ago. `lab car banger [hour] [rain] [mud] [dress]` shows it from nine sides.
+
+**Ten drivers, ten cars** (`derby::ENTRANT`): name, number, colour, what stands on the roof and what is painted across the hood: eyes, teeth with one of gold, flames, hearts, a moustache, plasters, a bill, bolts, drops. The last one is for hire and says so. House paint and a wide brush: it runs from the lower edge of what stands there (`Paint::runs`), and it does not shine. Every car comes with old dents (`batter`).
+
+**A print belongs to the part it is painted on** (`Host`, `HOST_PART`): the number on a door swings with the door, the face on the hood flies off with the hood, for all vehicles. The stripes of the muscle car used to vanish altogether as soon as its hood was loose.
+
+**Mud sticks to whatever has wheels.** `Vehicle::mud`, 0 to 1, grows on open ground, faster where it is wet and where wheels spin, reaches at most .55 so that numbers can be read, and goes in the rain, in the river and in the paint shop. The shader (`mire`) lays it on thick along the sills, in splashes above, pale where it is thin and dry; it hides paint, metal and prints alike and has a relief of its own. It costs a car that is clean nothing.
+
+**What blows do to it:** they stop the engine and no more (`Vehicle::KNOCKOUT`): its tank is out, so it never burns from a crash, and the driver hangs in a harness.
+
+**Kinds have names in a save** (`VEH_TAG`), because their numbers move with every new one; files from before are read as they were meant. Every table with a row for each kind refuses to be compiled when one is missing. Both have a test in `suite save`.
 
 ## G. The small desert (design, not built)
 **Where.** South of Palisade Heights, on the far side of the noise wall: x -2700 to -1260, z 1200 to 2480 (9 by 8 tiles of 160 m). The skyline of Manhattan stands across the river in the east, Knuckle Mountain in the north-west. The way there: Palisade Avenue (x -1560) goes on south from Edgewater Street, 13 m east of the quarry, through the woods and a gap in the wall.
