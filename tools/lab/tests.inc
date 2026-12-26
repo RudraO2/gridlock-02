@@ -10,6 +10,7 @@ static double busy() {
 
 // ---- setting the scene ----------------------------------------------------------
 static void quiet() {  // nobody about but the player; it is a dry day
+  crunch.leave(true);
   for (auto &c : cars.v) c.on = false;
   for (auto &a : traffic.ag) a.on = false;
   for (auto &s : traffic.slot) s = 0;
@@ -67,7 +68,7 @@ static void own(int i) { mine[i] = cars.v[i].gen; }
 static void clean() {
   if (alone) {
     for (auto &c : cars.v)
-      if (c.on && mine[c.id] != c.gen) c.on = false;
+      if (c.on && mine[c.id] != c.gen && !crunch.owns(c)) c.on = false;  // the derby is always there in the evening, near its bowl
     for (int i = 0; i < NPC_N; i++)
       if (life.npc[i].on && life.npc[i].id != dummy) life.npc[i].on = false;
     if (dummy != -2)

@@ -1131,6 +1131,60 @@ static void partFair() {
   court.most("and the murmur", snd.in.crowd, .02f);
   alone = true;
 }
+// ---- Crunch Night -------------------------------------------------------------------------------
+static void partDerby() {
+  watch(bench_(), 0, 21);
+  court.must(crunch.phase == CrunchNight::HEAT && crunch.running() > 2, "whoever comes in the evening finds a heat that has been going on");
+  const Evening e = evening(2, 21, 1100);
+  court.want("heats seen from beginning to end", (float)e.heat.size(), 2, 2);
+  float blows = 0, walls = 0, shy = 0, vain = 0;
+  int burned = 0, outside = 0;
+  for (const Bout &b : e.heat) {
+    blows += b.blows, walls += b.walls, shy += b.out[1] + b.out[2], vain = std::max(vain, b.vain), burned += b.fire, outside += b.off;
+    court.want("a heat takes", b.sec, 35, CrunchNight::LONG + 1, " s");
+    court.most("the hardest blow in it", b.hard, 24, " m/s");
+    court.must(!b.won.empty(), "and somebody has won it");
+  }
+  court.least("blows in a heat", blows / 2, 45);
+  court.most("share of them against the wall", walls / std::max(1.f, blows), .15f);
+  court.most("drivers in a heat who are sent off for being shy or stuck", shy / 2, 3);
+  court.most("share of the time they spend stuck", vain, .05f);
+  court.must(!burned && !outside, fmt("nothing burns and nobody leaves the bowl (%d, %d)", burned, outside));
+  court.must(!e.pinned, "the gate comes down on nobody");
+  court.most("until all are on the grid", e.phase[CrunchNight::COME], 74, " s");
+  court.most("until the bowl is empty again", e.phase[CrunchNight::CLEAR], 160, " s");
+  court.most("cars that are not back in their bays by then", (float)e.astray, 1);
+  court.must(repainted().empty(), "every car wears the colour of its driver" + repainted());
+  // somebody walks about in the bowl
+  watch({fair::AX + 19, fair::Y, fair::AZ - 4}, 0, 21);
+  run(6);
+  float fast = 0;
+  for (const auto &q : crunch.r)
+    if (const Vehicle *c = crunch.drives(q) ? crunch.car(q) : nullptr) fast = std::max(fast, len(c->v));
+  court.must(crunch.phase == CrunchNight::HEAT, "a heat is on, and he walks in");
+  court.most("six seconds later the fastest of them does", fast, .5f, " m/s");
+  // he signs in
+  hero.cash = 500;
+  const Entry lost = derbyEntry(21);
+  court.must(lost.sat, "E at the sign of the pits, and he sits in the rental");
+  court.most("within", lost.wait, 2.5f, " s");
+  court.want("the heat takes", lost.sec, 12, CrunchNight::LONG + 1, " s");
+  court.must(lost.back && lost.free, "and afterwards he stands at the sign again and is free to go");
+  court.want("what it cost and brought", (float)(lost.paid - heatPrize(lost.place, lost.wins - (lost.place == 1)) - lost.hits * HEAT_BLOW), -(float)HEAT_FEE, -(float)HEAT_FEE, " dollars beside the prizes");
+  missions.heats = 2, missions.owns.clear();
+  const Entry won = derbyEntry(21, true, [](int st) {
+    if (st == 2 && crunch.t > 4)
+      for (auto &q : crunch.r)
+        if (&q != &crunch.r[derby::RENTAL]) q.left = 0;
+  });
+  court.must(won.place == 1 && won.wins == 3, "the last car running has won, the third heat for him");
+  court.want("the prize goes up with every heat he wins", (float)(won.paid + HEAT_FEE - won.hits * HEAT_BLOW), 2500, 2500, " dollars");
+  court.must(missions.owns.size() == 1 && missions.owns[0].first == VK_BANGER, "and the rental is his");
+  court.must(saves.take().heats == 3, "a save knows of the heats");
+  watch(fair::SIGN + vec3{0, .1f, 0}, 0, 13);
+  hero.cash = 500;
+  court.must(!press(K_ACT, 3, [] { return hero.veh >= 0; }) && hero.cash == 500 && crunch.phase == CrunchNight::SHUT, "at one in the afternoon there is no derby");
+}
 static const struct Part {
   const char *name;
   void (*f)();
@@ -1147,6 +1201,7 @@ static const struct Part {
     {"fire", partFire},
     {"town", partTown},
     {"fair", partFair},
+    {"derby", partDerby},
     {"arms", partArms},
     {"road", partRoad},
     {"rules", partRules},

@@ -22,7 +22,7 @@ How to work: `AGENTS.md`. How to test: `tools/README.md`.
 | Sound | guns, blasts, hits, engines, boats, helicopter, animals, the places of the city (bars, clubs, stadium, bells), recorded doors and tyres | `tools/lab/ear.inc`, `tools/sound` |
 | Android | the whole game: touch, gamepad, pause, sound; starts in a real Android 14 on every push | `reports/mobile.md` |
 | Animals, fire | 18 kinds, by place and hour, from cats in the streets to a bear in the hills; fire that spreads by what burns | `reports/wild.md` |
-| Events | the Clifftop Fair above the Hudson: big wheel, flying chairs, carousel, all to ride, food to buy, two hundred visitors in the evening; the Mud Bowl beside it; ten derby cars for it, each with a driver's name, number and painted face | `reports/events.md` |
+| Events | the Clifftop Fair above the Hudson: big wheel, flying chairs, carousel, all to ride, food to buy, two hundred visitors in the evening; the Mud Bowl beside it with Crunch Night: ten drivers with names, numbers and painted cars, heats from six in the evening until one, a gate, a crew for the wrecks, and a car for hire to drive in it himself | `reports/events.md` |
 | People | the streets fill and empty with the hour, quiet between two and five at night; near ones talk, shop and call the police, far ones run from a shot too | `reports/world.md`, `lab crowds` |
 | Land | a mountain with a road, a lake, woods, places to find; from the air a city that goes on beyond the map | `reports/wild.md`, `reports/gfx_city.md` 12 |
 | Speed | far people and cars on several cores, tiles sent in slices, cheaper shadows; processor limits in the suite | `reports/gfx_speed.md` |
@@ -38,7 +38,7 @@ The Mac: nobody has built the game there since the work on Windows and Android b
 In this order, unless a look at the game says otherwise. Small enough for one commit each, unless marked (large).
 
 **First: the owner's wishes of 25 December**
-1. (large) *Events of different kinds all over the map*, each with vehicles made for it. The fair and the cars of its derby are built, next is the show itself: `struct Derby`, a gate that shuts, drivers who hunt each other, a place for him among them, people in the stands. Then a drag race at night, motocross, fireworks, balloons, a rally, and one or two in a small desert. Table, order and state: `reports/events.md`. Main missions come later.
+1. (large) *Events of different kinds all over the map*, each with vehicles made for it. The fair and the derby are built, he can drive in it too. Next: people in its stands who stand up and cheer, mechanics in the pits. Then a drag race at night, motocross, fireworks, balloons, a rally, and one or two in a small desert. Table, order and state: `reports/events.md`. Main missions come later.
 2. *Twelve effects everywhere*, realistic and still quick, on the phone as well: grain, relief, matt and shiny parts, shade in corners, soft shadows, light through thin things, mirrors in water, light patterns on the bed of the water, bright rims, dusty air, glow, film-like tones. Which of them exist and where they are missing stands in `GRAPHICS.md`.
 
 **Open ends of what was built last**

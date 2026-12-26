@@ -1581,7 +1581,8 @@ void main(){
       vec2 n; if(gv>0.){ vec4 c=earth(p,X,Y,vec3(.120,.100,.075)*(.8+.4*l)*(.85+.3*tu),mix(vec3(.150,.134,.110),vec3(.205,.188,.160),peb),.72+.35*(tu-.5),fg,n); a=mix(a,c.rgb,gv*(1.-.35*lv*tu)); h=mix(h,peb*.2,gv); lean=vec3(n.x,0.,n.y)*gv; }
       if(dr>0.){ vec4 e=earth(p,X,Y,mix(vec3(.112,.081,.052),vec3(.166,.129,.090),peb*.6+.4*l)*(1.-.34*rut)*(.85+.3*q),vec3(.172,.150,.122),.12+.24*smoothstep(.45,.7,tu)+.10*rut,fg,n); vec3 c=e.rgb; vec4 lt=litter(p+1.3,.10+.22*vC.r*(1.-rut),fg); c=mix(c,lt.rgb,lt.a); a=mix(a,c,dr); h=mix(h,peb*.3-.5*rut,dr); lean=mix(lean,vec3(n.x,0.,n.y)*(1.-lt.a),dr); }
       if(vC.b>0.){ float m_=vC.b*smoothstep(.30,-.6,eD); vec2 ru=ruts(p+(vec2(tu,q)-.5)*.14,fg); float po=smoothstep(.560,.592,ns(p*.043+.2)*.72+q*.28+.030*ru.x+.05*uWet);
-        vec3 c=mix(vec3(.034,.024,.015),vec3(.078,.056,.036),clamp(peb*.6+.75*g-.2,0.,1.))*(1.-.38*ru.x)*(1.+.30*ru.y)*(.75+.5*l); a=mix(a,mix(c,vec3(.044,.032,.021),po),m_); rough=mix(rough,mix(mix(.58,.36,ru.x),.05,po),m_); h=mix(h,mix(g*.45+peb*.45-1.1*ru.x+.6*ru.y,0.,po),m_); bk=mix(bk,.034,m_); pond=po*smoothstep(.3,.6,m_); }      // watered and churned up by tyres, and in its hollows the water stands
+        vec3 c=mix(vec3(.034,.024,.015),vec3(.078,.056,.036),clamp(peb*.6+.75*g-.2,0.,1.))*(1.-.38*ru.x)*(1.+.30*ru.y)*(.75+.5*l); pond=po*smoothstep(.3,.6,m_); a=mix(mix(a,c,m_),vec3(.017,.013,.009),pond); rough=mix(mix(rough,mix(.62,.44,ru.x),m_),.05,pond);
+        h=mix(h,(textureGrad(uNoise,p*1.9,X*6.2,Y*6.2).b*.62+peb*.45)*(1.-.8*ru.x)-1.1*ru.x+.6*ru.y,m_)*(1.-pond); bk=mix(bk,.034,m_)*(1.-pond); lean*=1.-m_; }      // watered and churned up by tyres, and in its hollows the water stands: flat, dark and a mirror. Where wet things shine the relief has to be coarser than a pixel, or it glitters
       float by=vP.y+(q-.5)*.35-47.,sh=smoothstep(1.05,.55,by)*step(length((p-vec2(-2430.,235.))*vec2(.8,1.)),150.),ws=smoothstep(.42,.12,by); if(sh>0.){ vec4 c=earth(p,X,Y,vec3(.165,.137,.100),vec3(.128,.120,.108),.25+.9*smoothstep(.42,.66,peb),fg,n); c.rgb*=mix(1.,.46,ws); a=mix(a,c.rgb,sh); rough=mix(rough,.42,ws*sh); h=mix(h,0.,sh); lean=mix(lean,vec3(n.x,0.,n.y),sh); }      // sand and pebbles, dark where the water has just been
     }
     else {                                         // seen from the side one looks in between the trunks near its edge, and as long as every tree stands before it for itself it is no more than the dark below them. The wood as one sees it from above: its crowns, in the colours of its trees. vC.r: which colours those are (Woods::hue), vC.g: how many of them are firs
@@ -6874,20 +6875,20 @@ static RoadMap gMap;
 // that somebody comes at them. The last car is let to whoever turns up.
 namespace derby {
 struct Entrant {
-  const char *name, *number, *says;
-  unsigned col, ink;  // of the car and of the brush
+  const char *name, *number, *says, *gone;  // says: on the car; gone: what the announcer adds to the name when it is over
+  unsigned col, ink;                         // of the car and of the brush
   float fury, wits;
 };
-static const Entrant ENTRANT[] = {{"MAD MARGE", "4", "SORRY ABOUT THIS", 0x1f7f86, 0xf6efdc, .95f, .55f},
-                                  {"THE DENTIST", "32", "OPEN WIDE", 0xe6e2d2, 0xb01c1c, .50f, .95f},
-                                  {"BIG LOU", "7", "MY OTHER CAR IS ALSO WRECKED", 0x9a1f1a, 0xf2c23a, .85f, .45f},
-                                  {"TWO-TON TINA", "2T", "NO REFUNDS", 0x4a2470, 0xf6b8d2, .75f, .75f},
-                                  {"GRANDPA EARL", "71", "STILL GOT MY LICENSE", 0xb8a47c, 0x3a1c10, .35f, .40f},
-                                  {"DANNY DENTS", "13", "HONK IF PARTS FALL OFF", 0xe0a012, 0x141416, .90f, .60f},
-                                  {"THE ACCOUNTANT", "1040", "TOTAL WRITE-OFF", 0x4e5c50, 0xf2f0e6, .45f, .90f},
-                                  {"ROXY", "99", "HI MOM", 0xd8541a, 0xfffaf0, .80f, .80f},
-                                  {"THE PLUMBER", "6", "THIS WILL NOT BUFF OUT", 0x24487e, 0xf0f2f4, .60f, .65f},
-                                  {"YOU", "00", "RENTED - DO NOT SCRATCH", 0xeceae2, 0x1c3a8a, .6f, .6f}};
+static const Entrant ENTRANT[] = {{"MAD MARGE", "4", "SORRY ABOUT THIS", "is out. And NOW she is really mad.", 0x1f7f86, 0xf6efdc, .95f, .55f},
+                                  {"THE DENTIST", "32", "OPEN WIDE", "is out. That is going to need a crown.", 0xe6e2d2, 0xb01c1c, .50f, .95f},
+                                  {"BIG LOU", "7", "MY OTHER CAR IS ALSO WRECKED", "is out. Somebody call his other car!", 0x9a1f1a, 0xf2c23a, .85f, .45f},
+                                  {"TWO-TON TINA", "2T", "NO REFUNDS", "is out. That was one ton too many.", 0x4a2470, 0xf6b8d2, .75f, .75f},
+                                  {"GRANDPA EARL", "71", "STILL GOT MY LICENSE", "is out. He says he was only parking.", 0xb8a47c, 0x3a1c10, .35f, .40f},
+                                  {"DANNY DENTS", "13", "HONK IF PARTS FALL OFF", "is out. Well, the name checks out.", 0xe0a012, 0x141416, .90f, .60f},
+                                  {"THE ACCOUNTANT", "1040", "TOTAL WRITE-OFF", "is out. He will be deducting that.", 0x4e5c50, 0xf2f0e6, .45f, .90f},
+                                  {"ROXY", "99", "HI MOM", "is out. Hi, Mom! She is fine!", 0xd8541a, 0xfffaf0, .80f, .80f},
+                                  {"THE PLUMBER", "6", "THIS WILL NOT BUFF OUT", "has sprung a leak. Several, in fact.", 0x24487e, 0xf0f2f4, .60f, .65f},
+                                  {"THE RENTAL", "00", "RENTED - DO NOT SCRATCH", "is out. There goes the deposit!", 0xeceae2, 0x1c3a8a, .6f, .6f}};
 static const int CARS = sizeof ENTRANT / sizeof *ENTRANT, RENTAL = CARS - 1;
 // What each has painted across the front of the hood, 272 x 84, upright for whoever sees it coming.
 static void face(Paint &p, int who, Rng &r) {
@@ -7881,7 +7882,7 @@ struct Lane {
 };
 
 // ---- the arena ----  a bowl of dirt with its corners cut off, long from north to south
-static constexpr float AX = -1467, AZ = 640, AHX = 23, AHZ = 39, CUT = 10, GATE = 3.6f;  // GATE: half the opening in the south, through which the cars come
+static constexpr float AX = -1467, AZ = 640, AHX = 23, AHZ = 39, CUT = 10, GATE = 4.5f;  // GATE: half the opening in the south, through which the cars come
 static float ring(float x, float z) {  // metres to its wall, negative inside
   const float u = fabsf(x - AX) - AHX, v = fabsf(z - AZ) - AHZ;
   return std::max(std::max(u, v), (u + v + CUT) * .7071f);
@@ -7890,7 +7891,18 @@ static std::vector<vec3> corners(float out = 0) {  // of a ring that far outside
   const float a = AHX + out, b = AHZ + out, c = CUT - out * .586f;
   return {{AX - a + c, Y, AZ + b}, {AX - a, Y, AZ + b - c}, {AX - a, Y, AZ - b + c}, {AX - a + c, Y, AZ - b}, {AX + a - c, Y, AZ - b}, {AX + a, Y, AZ - b + c}, {AX + a, Y, AZ + b - c}, {AX + a - c, Y, AZ + b}};
 }
-static const vec3 TOWER{AX, Y, 594.4f}, MAST[4] = {{-1497.4f, Y + 17, 599}, {-1438.4f, Y + 17, 603}, {-1498.5f, Y + 17, 682}, {-1438.4f, Y + 17, 679}};  // the announcer's; the floodlights
+static constexpr float GATE_Z = AZ + AHZ + .25f, PLATE = 2.2f, LIFT = 3.5f;  // where a plate of steel closes it, how high that is, and how far up it hangs while the way is open
+static const vec3 TOWER{AX, Y, 594.4f}, BOARD{AX, Y + 1.72f, 596.16f}, MAST[4] = {{-1497.4f, Y + 17, 599}, {-1438.4f, Y + 17, 603}, {-1498.5f, Y + 17, 682}, {-1438.4f, Y + 17, 679}};  // the announcer's; the numbers under his balcony; the floodlights
+static const vec3 SIGN{-1478, Y, 687.6f}, TENT{-1481, Y, 727}, WORK[2] = {{AX - 21.5f, Y + 2.9f, 700}, {AX + 21.5f, Y + 2.9f, 700}};  // the pits: where the drivers sign in, the tent for the tools, two lamps on tripods
+static vec3 beam(vec3 mast) { return norm(vec3{AX, Y, AZ} - mast); }  // which way its lamps look
+static vec3 shine(vec3 work) { return norm(vec3{AX, Y, work.z} - work); }
+static vec3 lens(vec3 mast, int i) {  // the glass of lamp i, two rows of four
+  const vec3 f = norm(flat(vec3{AX, 0, AZ} - mast)), s{-f.z, 0, f.x};
+  return mast + s * (-1.65f + (i % 4) * 1.1f) - vec3{0, i / 4 * .8f + .115f, 0} + f * .37f;
+}
+static constexpr float NIGHT0 = 18, NIGHT1 = 1;  // the hours of the derby
+static bool heat = false;                         // one goes on at the moment
+static bool staged(vec3 p) { return heat && ring(p.x, p.z) < 0; }  // whoever drives into somebody there does what he has come for: people cheer, and it is no matter for the police
 
 // ---- where people sit ----
 struct Stand {
@@ -29102,7 +29114,7 @@ struct Kit {
   }
 
   // ---- the fair ----  what of it stands on one tile; the plan is in namespace fair
-  enum FairSign { FS_ARCH, FS_BOWL, FS_NIGHT, FS_PITS, FS_RIDE, FS_PARK, FS_TRY, FS_TRADE, FS_MENU = FS_TRADE + fair::TR_N, FS_N = FS_MENU + fair::TR_SAUSAGE + 1 };
+  enum FairSign { FS_ARCH, FS_BOWL, FS_NIGHT, FS_PITS, FS_IN, FS_OUT, FS_BOARD, FS_RIDE, FS_PARK, FS_TRY, FS_TRADE, FS_MENU = FS_TRADE + fair::TR_N, FS_N = FS_MENU + fair::TR_SAUSAGE + 1 };
   inline static vec4 tFair[FS_N];
   static void paintFair() {
     Atlas &A = gAtlas;
@@ -29126,6 +29138,23 @@ struct Kit {
       p.all(cream), p.frame(0x17171a, 5, 4);
       p.text("PITS", F_IMPACT, 50, 200, 72, red, 360);
       p.text("DRIVERS SIGN IN HERE", F_COND, 28, 200, 25, 0x17171a, 370);
+    });
+    for (int i = 0; i < 2; i++)
+      tFair[FS_IN + i] = A.add(560, 168, [=](Paint &p) {  // the gate as one sees it from the pits and from the bowl
+        p.all(0xd8a81c);
+        for (int k = -5; k < 12; k++) p.poly(0x1b1b1e, {{k * 48.f, 0}, {k * 48.f + 24, 0}, {k * 48.f + 192, 168}, {k * 48.f + 168, 168}});
+        p.poly(0x1b1b1e, {{58, 38}, {502, 38}, {502, 130}, {58, 130}});
+        p.text(i ? "NO WAY OUT" : "NO WAY BACK", F_IMPACT, 74, 280, 84, 0xf0ead8, 420);
+        Rng r(41 + i);
+        for (int k = 0; k < 70; k++) {  // what has hit it, and rust where the paint is gone
+          const float x = r.r(0, 560), y = r.r(0, 60), l = r.r(8, 60);
+          p.line(k % 3 ? 0x54504a : 0x7a4426, x, y, x + l, y + r.r(-7, 7), r.r(1, 3.4f));
+        }
+      });
+    tFair[FS_BOARD] = A.add(420, 168, [=](Paint &p) {  // the numbers in its two windows are lamps, see Derby
+      p.all(0x17181b), p.frame(0xe8b01a, 5, 4);
+      p.text("CARS LEFT", F_COND, 30, 108, 142, 0xf0ead8, 180), p.text("TIME", F_COND, 30, 299, 142, 0xf0ead8, 200);
+      p.poly(0x08080a, {{62, 16}, {154, 16}, {154, 122}, {62, 122}}), p.poly(0x08080a, {{192, 16}, {406, 16}, {406, 122}, {192, 122}});
     });
     tFair[FS_RIDE] = A.add(400, 104, [=](Paint &p) {
       p.all(red), p.frame(gold, 5, 4);
@@ -29502,14 +29531,23 @@ struct Kit {
     }
     void bowl() {
       MB m = k.mb();
+      struct Side {
+        vec3 a, b;
+        bool corner;
+      };
+      std::vector<Side> side;
       const auto c = fair::corners(.25f);
-      for (int i = 0; i < 8; i++) {  // blocks of concrete all round, tyres before them in the corners
-        const vec3 a = c[i], b = c[(i + 1) % 8], d = norm(b - a), in{d.z, 0, -d.x};
+      const vec3 post{fair::GATE + .42f, 0, 0}, mid{fair::AX, Y, fair::GATE_Z};
+      for (int i = 0; i < 7; i++) side.push_back({c[i], c[i + 1], i % 2 == 0});
+      side.push_back({c[7], mid + post, false}), side.push_back({mid - post, c[0], false});
+      for (int i = 0; i < 9; i++) {  // blocks of concrete all round, tyres before them in the corners
+        const auto [a, b, corner] = side[i];
+        const vec3 d = norm(b - a), in{d.z, 0, -d.x};
         const float L = len(b - a), yaw = atan2f(d.z, d.x);
         const int n = std::max(1, (int)lroundf(L / 3.4f));
         for (int q = 0; q < n; q++) {
           const vec3 o = a + d * (L * (q + .5f) / n);
-          if (!here(o.x, o.z) || (i == 7 && fabsf(o.x - fair::AX) < fair::GATE + L / n * .5f - .2f)) continue;
+          if (!here(o.x, o.z)) continue;
           m.X = mAt(o, yaw);
           const float w = L / n * .5f - .03f;
           m.st = S(rgb((q + i) & 1 ? 0xa8a49a : 0x9c978c) * (.9f + .2f * landNoise(o.x, o.z)), M_STONE, .92f, 0, 1);
@@ -29518,7 +29556,7 @@ struct Kit {
           else
             m.bbox({-w, 0, -.2f}, {w, 1.05f, .2f}, 4);
           m.quad({-w, 1.05f, .12f}, {w, 1.05f, .12f}, {w, 1.05f, -.12f}, {-w, 1.05f, -.12f});
-          if (fine && L > fair::CUT * 1.6f && (q & 1)) {  // every other one on the long sides is painted, on the slope that looks at the cars
+          if (fine && !corner && (q & 1)) {  // every other one of the others is painted, on the slope that looks at the cars
             const vec4 uv = sponsor(q / 2 + i * 3);
             const float a_ = shape(uv), h = std::min(.58f, w * 1.8f / a_), y0 = .675f - h * .5f, z0 = .26f - y0 * (.1f / .75f);
             decal(m, {h * a_ * .5f, y0, -z0 - .007f}, {-h * a_, 0, 0}, {0, h, h * (.1f / .75f)}, uv, 0, {.86f, .84f, .80f});
@@ -29526,14 +29564,29 @@ struct Kit {
           m.X = mat4();
           if (fine) k.solid(SOL_BOX, o, {L / n * .5f, 0, .26f}, yaw, Y - .3f, Y + 1.05f, Y + 1.05f, SF_CONCRETE);
         }
-        if (fine && L < fair::CUT * 1.6f)
-          for (int q = 0; q * .68f < L - .5f; q++) {
-            const vec3 o = a + d * (.5f + q * .68f) + in * .72f;
-            if (!here(o.x, o.z)) continue;
-            for (int h = 0; h < 2; h++) m.st = S(q % 6 == 0 ? 0xd8d4c8 : 0x202022, M_RUBBER, .95f), m.cyl(o + vec3{0, h * .25f, 0}, o + vec3{0, h * .25f + .24f, 0}, .33f, .33f, 12);
-          }
-        if (fine && L < fair::CUT * 1.6f)
-          if (const vec3 o = (a + b) * .5f + in * .72f; here(o.x, o.z)) k.solid(SOL_BOX, o, {L * .5f - .3f, 0, .34f}, yaw, Y - .3f, Y + .5f, Y + .5f, SF_DIRT, true);
+        if (!fine || !corner) continue;
+        for (int q = 0; q * .68f < L - .5f; q++) {
+          const vec3 o = a + d * (.5f + q * .68f) + in * .72f;
+          if (!here(o.x, o.z)) continue;
+          for (int h = 0; h < 2; h++) m.st = S(q % 6 == 0 ? 0xd8d4c8 : 0x202022, M_RUBBER, .95f), m.cyl(o + vec3{0, h * .25f, 0}, o + vec3{0, h * .25f + .24f, 0}, .33f, .33f, 12);
+        }
+        if (const vec3 o = (a + b) * .5f + in * .72f; here(o.x, o.z)) k.solid(SOL_BOX, o, {L * .5f - .3f, 0, .34f}, yaw, Y - .3f, Y + .5f, Y + .5f, SF_DIRT, true);
+      }
+      if (here(mid.x, mid.z)) {  // the frame of the gate; the plate that goes up and down in it belongs to the show
+        const float x = post.x - .13f, top = fair::PLATE + fair::LIFT + .55f;
+        for (float s : {-1.f, 1.f}) {
+          m.st = steel(0x4a5258);
+          for (float z : {-.16f, .16f}) m.bbox(mid + vec3{s * x - .15f, 0, z - .035f}, mid + vec3{s * x + .15f, top, z + .035f}, fine ? 0 : 12);  // an H of steel, the plate runs in its groove
+          m.bbox(mid + vec3{s * (x + .10f) - .03f, 0, -.13f}, mid + vec3{s * (x + .10f) + .03f, top, .13f}, 12);
+          m.st = S(0xa8a296, M_STONE, .9f, 0, 1), m.bbox(mid + vec3{s * x - .34f, 0, -.42f}, mid + vec3{s * x + .34f, .34f, .42f}, 4);
+          if (!fine) continue;
+          m.st = steel(0x4a5258), strut(m, mid + vec3{s * (x + .1f), 3.1f, .1f}, mid + vec3{s * (x + .1f), .2f, 1.7f}, .10f, .10f, true);  // it stands up to a car that does not stop
+          k.solid(SOL_BOX, mid + vec3{s * x, 0, 0}, {.2f, 0, .22f}, 0, Y - .3f, Y + top, Y + top, SF_METAL);
+        }
+        m.st = steel(0x4a5258), m.bbox(mid + vec3{-x - .2f, top, -.17f}, mid + vec3{x + .2f, top + .3f, .17f});
+        m.st = S(0xb8501c, M_METAL, .45f), m.bbox(mid + vec3{-.42f, top + .3f, -.26f}, mid + vec3{.42f, top + .78f, .26f}, 4);  // the winch
+        if (fine)
+          for (float s : {-1.f, 1.f}) m.st = steel(0x2c3034), m.cyl(mid + vec3{s * (x - .5f), top + .38f, -.08f}, mid + vec3{s * (x - .5f), top + .38f, .08f}, .17f, .17f, 14), m.cyl(mid + vec3{s * .4f, top + .53f, 0}, mid + vec3{s * (x - .5f), top + .53f, 0}, .012f, .012f, 5, false);
       }
       for (const vec3 &q : fair::MAST) {
         if (!here(q.x, q.z)) continue;
@@ -29542,9 +29595,9 @@ struct Kit {
         const vec3 f = norm(flat(vec3{fair::AX, 0, fair::AZ} - q)), s{-f.z, 0, f.x};
         m.st = S(0x5a6064, M_METAL, .5f), strut(m, q - s * 2.f, q + s * 2.f, .12f, .12f, true), strut(m, q - s * 2.f - vec3{0, .8f, 0}, q + s * 2.f - vec3{0, .8f, 0}, .12f, .12f, true);
         for (int i = 0; i < 8; i++) {
-          const vec3 o = q + s * (-1.65f + (i % 4) * 1.1f) - vec3{0, i / 4 * .8f, 0} + f * .22f;
-          m.st = S(0x3a3e42, M_METAL, .5f), m.cyl(o - f * .2f, o + f * .16f - vec3{0, .12f, 0}, .16f, .30f, fine ? 12 : 6, false);
-          m.st = S(0xe8f0ff, M_LENS, .2f), m.cyl(o + f * .13f - vec3{0, .1f, 0}, o + f * .15f - vec3{0, .115f, 0}, .28f, .28f, fine ? 12 : 6);
+          const vec3 o = fair::lens(q, i), d = fair::beam(q);
+          m.st = S(0x3a3e42, M_METAL, .5f), m.cyl(o - d * .36f, o + d * .01f, .16f, .30f, fine ? 12 : 6, false);
+          m.st = S(0xe8f0ff, M_LENS, .2f), m.cyl(o - d * .02f, o, .28f, .28f, fine ? 12 : 6);
         }
         if (fine) k.solid(SOL_CYL, q, {.3f, 0, .3f}, 0, Y - .2f, q.y, q.y, SF_METAL);
       }
@@ -29555,6 +29608,8 @@ struct Kit {
           for (float z : {-1.65f, 1.65f}) m.bbox(q + vec3{x - .06f, 4.4f, z - .06f}, q + vec3{x + .06f, 5.9f, z + .06f}, 12);
         m.st = S(0x24343a, M_METAL, .12f, 0, .85f), m.bbox(q + vec3{-2.9f, 4.4f, -1.62f}, q + vec3{2.9f, 5.9f, 1.62f}, 12);
         m.st = S(0x17171a, M_METAL, .5f), m.bbox(q + vec3{-3.3f, 6.1f, -.12f}, q + vec3{3.3f, 8.75f, .12f});
+        m.st = S(0x17171a, M_METAL, .5f), m.bbox({q.x - 2.2f, fair::BOARD.y - .88f, q.z + 1.7f}, {q.x + 2.2f, fair::BOARD.y + .88f, fair::BOARD.z - .01f}, 16);
+        decal(m, fair::BOARD - vec3{2.1f, .84f, 0}, {4.2f, 0, 0}, {0, 1.68f, 0}, tFair[FS_BOARD], .06f);
         decal(m, q + vec3{-3.2f, 6.15f, .13f}, {6.4f, 0, 0}, {0, 2.51f, 0}, tFair[FS_NIGHT], .12f);
         decal(m, q + vec3{3.2f, 6.15f, -.13f}, {-6.4f, 0, 0}, {0, 2.51f, 0}, tFair[FS_NIGHT], .12f);
         if (fine) {
@@ -29705,6 +29760,18 @@ struct Kit {
         for (float z : {-3.9f, 3.9f}) m.cyl({x, 0, z}, {x, 2.7f, z}, .04f, .04f, 6, false);
       m.X = mat4();
       if (!fine) return;
+      for (const vec3 &q : fair::WORK) {
+        const vec3 f = flat(fair::shine(q)), s{-f.z, 0, f.x};
+        k.solid(SOL_CYL, {q.x, Y, q.z}, {.3f, 0, .3f}, 0, Y, Y + 1.2f, Y + 1.2f, SF_METAL, true);
+        m.st = S(0xd8a016, M_METAL, .5f, 0, .3f);
+        for (int i = 0; i < 3; i++) m.tube({{q.x, Y + 1.25f, q.z}, vec3{q.x, Y + .02f, q.z} + yawDir(i * TAU / 3 + .3f) * .62f}, .018f, 6);
+        m.cyl({q.x, Y + 1.1f, q.z}, q - vec3{0, .2f, 0}, .022f, .022f, 8), m.tube({q - s * .52f - vec3{0, .2f, 0}, q + s * .52f - vec3{0, .2f, 0}}, .018f, 6);
+        for (float e : {-.32f, .32f}) {
+          m.X = mTrans(q + s * e) * mAt({0, 0, 0}, -atan2f(f.z, f.x));
+          m.st = S(0xd8a016, M_METAL, .5f, 0, .3f), m.roundBox({0, 0, 0}, {.07f, .15f, .21f}, .02f);
+          m.X = mat4();
+        }
+      }
       const vec3 c = p + vec3{-14, 0, 14};
       for (float x : {-2.9f, 2.9f})
         for (float z : {-3.9f, 3.9f}) k.solid(SOL_CYL, c + vec3{x, 0, z}, {.05f, 0, .05f}, 0, Y, Y + 2.7f, Y + 2.7f, SF_METAL, true);
@@ -40196,6 +40263,13 @@ struct FairS {
   uint8_t full[fair::TUBS + 4] = {};
 };  // the fair: how far the big wheel has turned, and how often; how far the flying chairs and the carousel, how fast they go, and while they stand how much of their load has changed over, 0..1. lamps:
     // 0..1. load: which people. full: how well each tub, the chairs and the carousel were visited when these people got on, and at the end of it the ones who take the seats of these two next. mine: where the player sits, 100 for each ride and the seat, -1: nowhere
+struct CrunchS {
+  float gate = 1, lamps = 0;                     // how far the gate is up and how brightly the floodlights burn, 0..1
+  int16_t clock = -1;                            // the numbers on the board: seconds, -1: it is dark,
+  int8_t left = 0;                               // and cars
+  int8_t tug[2] = {-1, -1}, load[2] = {-1, -1};  // vehicles: the crew at work, and what each of them has on its chain
+  vec3 hook[2][2];                               // where the two ends of that are made fast, body frames
+};  // the derby at the Mud Bowl; its cars are vehicles like all others
 struct Snap {
   float t = 0, hour = 17;
   Skel sk;
@@ -40219,6 +40293,7 @@ struct Snap {
   BeastS beast[BEAST_N];
   LawS law;
   FairS fair;
+  CrunchS crunch;
   LooseS loose[LOOSE_N];
 };
 static float lerpAng(float a, float b, float t) { return a + wrapPi(b - a) * t; }
@@ -40246,6 +40321,7 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
   o.aim = lerp(a.aim, b.aim, t);
   o.grip = lerp(a.grip, b.grip, len(a.grip - b.grip) > 1 ? 1 : t);
   for (int i = 0; i < LOOSE_N; i++) o.loose[i] = n.loose[i], o.loose[i].p = lerp(a.loose[i].p, b.loose[i].p, len(a.loose[i].p - b.loose[i].p) > 3 ? 1 : t);
+  o.crunch = n.crunch, o.crunch.gate = lerp(a.crunch.gate, b.crunch.gate, t), o.crunch.lamps = lerp(a.crunch.lamps, b.crunch.lamps, t);
   o.fair = n.fair, o.fair.turns = a.fair.turns, o.fair.wheel = a.fair.wheel + wrapPi(b.fair.wheel - a.fair.wheel) * t;
   for (int q = 0; q < 2; q++) o.fair.spin[q] = lerpAng(a.fair.spin[q], b.fair.spin[q], t), o.fair.speed[q] = lerp(a.fair.speed[q], b.fair.speed[q], t);
   for (int i = 0; i < NPC_ALL; i++) {
@@ -42200,6 +42276,7 @@ enum BlipIcon {
   BI_BOAT,
   BI_HELI,
   BI_FAIR,
+  BI_CRASH,
   BI_N
 };
 struct Blip {
@@ -57405,6 +57482,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
         drawPerson(cm, driverSkel(o), CarArt::crewLook(o.gen, o.driver), me || Z < 7 ? 0 : 1);
       } else
         R.inst(&A.sitter[0][o.driver == DR_COP ? CarArt::CREW - 1 : id % (CarArt::CREW - 1)], in({sp.seat.x, std::min(sp.seat.y, f.roofY - .71f), sp.seat.z}));
+      if (k == VK_BANGER) drawHelmet(driverSkel(o), rgb(derby::ENTRANT[std::max<int>(0, o.dress)].ink), Z > 14);
       if (k == VK_POLICE && id >> 5 & 1) R.inst(&A.sitter[1][CarArt::CREW - 1], in({sp.seat.x, sp.seat.y, -sp.seat.z}));
       if (k == VK_CAB && !me && !(L & VL_TAXI)) R.inst(&A.sitter[1][(id >> 3) % (CarArt::CREW - 1)], in({-.84f, .60f, id >> 6 & 1 ? .40f : -.40f}));
       if (k == VK_BUS)
@@ -58487,6 +58565,17 @@ static bool unseen(vec3 p, float near = 45) {
   if (l < near) return false;
   if (l > 260 || dot(flat(d) / l, norm(flat(hero.look))) < .35f) return true;
   return !W.clear(e, p + vec3{0, 1.2f, 0}) && !W.clear(e, p + vec3{0, 3, 0});
+}
+// A vehicle that has to be there: when there are too many, the farthest one that nobody needs makes room. Below 0: they are all near or needed.
+static int callUp(int kind, vec3 p, float yaw, vec3 col = {-1, 0, 0}) {
+  if (const int i = cars.spawn(kind, p, yaw, VM_PARKED, col); i >= 0) return i;
+  int far = -1;
+  float fd = 60;
+  for (const Vehicle &c : cars.v)
+    if (const float d = len(c.p - hero.p); c.on && !c.mission && c.id != hero.veh && c.driver != DR_COP && d > fd) fd = d, far = c.id;
+  if (far < 0) return -1;
+  cars.remove(far);
+  return cars.spawn(kind, p, yaw, VM_PARKED, col);
 }
 
 // The road network for people who ignore one-way signs: every stretch can be driven both ways. A leg is 2 * road + direction, 0 along the points of the road
@@ -61712,7 +61801,7 @@ struct Life {
           }
           break;
         case EV_CRASH:
-          if (e.mag > 4.5f) {
+          if (e.mag > 4.5f && !fair::staged(e.p)) {
             bool first = true;
             for (auto &n : folk())
               if (up(n) && !upset(n)) {
@@ -70902,7 +70991,7 @@ void Police::forget(int n) {
 }
 void Police::hear() {
   for (auto &e : gEvents.last) {
-    const bool me = e.by == 0;
+    const bool me = e.by == 0 && !((e.type == EV_CRASH || e.type == EV_WRECKED) && fair::staged(e.p));
     const Vehicle *c = e.who >= 0 && e.who < VEH_MAX ? &cars.v[e.who] : nullptr;
     auto once = [&](int k, float t) {
       if (crimeT[k] > 0) return false;
@@ -75815,7 +75904,7 @@ struct ModeCam {
   float climb = 0, tightT = 0, dodge = 0, dodgeTo = 0, hid = 0, yaw = 0, pitch = .14f, dist = 4, fov = 1.05f, freeT = 0, roll = 0, side = .34f, revT = 0,
         back = 0, over = 0, lift = 0, blend = 1, clock = 0;
   vec3 eye, piv, oldEye, oldAt, relEye, relAt;
-  float oldFov = 1, seat = 0, seen = 0, spin = 0, hd0 = 0, clear = 0, calm = 0, haul = 0;  // calm: the speed of the car, following slowly; haul: metres the camera falls back under power
+  float oldFov = 1, seat = 0, seen = 0, spin = 0, hd0 = 0, clear = 0, calm = 0, haul = 0, ring = 0;  // calm: the speed of the car, following slowly; haul: metres the camera falls back under power; ring: he drives in a derby, where the blows come from the side
   bool init = false, held = false;  // held: in a seat that carries him
   bool through = false;
   int mode = 0, was = -1;  // mode: C key, 0 normal 1 far 2 close. lift: looking down on him when his back is to a wall. climb: looking over the car behind his.
@@ -75929,6 +76018,7 @@ struct ModeCam {
     const bool own = held && mode == 2 && !ended;  // through his own eyes
     if (vs) {
       seat += dt;
+      ring = damp(ring, s.crunch.left >= 0 && fair::ring(vs->p.x, vs->p.z) < 0, 1.5f, dt);
       if (seat < 4 && freeT < 0 && sp <= 1.2f && !ended)
         yaw = wrapPi(yaw + clampf(wrapPi(s.heading - yaw) * (1 - expf(-2.6f * dt)), -2.4f * dt, 2.4f * dt) *
                                smooth(0, .5f, seat));  // just got in: round to the back of it
@@ -75947,7 +76037,7 @@ struct ModeCam {
                                                             : 0.f),
               d = wrapPi(a - yaw), q = 3.0f * dt;
         yaw = wrapPi(yaw + clampf(d * (1 - expf(-(tumble ? 1.8f : 2.2f + sp * .10f) * dt)), -q, q));
-        pitch = damp(pitch, bike ? .15f : VEH[vs->kind].heli() ? .20f + .10f * sat((vs->p.y - 30) / 90) : .13f + big * .012f, 2, dt);
+        pitch = damp(pitch, bike ? .15f : VEH[vs->kind].heli() ? .20f + .10f * sat((vs->p.y - 30) / 90) : .13f + big * .012f + .17f * ring, 2, dt);
       }
       const bool flies = VEH[vs->kind].heli();
       D = (bike ? 3.3f : flies ? 10.5f : 3.0f + big * 1.25f) * (mode == 1 ? 1.65f : 1);
@@ -75956,7 +76046,7 @@ struct ModeCam {
       D *= 1 - .10f * smooth(8, 48, sp);
       // under power it falls back a little, under the brakes it closes up: what the engine does is seen and not only read off the dial
       calm = damp(calm, fw, 3, dt), haul = damp(haul, clampf((fw - calm) * .18f, -.45f, .50f), 4, dt);
-      D += haul;
+      D += haul + 1.7f * ring;
       if (bike) wantRoll = vs->lean * .38f;
       if (player.aiming) {
         freeT = std::max(freeT, 1.2f);
@@ -75968,7 +76058,7 @@ struct ModeCam {
       if (player.lookBack) vy = s.heading + (revT > .8f ? 0 : PI);
       hood = mode == 2 && !ended;
     } else {
-      seat = back = revT = calm = haul = 0;
+      seat = back = revT = calm = haul = ring = 0;
       const bool aim = player.aiming && s.mode == PM_FOOT;
       D = mode == 1 ? 5.4f : mode == 2 ? 2.3f : 3.5f;
       wantSide = mode == 1 ? .1f : .32f;
@@ -79464,7 +79554,7 @@ struct Places {
   int rage = 0;
   long rageSum = 0;
 
-  static void solid(vec3 c, vec3 h, float yaw, bool ramp = false) {
+  static int solid(vec3 c, vec3 h, float yaw, bool ramp = false) {  // returns its index in W.sol, which stays valid for good
     Kit k;
     if (ramp)
       k.solid(SOL_WEDGE, c, h, yaw, c.y - 1.5f, c.y, c.y + h.y, SF_WOOD);
@@ -79477,6 +79567,7 @@ struct Places {
     vec2 q = k.sol[0].reach();
     for (int b = World::cz(c.z - q.y - 1.3f); b <= World::cz(c.z + q.y + 1.3f); b++)
       for (int a = World::cx(c.x - q.x - 1.3f); a <= World::cx(c.x + q.x + 1.3f); a++) W.cell[b * World::GX + a].push_back(i);
+    return i;
   }
 
   void init() {
@@ -81035,6 +81126,799 @@ struct Fairground {
 static Fairground fairground;
 static mat4 seatOf() { return fairground.mySeat(); }
 
+// ============================================================================
+//  32. CRUNCH NIGHT
+//      The derby at the Mud Bowl: ten drivers and the heats they drive, the
+//      gate, the lamps, and the crew that drags out what no longer runs. All of
+//      them work the pedals of real vehicles; a car changes its place by magic
+//      only while nobody sees it.
+// ============================================================================
+
+struct CrunchNight {
+  enum Phase { SHUT, COME, SET, HEAT, WON, CLEAR, REST };  // nobody near, or too early; they drive in and line up; the last seconds before it; it goes on; the winner's bow; the bowl is emptied; a break
+  enum Role : uint8_t { PARKED, COMING, READY, HUNT, ROOM, FREE, OUT, BOW, HOME };  // in his bay; on his way to the grid; there; after somebody; backing off for a run-up; stuck, and rocks it loose; done for; round and round; on his way back
+  static constexpr int N = derby::CARS, GRID = 8, TUGS = 2;
+  static constexpr float LONG = 150, STILL = 10, SHY = 30;                     // seconds. A heat takes no longer; who does not move, or does not hit anybody, for so many seconds is out
+  static constexpr float COMES = 190, GOES = 240;                              // there is a show once the player is nearer than that, until he is farther away than this
+  static constexpr float BLOW = .026f;                                         // of an engine, for each m/s at which a radiator hits something faster than at walking pace
+  struct Way {  // the points somebody drives along. Everything goes on the right: into the bowl east of the middle of the lane, out of it west of it
+    vec3 p[18];
+    int n = 0, k = 0;
+    float idle = 0, back = 0;  // seconds: he has not moved, he still backs off to get round
+    int again = 0;             // how often he had to, on the way to this point: each time a bit farther, or he would only come back to the same place
+    void to(float x, float z) {  // x: metres east of the lane
+      if (n < 18) p[n++] = {fair::AX + x, fair::Y, z};
+    }
+    bool over() const { return k >= n; }
+  };
+  struct Racer {
+    int car = -1;
+    uint32_t gen = 0;
+    Role role = PARKED;
+    bool in = false, tail = false;                         // he drives in this heat; he goes at them tail first
+    int8_t slot = 0, place = 0;                            // on the grid; how he did, 1: he won
+    int prey = -1, grudge = -1, hits = 0, jams = 0;        // vehicles: whom he is after, who hit him last. hits: hard ones he has landed; jams: how often in a row he did not get anywhere
+    float left = 1;                                        // of his engine; at 0 it will not run again
+    float t = 0, still = 0, shy = 0, think = 0, last = 9;  // seconds: in this role, without moving, without hitting anybody, until he looks about anew, since the last blow
+    float room = 0, wait = 0, vain = 0, bend = 0;          // backing off: how many metres, and after how many seconds; for how long he has pushed the pedal in vain, and how he holds the wheel while he rocks it loose
+    vec3 from;                                             // where that began
+    Way way;
+  } r[N];
+  struct Tug {
+    enum Job : uint8_t { WAIT, FETCH, HOOK, DRAG, TURN } job = WAIT;
+    int car = -1, load = -1;  // load: whose wreck
+    uint32_t gen = 0;
+    float t = 0, rope = 0;  // rope: metres of cable that are out, 0: nothing is hooked
+    bool bar = false;       // a tow bar has taken its place
+    vec3 a, b;              // where that is made fast, on the tug and on the wreck
+    Way way;
+  } tug[TUGS];
+  Phase phase = SHUT;
+  float t = 0, clock = 0, fall = 0, quiet = 0, flag = 0;  // seconds in this phase, and left of the heat; how fast the gate comes down; until the announcer has caught his breath; how long somebody has been walking about in the bowl
+  int called = 0, rested = -1, heats = 0;                 // how many have been waved in; who sits the next one out; how many heats there have been
+  int level = 0;                                          // how often the player has won, if he drives in this heat: the others get faster and cleverer, and are after him
+  int gate = -1;                                          // the plate, in W.sol
+  int built = -1, beat = 0;                               // the state of the world in which `ground` was looked up; ticks
+  bool ground = false;                                    // all of what they drive on is there
+  CrunchS s;
+  Rng rng{1974};
+
+  static bool open(float h) { return h >= fair::NIGHT0 || h < fair::NIGHT1; }
+  template <class T>
+  static Vehicle *car(const T &q) { return q.car >= 0 && cars.v[q.car].on && cars.v[q.car].gen == q.gen ? &cars.v[q.car] : nullptr; }
+  int who(const Racer &q) const { return (int)(&q - r); }
+  const derby::Entrant &name(const Racer &q) const { return derby::ENTRANT[who(q)]; }
+  bool owns(const Vehicle &c) const {
+    auto is = [&](const auto &q) { return q.car == c.id && q.gen == c.gen; };
+    return std::any_of(r, r + N, is) || std::any_of(tug, tug + TUGS, is);
+  }
+  float wits(const Racer &q) const { return std::min(1.f, name(q).wits + .06f * level); }
+  float fury(const Racer &q) const { return std::min(1.f, name(q).fury + .05f * level); }
+  static bool drives(const Racer &q) { return q.in && q.role >= READY && q.role <= FREE; }
+  int running() const { return (int)std::count_if(r, r + N, drives); }
+  static bool inside(vec3 p, float d = 0) { return fair::ring(p.x, p.z) < -d && fabsf(p.y - fair::Y) < 5; }
+  static bool his(const Racer &q) { return hero.veh >= 0 && hero.veh == q.car; }  // the player sits in it
+  static void take(Racer &q, Role role) { q.role = role, q.t = 0; }
+  void begin(Phase p) { phase = p, t = 0; }
+
+  // ---- where they stand and how they get there ----
+  static fair::Spot grid(int i) {  // two rows at the ends of the bowl, tails towards each other. The far one fills first, and each from the west, or the next could not get by
+    const float e = i < GRID / 2 ? -1.f : 1.f;
+    return {{fair::AX + (i % 4 - 1.5f) * 5.2f, fair::Y, fair::AZ + e * 26}, e * PI / 2};
+  }
+  static fair::Spot bay(int i) {  // in the pits, on both sides of the lane, noses towards the gate; one comes in from behind
+    const bool east = i & 1;
+    return {{fair::AX + (east ? 9.4f : -9.4f), fair::Y, 694 + i / 2 * 4.3f}, east ? PI + .62f : -.62f};
+  }
+  static fair::Spot yard(int i) { return {{fair::AX + (i ? 2.4f : -2.4f), fair::Y, 725}, PI / 2}; }  // where a tug waits, its tail to the gate
+  static constexpr int BEND = 5;             // of these points are his own; until then all in a row have the same way
+  static Way toGrid(int b, int slot) {  // once round the bowl for the people, then from the middle into his place
+    Way w;
+    const float x = grid(slot).p.x - fair::AX, z = grid(slot).p.z;
+    w.to(b & 1 ? 3.4f : .6f, bay(b).p.z - (b & 1 ? 4.6f : 6.6f)), w.to(2, 676), w.to(10, 667), w.to(17.5f, 657);
+    auto turn = [&](float from, float at, float bow) {  // half a circle, from that side of the bowl
+      const float k = (from - x) * .5f, h = bow * std::min(fabsf(k), 8.f) * .75f;
+      w.to(from, at), w.to(from - k * .3f, at + h), w.to(x + k * .3f, at + h), w.to(x, at - bow * 2);
+    };
+    if (slot < GRID / 2) w.to(17.5f, 620), w.to(12.5f, 609), w.to(7, 605.5f), w.to(-7, 605.5f), w.to(-12.5f, 609), w.to(-17.5f, 618), turn(-17.5f, 627, 1);
+    else turn(17.5f, 653, -1);
+    w.to(x, z);
+    return w;
+  }
+  static Way toBay(int b, vec3 from, float x = -2) {  // out through the gate, down the lane, round behind the others. from: where he is, or he would go back in first; x: a wreck on a cable cuts corners and needs the middle
+    Way w;
+    const vec3 p = bay(b).p;
+    const float e = b & 1 ? 1.f : -1.f;
+    for (float z : {654.f, 669.f, 684.f, 708.f})
+      if (z > from.z + 2 || (z == 669 && from.z < fair::GATE_Z && fabsf(from.x - fair::AX) > 3)) w.to(x, z);  // from the side one has to get before the gate first
+    w.to(e * 6, 716), w.to(e * 14, 716.5f), w.to(e * 18.6f, 711), w.to(e * 18.6f, p.z + 9), w.to(e * 14.5f, p.z + 3.6f), w.to(p.x - fair::AX, p.z);
+    return w;
+  }
+
+  // Whoever is first at the last bend takes the first free place of the row, and those he has overtaken move up: from their own places he would be in the way.
+  void lineUp(Racer &q) {
+    for (Racer &o : r)
+      if (o.in && o.role == COMING && o.slot < q.slot && o.slot / (GRID / 2) == q.slot / (GRID / 2) && o.way.k < o.way.n - BEND) {
+        std::swap(o.slot, q.slot);
+        for (Racer *w : {&o, &q}) {
+          const int k = w->way.k;
+          w->way = toGrid(who(*w), w->slot), w->way.k = k;
+        }
+      }
+  }
+
+  // ---- at the wheel ----
+  static void stop(Vehicle &c) { c.in = VehCtl(), c.in.brk = 1; }
+  static float off(const Vehicle &c, vec3 d, bool tail) { return wrapPi(atan2f(d.z, d.x) - c.yaw() - (tail ? PI : 0)); }  // the angle from its nose or its tail to that direction, positive to the right
+  // Works the pedals and the wheel towards a point, nose or tail first, at no more than top.
+  static void head(Vehicle &c, vec3 to, bool tail, float top) {
+    const vec3 d = flat(to - c.p);
+    const float way = tail ? -1.f : 1.f, e = off(c, d, tail), push = (top * lerp(1.f, .38f, smooth(.4f, 1.3f, fabsf(e))) - c.speed() * way) * .7f;
+    c.in = VehCtl();
+    c.in.steer = Pilot::wheel(c, way * 2 * sinf(clampf(e, -PI / 2, PI / 2)) / std::max(len(d), 3.f));  // backwards the wheels turn the other way to go the same way
+    if (push > 0) c.in.thr = way * std::min(push, 1.f);
+    else if (push < -.4f) c.in.brk = std::min(-push * .5f, 1.f);
+  }
+  // Metres of free ground before that end of it: vehicles, and whoever is on foot there. minds: does he wait for that vehicle?
+  template <class F>
+  static float gap(const Vehicle &c, bool tail, F &&minds) {
+    const float way = tail ? -1.f : 1.f;
+    const vec3 h = c.s().half;
+    float d = 99;
+    auto look = [&](vec3 p, float R_) {
+      const vec3 l = c.local(p);
+      if (l.x * way > 0 && fabsf(l.z) < h.z + R_ && fabsf(l.y) < 3) d = std::min(d, l.x * way - h.x - R_);
+    };
+    for (const Vehicle &o : cars.v)
+      if (o.on && o.id != c.id && len2(flat(o.p - c.p)) < 20 * 20 && minds(o))
+        for (float x : {-.7f, 0.f, .7f}) look(o.at({x * o.s().half.x, 0, 0}), o.s().half.z);
+    if (hero.mode == PM_FOOT || hero.mode == PM_BOARD) look(hero.p, .5f);
+    return d;
+  }
+  static bool any(const Vehicle &) { return true; }
+  // One tick further along a way: slower before a bend, behind others and where it ends, and in more than one go where there is no room to turn. True when he is there.
+  template <class F>
+  static bool along(Vehicle &c, Way &w, bool tail, float top, F &&minds) {
+    if (w.over()) return stop(c), true;
+    const vec3 d = flat(w.p[w.k] - c.p);
+    const float L = std::max(len(d), .01f), way = tail ? -1.f : 1.f, ahead = dot(d, c.fwd()) * way, e = off(c, d, tail), room = gap(c, tail, minds);
+    const bool end = w.k + 1 == w.n;
+    if (L < (end ? .6f : 3.2f) || (end && L < 3 && ahead < 0)) return w.k++, w.again = 0, false;
+    w.idle = len(c.v) < .3f ? w.idle + DT : 0;
+    if (w.back <= 0 && ((fabsf(e) > .9f && room < 2.2f && len(c.v) < 1) || w.idle > 5)) w.back = 1.6f + .8f * std::min(w.again++, 4), w.idle = 0;
+    if (w.back > 0) {
+      w.back = gap(c, !tail, any) < .5f ? 0 : w.back - DT;
+      c.in = VehCtl();
+      c.in.thr = fabsf(c.speed()) < 2.5f ? -.6f * way : 0, c.in.steer = clampf(-2 * e * way, -1, 1);
+      return false;
+    }
+    if (end) top = std::min(top, .6f + sqrtf(4 * L));
+    else top = lerp(top, std::min(top, 4.2f), sat(acosf(clampf(dot(d / L, norm(flat(w.p[w.k + 1] - w.p[w.k]))), -1, 1)) / 1.2f) * smooth(14, 5, L));
+    head(c, w.p[w.k], tail, std::min(top, sqrtf(7 * std::max(0.f, room - 1.2f))));
+    return false;
+  }
+
+  // ---- in the heat ----
+  bool foe(int veh) const {  // worth a blow: one of the others that still runs, or whoever has driven in uninvited
+    if (veh < 0 || !cars.v[veh].on || cars.v[veh].dead() || !inside(cars.v[veh].p)) return false;
+    for (const Racer &q : r)
+      if (q.car == veh) return drives(q);
+    return veh == hero.veh;
+  }
+  // The best prey is near, before his nose or behind his tail, shows its flank, stands still, or has it coming. Whoever has not hit anybody for a while takes the next best.
+  void choose(Racer &q, const Vehicle &c) {
+    const float wit = wits(q), hurry = smooth(SHY * .4f, SHY * .7f, q.shy);
+    float best = -1e9f;
+    q.prey = -1, q.think = rng.r(1.2f, 2.6f);
+    for (const Vehicle &o : cars.v) {
+      if (!o.on || o.id == c.id || !foe(o.id)) continue;
+      const vec3 d = flat(o.p - c.p);
+      const float L = std::max(len(d), .1f), a = fabsf(off(c, d, false)), nose = a + .55f * wit, back = PI - a + smooth(14, 30, L);  // the clever ones save their radiator
+      float k = -L * lerp(.055f, .16f, hurry) - std::min(nose, back) * .5f + .9f * wit * fabsf(dot(d / L, o.right())) + .5f * wit * smooth(4, 1, len(o.v)) + (o.id == q.grudge ? .8f * fury(q) : 0) + (o.id == hero.veh ? .12f * level : 0) + rng.r(0, .9f);
+      for (const Racer &w : r)
+        if (const Vehicle *x = w.role == OUT ? car(w) : nullptr) {  // is there a wreck in the way?
+          const vec3 m = flat(x->p - c.p);
+          const float u = dot(m, d) / (L * L);
+          if (u > .1f && u < .9f && len(m - d * u) < 2.6f) k -= 1.2f;
+        }
+      if (k > best) best = k, q.prey = o.id, q.tail = back < nose;
+    }
+  }
+  void hunt(Racer &q, Vehicle &c, float dt) {
+    const float wit = wits(q);
+    if ((q.think -= dt) < 0 || !foe(q.prey)) choose(q, c);
+    if (q.prey < 0) return stop(c);
+    const Vehicle &o = cars.v[q.prey];
+    const float L = len(flat(o.p - c.p)), v = std::max(5.f, fabsf(c.speed()));
+    vec3 at = flat(o.p) + flat(o.v) * (std::min(L / v, 1.5f) * wit) + flat(o.fwd()) * (o.s().half.x * .7f * smooth(.5f, .9f, wit));  // where it will be by then, and there its radiator rather than its trunk
+    at.x = clampf(at.x, fair::AX - fair::AHX + 1.5f, fair::AX + fair::AHX - 1.5f), at.z = clampf(at.z, fair::AZ - fair::AHZ + 1.5f, fair::AZ + fair::AHZ - 1.5f);
+    const vec3 g = flat(at - c.p), go = flat(c.v);
+    if (q.t > .5f && L < 11 && fabsf(off(c, g, q.tail)) > 1.05f) return ease(q, c, rng.r(4, 8));  // no car turns as short as that
+    head(c, at, q.tail, q.tail ? 9.5f : lerp(9, 14, fury(q)));
+    if (len(go) > 4 && fair::ring(c.p.x + go.x * .7f, c.p.z + go.z * .7f) > -2.4f && dot(norm(go), norm(g)) < .75f) stop(c);  // the wall would come first
+  }
+  void ease(Racer &q, const Vehicle &c, float metres, float wait = 0) { take(q, ROOM), q.room = metres, q.wait = wait, q.from = c.p, choose(q, c); }
+  // Goes the other way for that, and brings the end he wants to hit with round to the prey meanwhile.
+  void room(Racer &q, Vehicle &c) {
+    if (q.t < q.wait) return stop(c);
+    const float way = q.tail ? 1.f : -1.f, v = fabsf(c.speed());
+    const vec3 go = flat(c.fwd()) * way, d = q.prey >= 0 ? flat(cars.v[q.prey].p - c.p) : go * -1.f, w = flat(c.p) + go * (c.s().half.x + .6f + v * .35f);
+    const bool blocked = q.t > q.wait + .4f && (fair::ring(w.x, w.z) > -.6f || gap(c, !q.tail, any) < .8f);
+    if (blocked || q.t > q.wait + 3 || len(flat(c.p - q.from)) > q.room) return take(q, HUNT);
+    c.in = VehCtl();
+    c.in.thr = way * (v < 7 ? 1 : .2f), c.in.steer = clampf(off(c, d, q.tail) * 1.6f, -1, 1) * way;
+  }
+  void rock(Racer &q, Vehicle &c) {
+    c.in = VehCtl();
+    c.in.thr = q.jams & 1 ? 1 : -1, c.in.steer = q.bend;
+    if (q.t < q.wait) return;
+    if (len(flat(c.p - q.from)) > 1) q.jams = 0;
+    take(q, HUNT), choose(q, c);
+  }
+  void fight(Racer &q, Vehicle &c, float dt) {
+    if (q.role == FREE) return rock(q, c);
+    q.role == ROOM ? room(q, c) : hunt(q, c, dt);
+    q.vain = fabsf(c.in.thr) > .3f && len(c.v) < .5f ? q.vain + dt : 0;
+    if (q.vain > .9f) take(q, FREE), q.jams++, q.wait = rng.r(.7f, 1.4f), q.from = c.p, q.bend = rng.chance(.5f) ? -1 : 1, q.vain = 0;
+  }
+  // What the last tick did to him. A blow costs most where the radiator is and least where the trunk is, and less for him who ran into the other.
+  void blow(Racer &q, Vehicle &c, float dt) {
+    q.last += dt, q.shy += dt, q.still = len(c.v) < .5f ? q.still + dt : 0;
+    const Shell &h = crash.sh[c.id];
+    if (c.hitT <= 0 && h.bang > 2.6f && q.last > .35f) {
+      const float x = h.local(h.at).x / c.s().half.x, own = -dot(h.v0, h.away) / h.bang;  // own: his share of the speed at which they met
+      const bool ran = own > .55f;
+      q.last = 0;
+      q.left -= BLOW * (h.bang - 2) * (x > .5f ? 1.f : x < -.5f ? .42f : .8f) * (ran ? .6f : 1) * (h.foe < 0 ? .6f : 1) * (his(q) ? .75f : 1);
+      if (h.foe >= 0 && !ran) q.grudge = h.foe;
+      if (own > .3f && foe(h.foe)) q.shy = 0, q.hits += h.bang > 5;  // head on it counts for both
+      if (!his(q)) ease(q, c, rng.r(4, 9) + 6 * fury(q), rng.r(0, 1.4f) * (1 - fury(q)));
+    }
+    c.health = std::min(c.health, lerp(Vehicle::KNOCKOUT, 1.f, sat(q.left)));
+    if (c.dead() || c.driver == DR_NONE) fell(q, c, name(q).gone);
+    else if (q.still > STILL * (his(q) ? 1.5f : 1)) fell(q, c, "does not get loose any more, and that is that.");
+    else if (q.shy > SHY) fell(q, c, "has not hit anybody for half a minute. This is a derby, not a parking lot!");
+  }
+  void fell(Racer &q, Vehicle &c, const char *how) {
+    q.place = (int8_t)running();
+    take(q, OUT);
+    if (c.dead()) c.boil = std::max(c.boil, 14.f), noiseAt(SX_SPRAY, c.p, .6f, .7f);
+    c.in = VehCtl();
+    call(fmt("%s %s", name(q).name, how));
+  }
+  // The announcer. One hears him near the bowl, and he does not talk over anybody.
+  void call(const std::string &text, bool loud = false) {
+    if (len2(flat(hero.p) - vec3{fair::AX, 0, fair::AZ}) > 95 * 95 || !gDash.line.empty() || (quiet > 0 && !loud)) return;
+    gDash.talk("LOUD LARRY", text), quiet = 2.5f + text.size() * .05f;
+  }
+
+  // ---- the cars between the heats ----
+  static void put(Vehicle &c, const fair::Spot &at) {
+    c.p = at.p, c.q = qaxis({0, 1, 0}, -at.yaw), c.v = c.w = {0, 0, 0}, c.steer = 0, c.mode = VM_SIM, c.in = VehCtl();
+    for (float &w : c.wv) w = 0;
+  }
+  // His car, as good as it will ever be again.
+  Vehicle *fit(Racer &q, const fair::Spot &at) {
+    if (!car(q)) {
+      q.car = callUp(VK_BANGER, at.p, at.yaw, rgb(name(q).col));
+      if (q.car < 0) return nullptr;
+      q.gen = cars.v[q.car].gen;
+    }
+    Vehicle &c = cars.v[q.car];
+    Places::mend(c);
+    c.dress = (int8_t)who(q), c.col = rgb(name(q).col), c.mission = true, c.mud = rng.r(.25f, .6f);
+    c.boil = c.stuck = 0, q.left = 1, q.still = q.shy = q.vain = 0, q.last = 9, q.jams = 0, q.prey = q.grudge = -1;
+    batter(c, rng, 9), put(c, at);
+    return &c;
+  }
+  static void board(Vehicle &c) { c.mode = VM_SIM, c.driver = DR_RACER, c.engine = !c.dead(); }
+  void park(Racer &q) {  // home. He gets out, and whoever has a hammer starts on the dents
+    take(q, PARKED), q.in = false, q.wait = 0;
+    if (Vehicle *c = car(q)) stop(*c), c->driver = DR_NONE, c->engine = false;
+  }
+  void bench(Racer &q) { fit(q, bay(who(q))), park(q); }  // into his bay at once, for nobody looks
+  // In the pits it takes half a minute until a car runs again. Whoever finds his car in the way of the others drives it to where it belongs.
+  void mend(Racer &q, Vehicle &c, float dt) {
+    const fair::Spot &b = bay(who(q));
+    const bool astray = q.t > 3 && len2(flat(c.p - b.p)) > 2.5f * 2.5f, turn = (beat + who(q)) % 24 == 0;
+    if (q.left >= 1 && !astray) return;
+    if (turn && unseen(c.p, 25) && unseen(b.p, 25)) return bench(q);
+    if (q.left >= 1) return who(q) == derby::RENTAL ? (void)0 : (board(c), goHome(q));
+    if ((q.wait -= dt) > 0) return;
+    q.wait = rng.r(.35f, .9f);
+    const vec3 at = c.at({rng.r(-1.f, 1.f) * c.s().half.x, 1, (rng.chance(.5f) ? 1.f : -1.f) * c.s().half.z});
+    if (q.t > 30) return noiseAt(SX_CLANK, at, .7f, .7f), fx.sparks(at, {0, 2, 0}, 8), fit(q, {c.p, c.yaw()}), park(q);
+    for (vec3 &d : c.set) d *= .94f;
+    memcpy(c.d, c.set, sizeof c.d), c.dent = gDents.put(c.d), c.dentAt = gDents.puts;
+    noiseAt(SX_HAMMER, at, rng.r(.25f, .5f), rng.r(.85f, 1.2f));
+    if (rng.chance(.4f)) fx.sparks(at, {0, 1.5f, 0}, 5);
+  }
+
+  // ---- the crew ----  they stand still on the lane or before the gate, pull a wreck up to the hook with the winch, and drive off with it
+  static constexpr float SHORT = 2.2f, REEL = 2.2f, REACH = 24;  // metres of cable while they drive, metres a second that the winch takes in, how far it reaches
+  // The cable between two vehicles pulls and does not push, a bar does both. la, lb: its ends, in their body frames.
+  static void cable(Vehicle &a, vec3 la, Vehicle &b, vec3 lb, float length, bool bar, float dt) {
+    Shell x, y;
+    x.pose(a), y.pose(b);
+    const vec3 p = x.world(la), q = y.world(lb), d = q - p;
+    const float L = len(d);
+    if (L < (bar ? .3f : length)) return;
+    const vec3 n = d / L;
+    const float apart = dot(y.vel(q) - x.vel(p), n) + clampf((L - length) * 5, -1.5f, 1.5f), most = 30000 * dt;  // more than that no truck pulls
+    if (apart <= 0 && !bar) return;
+    const vec3 J = n * clampf(apart / (x.easy(p, n) + y.easy(q, n)), -most, most);
+    x.push(p, J), y.push(q, -J);
+  }
+  const Tug *hauled(int i) const {  // who has his wreck on the chain, or is about to
+    for (const Tug &q : tug)
+      if (q.load == i) return &q;
+    return nullptr;
+  }
+  int wreck() const {  // the one nearest to the gate that nobody sees to yet
+    int best = -1;
+    float d = 1e9f;
+    for (int i = 0; i < N; i++) {
+      const Vehicle *c = r[i].role == OUT && !hauled(i) ? car(r[i]) : nullptr;
+      if (!c) continue;
+      if (const float l = len(flat(c->p) - vec3{fair::AX, 0, fair::GATE_Z}); l < std::min(d, 95.f)) d = l, best = i;
+    }
+    return best;
+  }
+  static void next(Tug &q, Tug::Job j) { q.job = j, q.t = 0; }
+  static void haul(Tug &q, Vehicle &c, Vehicle &w, float dt) {  // once the wreck is close they put in a bar, or it would run into them
+    if (!q.bar) q.rope = std::max(q.rope - REEL * dt, SHORT), q.bar = q.job == Tug::DRAG && len(w.at(q.b) - c.at(q.a)) < SHORT + .4f;
+    w.idle = 0, w.in = VehCtl(), w.in.steer = q.b.x > 0 ? clampf(w.local(c.p).z * .35f, -1, 1) : 0;
+    cable(c, q.a, w, q.b, q.rope, q.bar, dt);
+  }
+  static constexpr float WAITS = 692;                                        // where a tug waits until the other one has come through the gate
+  static bool narrow(const Vehicle &c) { return c.p.z > 664 && c.p.z < 689; }  // it is in the gate, or just before it
+  bool busy(const Tug &q, bool in) const {  // is the other tug in the gate? Whoever has something on the cable goes first
+    const Tug &o = tug[&q == tug];
+    const Vehicle *c = car(o), *w = o.load >= 0 ? car(r[o.load]) : nullptr;
+    return c && (o.job == Tug::DRAG && in ? w && w->p.z < fair::GATE_Z + 4 : o.job == Tug::FETCH && narrow(*c));
+  }
+  void unhook(Tug &q, const Vehicle &c) {  // round, and back to where it waits
+    const float e = &q == tug ? -1.f : 1.f, x = c.p.x - fair::AX;
+    q.load = -1, q.rope = 0, q.bar = false, q.way = Way(), next(q, Tug::TURN);
+    if (c.p.z < fair::GATE_Z) q.way.to(-2, 670), q.way.to(-2, 684), q.way.to(-2, 706);
+    else if (c.p.z < 710) q.way.to(x < 0 ? 3.4f : -3.4f, c.p.z + 4);
+    q.way.to(e * 2.4f, 715), q.way.to(e * 2.4f, yard(0).p.z);
+  }
+  void crew(Tug &q, float dt) {
+    const int side = (int)(&q - tug);
+    const float e = side ? 1.f : -1.f;
+    Vehicle *c = car(q), *w = q.load >= 0 ? car(r[q.load]) : nullptr;
+    if (!c) {
+      q = Tug();
+      if ((beat + side) % 24 || !unseen(yard(side).p, 25)) return;
+      q.car = callUp(VK_SUV, yard(side).p, yard(side).yaw, rgb(0xd09a1c));
+      if (q.car >= 0) cars.v[q.car].mission = true, q.gen = cars.v[q.car].gen;
+      return;
+    }
+    if (hero.veh == q.car) return (void)(q.job = Tug::WAIT, q.load = -1);  // somebody has borrowed it
+    q.t += dt;
+    if (q.job != Tug::WAIT && q.t > 25 && (beat + side) % 24 == 0 && unseen(c->p, 25) && (!w || unseen(w->p, 25))) {  // it takes too long, and nobody looks
+      if (w) bench(r[q.load]);
+      q.load = -1, q.rope = 0, q.bar = false, put(*c, yard(side)), next(q, Tug::WAIT);
+      return;
+    }
+    if (q.job != Tug::WAIT) board(*c);
+    if (q.job > Tug::WAIT && q.job < Tug::TURN && !w) return unhook(q, *c);
+    auto others = [&](const Vehicle &o) { return &o != w; };
+    switch (q.job) {
+      case Tug::WAIT:
+        if (c->driver >= 0) stop(*c), c->driver = q.t > 3 ? DR_NONE : c->driver, c->engine = c->driver >= 0;
+        if (!(phase == CLEAR || (phase == WON && t > 6.5f)) || (side && tug[0].job == Tug::FETCH && tug[0].t < 5) || (q.load = wreck()) < 0) return;  // one after the other
+        q.way = Way();
+        if (const vec3 p = car(r[q.load])->p; p.z > fair::GATE_Z + 3) q.way.to(clampf(p.x - fair::AX, -4, 4), std::min(p.z + 8, 716.f));
+        else {  // a wreck in a corner beside the gate would catch on its post: that one the winch brings to the middle first
+          const float x = p.x - fair::AX;
+          const bool corner = fabsf(x) > 5 && p.z > 645;
+          q.way.to(side ? 2.2f : .2f, 712), q.way.to(side ? 2.2f : 1.4f, 702), q.way.to(2.2f, WAITS), q.way.to(2.1f, 675), q.way.to(corner ? x * .15f : clampf(x * .3f, -4, 4), corner ? 650 : clampf(p.z + 7, 618, 669));
+        }
+        return next(q, Tug::FETCH);
+      case Tug::FETCH:  // tail first through the gate
+        if (q.way.n > 1 && q.way.k == 3 && !narrow(*c) && busy(q, true)) return stop(*c);
+        if (along(*c, q.way, true, 7.5f, any) || (q.t > 12 && len(c->v) < .3f && len(flat(w->p - c->p)) < REACH)) next(q, Tug::HOOK);
+        return;
+      case Tug::HOOK: {
+        stop(*c);
+        if (q.t < 1.2f) return;
+        if (q.rope <= 0) {
+          q.a = {-c->s().half.x + .1f, .55f, 0}, q.b = {w->s().half.x - .15f, .5f, 0};
+          if (len2(w->at(q.b) - c->at(q.a)) > len2(w->at({-q.b.x, .5f, 0}) - c->at(q.a))) q.b.x = -q.b.x;  // by the nearer end
+          q.rope = len(w->at(q.b) - c->at(q.a)) + .1f, noiseAt(SX_CLANK, w->at(q.b), .5f, .8f);
+          if (q.rope > REACH) return unhook(q, *c);
+          board(*w);  // somebody has to steer it
+        }
+        haul(q, *c, *w, dt);
+        if (q.t < 2.4f || (q.rope > SHORT && q.t < 16)) return;
+        const fair::Spot b = bay(q.load);
+        q.way = toBay(q.load, c->p, -1.2f), q.way.to(b.p.x - fair::AX + cosf(b.yaw) * 8, b.p.z + sinf(b.yaw) * 8);  // on through the bay, until the wreck stands in it
+        return next(q, Tug::DRAG);
+      }
+      case Tug::DRAG: {
+        if (c->p.z < 660 && busy(q, false)) return stop(*c);
+        const fair::Spot b = bay(q.load);
+        const float left = q.way.k + 1 < q.way.n ? 99 : dot(flat(b.p - w->p), yawDir(b.yaw));  // metres that the wreck still has to go, once the tug is through the bay
+        const bool there = along(*c, q.way, false, std::min(6.5f, 1 + sqrtf(3 * std::max(0.f, left))), others) || left < .1f;
+        haul(q, *c, *w, dt);
+        if (there) park(r[q.load]), unhook(q, *c);
+        return;
+      }
+      case Tug::TURN:
+        if (along(*c, q.way, false, 6, any)) next(q, Tug::WAIT);
+        return;
+    }
+  }
+
+  // ---- an evening ----
+  void deal(bool with) {  // who drives in the next heat, and where he starts; whoever is nearest to the gate goes first. with: the player does too
+    int n = 0;
+    rested = (rested + 1) % derby::RENTAL;  // one has a break, or two
+    for (int i = 0; i < N; i++) {
+      Racer &q = r[i];
+      const int off = (i - rested + derby::RENTAL) % derby::RENTAL;
+      q.in = i == derby::RENTAL ? with : off > with && (with || phase == SHUT || (car(q) && q.role == PARKED));
+      q.place = 0, q.hits = 0, q.slot = q.in ? (int8_t)n++ : (int8_t)-1;
+    }
+    called = 0;
+  }
+  // Somebody comes by. The evening has been going on without him, so he finds them in the middle of a heat.
+  void arrive() {
+    deal(false);
+    for (int i = 0; i < derby::RENTAL; i++) {
+      Racer &q = r[i];
+      const float a = TAU * (q.slot + .5f) / GRID;
+      Vehicle *c = q.in ? fit(q, {{fair::AX + cosf(a) * 13, fair::Y, fair::AZ + sinf(a) * 26}, rng.r(0, TAU)}) : nullptr;
+      if (!q.in) bench(q);
+      if (!c) continue;
+      const bool out = q.slot % 3 == 2;
+      batter(*c, rng, 16);
+      q.left = out ? 0 : rng.r(.35f, .95f), q.hits = rng.i(6), q.place = out ? GRID - q.slot / 3 : 0;
+      c->health = lerp(Vehicle::KNOCKOUT, 1.f, q.left);
+      board(*c), take(q, out ? OUT : HUNT);
+    }
+    clock = rng.r(60, 100), begin(HEAT);
+  }
+  // The player has signed in: while his eyes are shut everybody gets to his place, he into the rental. Returns its vehicle, or -1.
+  int join(int wins) {
+    level = std::min(wins, 6);
+    for (Tug &q : tug) {
+      if (Vehicle *c = car(q)) put(*c, yard((int)(&q - tug))), stop(*c), c->driver = DR_NONE;
+      q.load = -1, q.rope = 0, q.bar = false, next(q, Tug::WAIT);
+    }
+    deal(true);
+    for (Racer &q : r) {
+      if (!q.in) bench(q);
+      else if (Vehicle *c = fit(q, grid(q.slot))) board(*c), take(q, READY);
+    }
+    s.gate = 1, fall = 0, begin(SET);
+    return r[derby::RENTAL].car;
+  }
+  void part() {  // he has got out again: his car stands in its bay, or lies where it is until the crew comes for it
+    Racer &q = r[derby::RENTAL];
+    level = 0;
+    if (Vehicle *c = car(q)) q.role == OUT ? (void)(c->driver = DR_NONE) : bench(q);
+  }
+  void leave(bool all) {  // all: whatever stands about vanishes, for nobody is there any more; else it is just parked from now on
+    auto drop = [&](auto &q) {
+      if (Vehicle *c = car(q)) {
+        c->mission = false;
+        if (all && hero.veh != q.car) cars.remove(q.car);
+      }
+      q = {};
+    };
+    for (Racer &q : r) drop(q);
+    for (Tug &q : tug) drop(q);
+    begin(SHUT);
+  }
+  bool passage() const {  // is somebody just under the gate?
+    auto is = [](vec3 p, float R_) { return fabsf(p.x - fair::AX) < 5 && fabsf(p.z - fair::GATE_Z) < R_ && fabsf(p.y - fair::Y) < 3; };
+    return is(hero.p, 2) || std::any_of(cars.v, cars.v + VEH_MAX, [&](const Vehicle &c) { return c.on && is(c.p, c.s().half.x + 1.2f); });
+  }
+  void gateStep(float dt) {  // up it goes on its winch, down it falls
+    const vec3 g{fair::AX, fair::Y, fair::GATE_Z};
+    if (phase != SET && phase != HEAT && !(phase == WON && t < 7)) fall = 0, s.gate = std::min(1.f, s.gate + dt / 2.6f);
+    else if (s.gate > 0 && (fall != 0 || !passage())) {
+      fall += 9 * dt, s.gate -= fall * dt / fair::LIFT;
+      if (s.gate <= 0) {
+        s.gate = 0;
+        if (fall > 1.2f) noiseAt(SX_CRASH, g, .10f * fall, .62f), noiseAt(SX_CLANK, g, .13f * fall, .5f);
+        for (float x = -3.2f; x < 3.5f && fall > 4; x += 1.6f) fx.dust(g + vec3{x, .1f, 0}, {x * .3f, .6f, 0}, .5f);
+        fall = fall > 1.2f ? -.22f * fall : 0;  // it jumps once more
+      }
+    }
+    Solid &q = W.sol[gate];
+    q.y0 = fair::Y + s.gate * fair::LIFT, q.ya = q.yb = q.y0 + fair::PLATE;
+  }
+  void redFlag(float dt) {  // nobody drives while somebody walks about in there
+    const bool on = phase == HEAT && (hero.mode == PM_FOOT || hero.mode == PM_BOARD) && inside(hero.p, .4f);
+    if (on && flag <= 0) call("Red flag! RED FLAG! Somebody is WALKING in my bowl!", true), noiseAt(SX_WHISTLE, fair::TOWER + vec3{0, 5, 3}, 1);
+    flag = on ? flag + dt : 0;
+    if (on && fmodf(flag, 7) < dt) call("Out, out, out! You are holding up Mad Marge, and nobody holds up Mad Marge.");
+  }
+  void drive(Racer &q, Vehicle &c, float dt) {
+    auto first = [&](const Vehicle &o) {  // whoever has the lower number goes first, or two would wait for each other for ever
+      return std::none_of(r, r + N, [&](const Racer &w) { return w.car == o.id && w.role == q.role && w.slot > q.slot; });
+    };
+    switch (q.role) {
+      case PARKED:
+        return mend(q, c, dt);
+      case COMING:
+        if (q.way.k == q.way.n - BEND) lineUp(q);
+        if (along(c, q.way, false, 9, first)) take(q, READY);
+        return;
+      case READY:
+        return stop(c);
+      case HUNT:
+      case ROOM:
+      case FREE:
+        return phase == HEAT && flag <= 0 ? fight(q, c, dt) : stop(c);
+      case OUT:
+        if (!hauled(who(q))) c.in = VehCtl();
+        return;
+      case BOW:
+        c.in = VehCtl();
+        c.in.thr = 1, c.in.steer = who(q) & 1 ? 1 : -1, c.in.hand = fmodf(q.t, 1.6f) < .35f, c.in.horn = fmodf(q.t, 2.2f) < 1.1f;
+        return;
+      case HOME:
+        if (!mayGo(q, HOME, 2)) stop(c);
+        else if (along(c, q.way, false, 7, first)) park(q);
+        return;
+    }
+  }
+  void look(Racer &q, float dt) {
+    Vehicle *c = car(q);
+    const bool turn = (beat + who(q)) % 24 == 0, rental = who(q) == derby::RENTAL;
+    q.t += dt;
+    if (!c) {
+      q.role = PARKED, q.in = false;
+      if (turn && !rental && phase != HEAT && unseen(bay(who(q)).p, 25)) bench(q);
+      return;
+    }
+    const bool aboard = his(q);
+    if (aboard && !rental) {
+      call(fmt("Hey! That is not your car! That is the car of %s!", name(q).name), true);
+      c->mission = false, q = {};
+      return;
+    }
+    if (rental && phase == HEAT && drives(q) && !aboard) return fell(q, *c, "is empty! He has got out! NOBODY gets out!");
+    if (phase == HEAT && drives(q) && flag <= 0) blow(q, *c, dt);
+    if (aboard) return;
+    if (phase == CLEAR && turn && !hauled(who(q)) && (q.role == OUT ? t > 8 : q.role == HOME && q.t > 15) && unseen(c->p, 30) && unseen(bay(who(q)).p, 25)) return bench(q);  // they need not work while nobody looks
+    if (q.role == HOME && q.t > 45) take(q, OUT);
+    drive(q, *c, dt);
+  }
+  void goHome(Racer &q) {  // whoever is nearest to the gate goes first
+    const float z = car(q)->p.z;
+    q.slot = (int8_t)std::count_if(r, r + N, [&](const Racer &o) { return &o != &q && car(o) && (o.role == READY || o.role == BOW || o.role == HOME) && car(o)->p.z > z; });
+    q.way = toBay(who(q), car(q)->p), take(q, HOME);
+  }
+  bool mayGo(const Racer &q, Role role, int past) const {  // have all those before him who do the same passed so many points of their way? Two side by side would get stuck in the gate
+    return std::none_of(r, r + N, [&](const Racer &o) { return o.role == role && o.slot < q.slot && car(o) && o.way.k < past; });
+  }
+  void go() {
+    noiseAt(SX_FERRY, fair::TOWER + vec3{0, 5, 3}, 1, 2.2f);
+    call("GO! No brakes! No mercy! No refunds!", true);
+    for (Racer &q : r) {
+      if (!q.in) continue;
+      take(q, HUNT), q.tail = true, q.think = 3, q.shy = q.still = 0;
+      for (const Racer &o : r)
+        if (o.in && o.slot == (q.slot + GRID / 2) % GRID) q.prey = o.car;  // whoever stands behind him
+    }
+    clock = LONG, begin(HEAT);
+  }
+  void won() {  // the last one that runs. When time is up it is the one of them who has hit the others most
+    std::vector<Racer *> o;
+    for (Racer &q : r)
+      if (q.in && (drives(q) || q.place == 1)) o.push_back(&q);
+    std::sort(o.begin(), o.end(), [](const Racer *a, const Racer *b) { return a->hits > b->hits; });
+    for (size_t i = 0; i < o.size(); i++) o[i]->place = (int8_t)(i + 1), take(*o[i], i ? READY : BOW);
+    if (!o.empty()) call(fmt(o.size() > 1 ? "Time! We have counted the bumps, and it is %s!" : "And that is it! %s wins the heat!", name(*o[0]).name), true);
+    heats++, begin(WON);
+  }
+  void step(float dt) {
+    const bool on = open(gEnv.hour);
+    const float D = len(flat(hero.p) - vec3{fair::AX, 0, fair::AZ});
+    beat++, t += dt, quiet = std::max(0.f, quiet - dt), s.lamps = damp(s.lamps, on ? 1.f : 0.f, .7f, dt);
+    if (built != W.version) {
+      built = W.version, ground = true;
+      for (float x : {-22.f, 22.f})
+        for (float z : {602.f, 640.f, 678.f, 712.f, 740.f}) ground &= tileReady({fair::AX + x, fair::Y, z});
+    }
+    gateStep(dt);
+    if (phase == SHUT) {
+      if (on && ground && D < COMES) arrive();
+    } else if (!ground || D > GOES)
+      leave(true);
+    redFlag(dt);
+    if (phase != SHUT) {
+      for (Racer &q : r) look(q, dt);
+      for (Tug &q : tug) crew(q, dt);
+    }
+    fair::heat = phase == HEAT || phase == WON;
+    const int all = (int)std::count_if(r, r + N, [](const Racer &q) { return q.in; });
+    switch (phase) {
+      case SHUT:
+        break;
+      case COME: {
+        for (Racer &q : r)
+          if (q.in && q.slot == called && q.role == PARKED && q.left >= 1 && mayGo(q, COMING, 1)) {  // one after the other, and nobody before they have done with the hammer
+            board(*car(q)), q.way = toGrid(who(q), q.slot), take(q, COMING), called++;
+            call(fmt("Number %s: %s!", name(q).number, name(q).name));
+            break;
+          }
+        if (t < 75 && running() < all) break;
+        for (Racer &q : r) {  // who has got stuck starts from where he is, if he has made it into the bowl
+          if (!q.in || q.role == READY) continue;
+          if (inside(car(q)->p, 1)) take(q, READY);
+          else if (q.in = false; q.role == COMING) goHome(q);
+        }
+        call("That is all of them. What is left of them, anyway."), begin(SET);
+        break;
+      }
+      case SET:
+        for (int k = 3; k > 0; k--)
+          if (t - dt < 5 - k && t >= 5 - k) noiseAt(SX_BELL, fair::TOWER + vec3{0, 5, 3}, 1, .8f);
+        if (t > 5) go();
+        break;
+      case HEAT:
+        if (flag <= 0) clock -= dt;
+        if (running() < 2 || clock <= 0) won();
+        break;
+      case WON:
+        if (t < 9) break;
+        for (Racer &q : r) {
+          Vehicle *c = q.role == OUT ? car(q) : nullptr;
+          if (his(q)) continue;
+          if (c && (q.left > 0 || rng.chance(.55f))) c->health = std::max(c->health, .06f), board(*c), take(q, READY);  // it coughs, but it gets him home
+          if (q.role == READY || q.role == BOW) goHome(q);
+        }
+        begin(CLEAR);
+        break;
+      case CLEAR:
+        if (t > 170 || std::all_of(r, r + N, [&](const Racer &q) { return !car(q) || q.role == PARKED; })) begin(REST);
+        break;
+      case REST:
+        if (t < 8 || (t < 40 && (tug[0].job != Tug::WAIT || tug[1].job != Tug::WAIT))) break;
+        if (!on) leave(false);
+        else deal(false), begin(COME), call(fmt("Heat number %d! Drivers, start your engines! What is left of them!", heats + 1));
+        break;
+    }
+    s.left = phase == HEAT || phase == WON ? (int8_t)running() : -1, s.clock = (int16_t)ceilf(std::max(0.f, clock));
+  }
+
+  void init() {
+    gate = Places::solid({fair::AX, fair::Y + fair::PLATE * .5f, fair::GATE_Z}, {fair::GATE + .3f, fair::PLATE * .5f, .10f}, 0);
+    W.sol[gate].surf = SF_METAL;
+    make();
+  }
+
+  // ---- what of it can be seen ----  the plate of the gate, the numbers on the board, the lamps on the masts, the cables and the lights on the roofs of the crew
+  GpuMesh plate, wire, amber[2];
+  Fairground::Lamps digit[11], flood;  // digit 10: the colon
+  static constexpr float DOT = .105f, ROW = .135f;             // metres between the bulbs of a digit, across and down
+  static constexpr float ROPE = fair::GATE + .29f - .5f;       // where the two cables of the gate come down, to either side of its middle
+  void make() {
+    Mesh m;
+    MB b(&m);
+    const float w = fair::GATE + .29f, h = fair::PLATE;
+    b.st = S(0x6a6e70, M_METAL, .55f, 0, .6f), b.bbox({-w, .02f, -.035f}, {w, h, .035f});
+    for (float z : {-1.f, 1.f}) {
+      b.st = S(0x3c4246, M_METAL, .5f, 0, .5f);
+      for (float y : {.09f, h - .09f}) b.roundBox({0, y, z * .06f}, {w, .09f, .045f}, .012f);
+      for (float x : {-w + .12f, -2.05f, 2.05f, w - .12f}) b.roundBox({x, h * .5f, z * .06f}, {.10f, h * .5f, .045f}, .012f);
+      for (float x : {-1.f, 1.f}) b.cyl({x * (w - .2f), .2f, z * .05f}, {x * 2.1f, h - .2f, z * .05f}, .04f, .04f, 6, false);
+      Kit::decal(b, {-z * 1.93f, .36f, z * .042f}, {z * 3.86f, 0, 0}, {0, 1.16f, 0}, Kit::tFair[z > 0 ? Kit::FS_IN : Kit::FS_OUT]);
+    }
+    b.st = S(0x8a8e90, M_METAL, .4f, 0, .8f);
+    for (float x : {-ROPE, ROPE}) b.cyl({x, h, 0}, {x, h + .16f, 0}, .05f, .05f, 8);
+    plate.upload(m);
+    m.clear();
+    b.st = S(0x5c6064, M_METAL, .45f, 0, .8f), b.cyl({0, 0, 0}, {1, 0, 0}, .016f, .016f, 6, false);  // a metre of cable, along x
+    wire.upload(m);
+    for (int k = 0; k < 2; k++) {
+      m.clear();
+      b.st = S(0x1c1c1e, M_PLAIN, .5f), b.cyl({0, -.04f, 0}, {0, .03f, 0}, .12f, .11f, 14);
+      b.st = k ? S(0xffa020, M_GLOW, .3f, 1) : S(0x9a4a08, M_PLAIN, .15f), b.cyl({0, .03f, 0}, {0, .14f, 0}, .095f, .085f, 14, false), b.ball({0, .14f, 0}, {.085f, .045f, .085f}, 12, 6);
+      amber[k].upload(m);
+    }
+    static const uint8_t face[10][7] = {{14, 17, 17, 17, 17, 17, 14}, {4, 12, 4, 4, 4, 4, 14}, {14, 17, 1, 2, 4, 8, 31}, {31, 2, 4, 2, 1, 17, 14}, {2, 6, 10, 18, 31, 2, 2}, {31, 16, 30, 1, 1, 17, 14}, {6, 8, 16, 30, 17, 17, 14}, {31, 1, 2, 4, 8, 8, 8}, {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 2, 12}};
+    for (int n = 0; n < 11; n++)
+      digit[n].make([&](MB &q, int fine) {
+        q.st = Fairground::bulb(0xffb040);
+        auto dot = [&](float x, float y) {
+          if (fine) Fairground::gem(q, {x, y, .02f}, .046f, 1);
+          else q.quad({x - DOT * .47f, y - ROW * .47f, .02f}, {x + DOT * .47f, y - ROW * .47f, .02f}, {x + DOT * .47f, y + ROW * .47f, .02f}, {x - DOT * .47f, y + ROW * .47f, .02f});
+        };
+        if (n == 10) return dot(0, -ROW), dot(0, ROW);
+        for (int y = 0; y < 7; y++)
+          for (int x = 0; x < 5; x++)
+            if (face[n][y] >> (4 - x) & 1) dot((x - 2) * DOT, (3 - y) * ROW);
+      });
+    flood.make([](MB &q, int) {
+      q.st = Fairground::bulb(0xf2f6ff);
+      for (const vec3 &p : fair::MAST)
+        for (int i = 0; i < 8; i++) q.cyl(fair::lens(p, i) + fair::beam(p) * .02f, fair::lens(p, i) + fair::beam(p) * .03f, .27f, .27f, 14);
+      q.st = Fairground::bulb(0xffe2b0);
+      for (const vec3 &p : fair::WORK) {
+        const vec3 f = norm(flat(fair::shine(p))), s_{-f.z, 0, f.x};
+        for (float e : {-.32f, .32f}) {
+          const vec3 o = p + s_ * e + f * .075f, u{0, .12f, 0}, w = s_ * .18f;
+          q.quad(o + w - u, o - w - u, o - w + u, o + w + u);
+        }
+      }
+      q.ball(fair::TENT + vec3{0, 2.45f, 0}, {.07f, .09f, .07f}, 10, 6);
+    });
+  }
+  void write(Snap &o) const {
+    o.crunch = s;
+    for (int i = 0; i < TUGS; i++) {
+      const Tug &q = tug[i];
+      const Vehicle *c = car(q);
+      o.crunch.tug[i] = c && q.job != Tug::WAIT ? (int8_t)q.car : -1;
+      o.crunch.load[i] = c && q.rope > 0 && q.load >= 0 && car(r[q.load]) ? (int8_t)r[q.load].car : -1;
+      o.crunch.hook[i][0] = q.a, o.crunch.hook[i][1] = q.b;
+    }
+  }
+  void draw(const Snap &sn, const View &v) {
+    const CrunchS &f = sn.crunch;
+    const vec3 mid{fair::AX, fair::Y, fair::AZ};
+    const float D = len(v.eye - mid), on = gEnv.lamps() ? f.lamps : 0;
+    if (D > 1600) return;
+    const int casts = R.casts;
+    if (D < 420) {
+      R.inst(&plate, mTrans({fair::AX, fair::Y + f.gate * fair::LIFT, fair::GATE_Z}));
+      auto pull = [&](vec3 a, vec3 b) {  // a cable from here to there
+        const vec3 x = norm(b - a), y = norm(cross(vec3{-x.z, 0, x.x + 1e-4f}, x));
+        mat4 X = Fairground::frame(a, x, y);
+        for (int k = 0; k < 3; k++) X.m[k] *= len(b - a);
+        R.inst(&wire, X);
+      };
+      const float hang = fair::Y + fair::PLATE + f.gate * fair::LIFT + .14f, top = fair::Y + fair::PLATE + fair::LIFT + .9f;
+      if (D < 90 * R.q().near)
+        for (float x : {-ROPE, ROPE}) pull({fair::AX + x, hang, fair::GATE_Z}, {fair::AX + x, top, fair::GATE_Z});
+      for (int i = 0; i < TUGS; i++) {
+        if (f.tug[i] < 0 || sn.veh_[f.tug[i]].kind < 0) continue;
+        const VehS &t = sn.veh_[f.tug[i]];
+        const float u = fmodf(sn.t * 1.1f + i * .4f, 1.f), lit = smooth(.30f, .05f, fabsf(u - .3f));
+        const vec3 roof = t.p + qrot(t.q, {-.35f, bodyTop(t.kind, 0) + .05f, 0});
+        R.inst(&amber[lit > .3f], mTrans(roof) * mQuat(t.q));
+        if (lit > 0) R.halo(roof + vec3{0, .1f, 0}, vec3{1, .5f, .06f} * lit, .5f), R.light(roof + vec3{0, .4f, 0}, vec3{1, .46f, .05f} * (lit * lerp(.6f, 3.f, gEnv.night())), 13);
+        if (f.load[i] < 0 || sn.veh_[f.load[i]].kind < 0) continue;
+        const VehS &w = sn.veh_[f.load[i]];
+        pull(t.p + qrot(t.q, f.hook[i][0]), w.p + qrot(w.q, f.hook[i][1]));
+      }
+      R.casts = 0;
+      const float bare = lerp(.60f, .28f, sat(gEnv.night() * 2.5f)), near_ = len(v.eye - fair::BOARD);
+      auto glow = [&](const Fairground::Lamps &m, vec3 p, float k) { R.inst(&m.m[R.tier > 0 && near_ < 14], mTrans(p), {k, k, k, 1}); };
+      if (f.clock >= 0 && f.lamps > .2f && v.eye.z > fair::BOARD.z) {
+        const vec3 o = fair::BOARD - vec3{2.1f, .84f - .69f, 0};
+        glow(digit[f.left % 10], o + vec3{1.08f, 0, 0}, 1);
+        for (auto [d, x] : {std::pair<int, float>{f.clock / 60 % 10, 2.30f}, {10, 2.69f}, {f.clock % 60 / 10, 3.08f}, {f.clock % 10, 3.70f}}) glow(digit[d], o + vec3{x, 0, 0}, 1);
+        if (on > .05f) R.light(fair::BOARD + vec3{0, 0, 1.2f}, vec3{1, .55f, .16f} * (.5f * on), 6);
+      }
+      const float b = lerp(bare, 1.f, on);
+      R.inst(&flood.m[0], mat4(), {b, b, b, 1});
+      R.casts = casts;
+    }
+    if (on < .02f) return;
+    if (D < 230) {
+      const float k = on * smooth(230, 180, D);
+      for (const vec3 &q : fair::WORK) R.light(q, vec3{2.3f, 1.9f, 1.35f} * k, 27, fair::shine(q), .3f), R.halo(q + flat(fair::shine(q)) * .2f, vec3{1, .82f, .55f} * (k * lerp(.06f, .5f, smooth(-.1f, .7f, dot(norm(v.eye - q), fair::shine(q))))), 1.1f);
+      R.light(fair::TENT + vec3{0, 2.35f, 0}, vec3{1.5f, 1.15f, .7f} * k, 9);
+    }
+    for (const vec3 &q : fair::MAST) {
+      const vec3 d = fair::beam(q);
+      const float to = smooth(-.15f, .5f, dot(norm(v.eye - q), d));  // one is dazzled only from before them
+      for (int i = 0; i < 8; i++) R.halo(fair::lens(q, i) + d * .1f, vec3{.86f, .93f, 1.f} * (on * lerp(.10f, .8f, to) * Fairground::carries(len(v.eye - q))), 1.5f, {0, 0, 0});
+      if (D < 330) R.light(q, vec3{3.3f, 3.5f, 3.8f} * (on * smooth(330, 270, D)), 110, d, .72f);
+    }
+  }
+};
+static CrunchNight crunch;
+
 // ---- what goes on, where and when ----
 // A row for each event of the map. The big map and the radar show where it is, in colour while it is on, and the big map says its hours.
 struct Happening {
@@ -81045,7 +81929,7 @@ struct Happening {
   unsigned col;
   bool on() const { return from < to ? gEnv.hour >= from && gEnv.hour < to : gEnv.hour >= from || gEnv.hour < to; }
 };
-static const Happening HAPPENING[] = {{fair::NAME, fair::ARCH, fair::FROM, fair::TO, BI_FAIR, 0xff5a9a}};
+static const Happening HAPPENING[] = {{fair::NAME, fair::ARCH, fair::FROM, fair::TO, BI_FAIR, 0xff5a9a}, {"CRUNCH NIGHT", {fair::AX, fair::Y, fair::AZ}, fair::NIGHT0, fair::NIGHT1, BI_CRASH, 0xff8a2a}};
 static std::string hourText(float h) {  // "NOON", "1:30 AM"
   const int m = (int)lroundf(h * 60) % 1440, a = m / 60 % 12 ? m / 60 % 12 : 12;
   if (m % 720 == 0) return m ? "NOON" : "MIDNIGHT";
@@ -81632,7 +82516,7 @@ static const std::vector<vec3> RUN_CARS = {{1804, 1, -763}, {1584, 1, -765}, {12
                                            {792, 1, 330},   {704, 1, 375},   {352, 1, 375},   {0, 1, 375},    {-350, 1, 375}, {-434, 1, 260}, {-434, 1, 86}};
 
 struct Missions {
-  enum { TAXI = 100, VIGIL, STREET, CROSS, TRICKS, RANGE, FLIGHTS };  // the numbers below belong to the story
+  enum { TAXI = 100, VIGIL, STREET, CROSS, TRICKS, RANGE, FLIGHTS, DERBY };  // the numbers below belong to the story
   static const Rules &rules(int job) {
     static const Rules FREE = {5, 1, 1}, SIDE[] = {{5, 1, .45f},                                // a cab
                                                    {5, 1, .45f, Police::SHOOT | Police::BUMP},  // a badge
@@ -81640,7 +82524,8 @@ struct Missions {
                                                    {0, 1, 1},                                   // a lap of the pit
                                                    {5, 1, 1},                                   // a trick spot
                                                    {5, 1, 1, Police::SHOOT},                    // lane nine
-                                                   {5, 1, 1}};                                  // two seats in a helicopter
+                                                   {5, 1, 1},                                   // two seats in a helicopter
+                                                   {0, 1, 1}};                                  // a heat in the Mud Bowl
     return job < 0 ? FREE : job < DEF_N ? DEF[job].law : SIDE[job - TAXI];
   }
   int cur = -1, st = 0;
@@ -81686,7 +82571,7 @@ struct Missions {
   float ring = 0;
   Look dex;
 
-  void init() { places.init(), fairground.init(); }
+  void init() { places.init(), fairground.init(), crunch.init(); }
   // ---- what the scripts are written with ----
   void next(int s = -1) {
     st = s < 0 ? st + 1 : s;
@@ -81725,21 +82610,7 @@ struct Missions {
     p = onLand(p);
     for (auto &c : cars.v)
       if (c.on && c.id != hero.veh && !c.mission && len(c.p - p) < VEH[kind].half.x + c.s().half.x + .6f) cars.remove(c.id);
-    int i = cars.spawn(kind, p, yaw, VM_PARKED, col);
-    if (i < 0) {
-      int far = -1;
-      float fd = 60;
-      for (auto &c : cars.v)
-        if (c.on && !c.mission && c.id != hero.veh && c.driver != DR_COP) {
-          float d = len(c.p - hero.p);
-          if (d > fd) {
-            fd = d;
-            far = c.id;
-          }
-        }
-      cars.remove(far);
-      i = cars.spawn(kind, p, yaw, VM_PARKED, col);
-    }
+    const int i = callUp(kind, p, yaw, col);
     if (i < 0) return nullptr;
     cars.v[i].mission = true;
     car[k] = {i, cars.v[i].gen};
@@ -82214,11 +83085,13 @@ struct Missions {
   int streak = 0, level = 0;
   float best = 0;
   int aim = 0;  // the most he has shot on Sal's range in a minute
+  int heats = 0;  // of the derby, that he has won
   uint32_t beaten = 0, raced = 0;
   std::string where;
   void script(float dt);
   void side(float dt);
   void flights(float dt);
+  void derby(float dt);
   std::vector<int> plan;  // which sights this flight is about
   void offers(float dt);
   void idle(float dt);
@@ -84344,6 +85217,71 @@ void Missions::range(float dt) {
   snd.play(SX_CHEER, .6f);
   quit("");
 }
+// A heat in the Mud Bowl. He starts from the grid with the others, in the rental, and is paid by his place and for every hard blow.
+static constexpr long HEAT_FEE = 50, HEAT_BLOW = 50;
+static long heatPrize(int place, int wins) { return place == 1 ? 1500 + 500 * std::min(wins, 6) : place == 2 ? 600 : place == 3 ? 300 : 0; }
+void Missions::derby(float dt) {
+  const CrunchNight::Racer &q = crunch.r[derby::RENTAL];
+  if (st == 0) {
+    if (num[1] > 0 || places.busy()) return;
+    num[1] = 1;
+    places.dip([this] {
+      if (cur != DERBY) return;
+      const int c = crunch.join(heats);
+      if (c < 0) return quit("");
+      player.enter(c), mcam.yaw = cam.yaw = cars.v[c].yaw();
+      next();
+    });
+    return;
+  }
+  Vehicle *c = mine();
+  if (st == 1) {  // the bells
+    if (crunch.phase == CrunchNight::HEAT || crunch.phase == CrunchNight::SHUT) {
+      own = false, cnt = 0;
+      if (crunch.phase == CrunchNight::SHUT) return quit("");
+      gDash.say("GO!", "", 0x7af08a, .9f), next();
+    } else {
+      own = true;
+      if (c) c->v = vec3{0, std::min(0.f, c->v.y), 0}, c->in = VehCtl(), c->in.hand = true;
+      const int k = (int)ceilf(5 - crunch.t);
+      if (k != cnt && k > 0 && k < 4) gDash.say(std::to_string(k), "", 0xffc020, .8f);
+      cnt = k;
+    }
+    return noGoal("Back into them! The trunk can take it, the radiator cannot");
+  }
+  if (st == 2) {
+    gDash.countName = "CARS LEFT", gDash.count = crunch.running(), gDash.countMax = 0;
+    gDash.timer = std::max(0.f, crunch.clock);
+    gDash.meterName = "ENGINE", gDash.meter = sat(q.left);
+    const float idle = CrunchNight::SHY - q.shy;
+    noGoal(idle < 12 ? fmt("Hit somebody! You are out in %d", (int)ceilf(idle)) : "The last car that runs wins");
+    if (q.hits > cnt) cnt = q.hits, hint_(fmt("Hard hit! That makes $%ld", cnt * HEAT_BLOW), 1.6f);
+    if (crunch.phase == CrunchNight::HEAT && CrunchNight::drives(q)) return;
+    const int place = std::max<int>(1, q.place);
+    const long p = heatPrize(place, heats) + cnt * HEAT_BLOW;
+    static const char *const TH[] = {"", "1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH"};
+    if (p) places.pay(p);
+    gDash.say(place == 1 ? "LAST CAR RUNNING" : fmt("%s OF %d", TH[std::min(place, 8)], CrunchNight::GRID), fmt("%d hard hit%s  $%s", cnt, cnt == 1 ? "" : "s", commas(p).c_str()), place == 1 ? 0xffc020 : 0xff5a4a, 4.5f);
+    if (place == 1) heats++, snd.play(SX_CHEER, .8f);
+    else snd.play(SX_FAILED, .5f);
+    cnt = place;
+    return next();
+  }
+  if (st == 3) {  // the winner has a few seconds to himself, everybody else gets out of the wreck
+    noGoal(cnt == 1 ? "Take a bow: go round and round" : "Out of here, before the crew comes for the wreck");
+    if (t < (cnt == 1 ? 8 : 3.5f) || places.busy()) return;
+    places.dip([this] {
+      if (cur != DERBY) return;
+      const vec3 p = onLand(fair::SIGN);
+      player.toFoot(p, -PI / 4), mcam.yaw = cam.yaw = -PI / 4;
+      crunch.part();
+      const bool prize = cnt == 1 && heats == 3;
+      quit("");
+      if (prize) park(VK_BANGER, ::derby::ENTRANT[::derby::RENTAL].col), gDash.say("IT IS YOURS", "They do not want the rental back. It is outside your place", 0xff8a2a, 5);
+    });
+    next();
+  }
+}
 // Two guests at a time: they walk up when he has landed, want to see a few places from close by, and pay by the time that is left and by how they feel.
 void Missions::flights(float dt) {
   Vehicle *c = mine();
@@ -84589,6 +85527,9 @@ void Missions::side(float dt) {
     case FLIGHTS:
       flights(dt);
       break;
+    case DERBY:
+      derby(dt);
+      break;
     default:
       break;
   }
@@ -84708,6 +85649,13 @@ void Missions::idle(float dt) {
     sideBegin(RANGE);
     return;
   }
+  if (CrunchNight::open(gEnv.hour)) {
+    if (spot(fair::SIGN, 0xff8a2a, BI_JOB, "THE PITS", fmt("drive in the next heat, $%ld. The winner gets $%s", HEAT_FEE, commas(heatPrize(1, heats)).c_str()), hero.mode == PM_FOOT, "on foot, please", 2) && places.spend(HEAT_FEE)) {
+      sideBegin(DERBY);
+      return;
+    }
+  } else if (near2(fair::SIGN, hero.p, 3, 3))
+    gDash.hint("CRUNCH NIGHT: every night from " + hourText(fair::NIGHT0) + " to " + hourText(fair::NIGHT1), .2f);
   for (int i = 0; i < SPOT_N; i++)
     if (spot(SPOTS[i].p, 0xff8ad0, BI_SKATE, SPOTS[i].name, fmt("%s, %s points", SPOTS[i].name, commas(SPOTS[i].score).c_str()),
              hero.mode == PM_BOARD || (c && c->kind == VK_BMX), "bring the board (G) or a BMX", 2.2f)) {
@@ -84766,6 +85714,7 @@ void Missions::step(float dt) {
       int i = cars.spawn(garage, onLand(at_), big ? PI / 2 : -.35f, VM_PARKED, rgb(garageCol));
       if (i >= 0) {
         cars.v[i].mission = true;
+        if (garage == VK_BANGER) cars.v[i].dress = ::derby::RENTAL, cars.v[i].col = rgb(garageCol);
         gift = {i, cars.v[i].gen};
       }
     }
@@ -84891,6 +85840,7 @@ enum Icon {
   IC_MOLOTOV,
   IC_ROCKET,
   IC_WHEEL,
+  IC_CRASH,
   IC_N
 };
 
@@ -85525,6 +86475,18 @@ struct Ink {
         p.disc(W_, 48, 54, 7);
         bar(48, 54, 24, 6, 6);
         bar(48, 54, 72, 6, 6);
+        break;
+      case IC_CRASH:  // nose to nose, and what flies up between them
+        for (float s : {-1.f, 1.f}) {
+          auto X = [&](float x) { return 48 + s * x; };
+          p.poly(W_, {{X(46), 18}, {X(5), 18}, {X(5), 38}, {X(20), 42}, {X(27), 60}, {X(46), 60}});
+          p.poly(K, {{X(46), 44}, {X(27), 44}, {X(32), 54}, {X(46), 54}});
+          p.disc(K, X(20), 18, 12), p.disc(W_, X(20), 18, 8);
+        }
+        for (int k = 0; k < 5; k++) {
+          const float a = PI * (.14f + .18f * k), c = cosf(a), s = sinf(a), l = k & 1 ? 24.f : 34.f;
+          p.poly(W_, {{48 + c * 14 - s * 4.5f, 50 + s * 14 + c * 4.5f}, {48 + c * 14 + s * 4.5f, 50 + s * 14 - c * 4.5f}, {48 + c * l, 50 + s * l}});
+        }
         break;
       case IC_CHUTE:
         p.poly(W_, {{4, 56}, {12, 76}, {30, 90}, {48, 94}, {66, 90}, {84, 76}, {92, 56}, {76, 62}, {62, 56}, {48, 62}, {34, 56}, {20, 62}});
@@ -88242,7 +89204,7 @@ struct Chart {
   // ---- blips ----
   static int iconOf(int b) {
     static const int k[] = {IC_DOT,    IC_FLAG, IC_PHONE, IC_COP,  IC_CAR,   IC_SPRAY, IC_PISTOL, IC_CROSS,
-                            IC_SHIELD, IC_JOB,  IC_RAMP,  IC_CASH, IC_SKULL, IC_SMILE, IC_BOARD, IC_BOAT, IC_HELI, IC_WHEEL};
+                            IC_SHIELD, IC_JOB,  IC_RAMP,  IC_CASH, IC_SKULL, IC_SMILE, IC_BOARD, IC_BOAT, IC_HELI, IC_WHEEL, IC_CRASH};
     static_assert(sizeof k / sizeof *k == BI_N, "a picture for every kind of place");
     return b >= 0 && b < BI_N ? k[b] : (int)IC_DOT;
   }
@@ -88470,7 +89432,7 @@ struct Chart {
     std::vector<std::pair<int, std::string>> leg;
     std::vector<unsigned> lc;
     static const char *what[] = {"",         "Destination", "Phone job", "Police", "Vehicle", "Spray shop", "Weapons", "Hospital", "Police station",
-                                 "Side job", "Stunt",       "Money",     "Enemy",  "Friend",  "Skate spot", "Boats",      "Helicopters", "Fair"};
+                                 "Side job", "Stunt",       "Money",     "Enemy",  "Friend",  "Skate spot", "Boats",      "Helicopters", "Fair",       "Derby"};
     static_assert(sizeof what / sizeof *what == BI_N, "a word for every kind of place");
     auto note = [&](const Blip &b) {
       if (b.icon <= 0 || b.icon >= BI_N) return;
@@ -88665,7 +89627,7 @@ struct SaveData {
   std::vector<std::string>
       skated;  // rides: kind and colour of what is his; skated: rails and ledges that have counted as new; coach: how far the first steps on the board are
   float armor = 0, hour = 17.1f, lap = 0, air = 0, top = 0, pin[2] = {};
-  int aim = 0;
+  int aim = 0, heats = 0;
   double secs = 0, way[4] = {};
   bool gone = false, asked = false, pinned = false;  // gone: the Vesper at the barricade has been taken; asked: Murray has rung about his cars
   bool music = true, shake = true, invert = false, mute = false, belt = false, times = false;
@@ -88694,6 +89656,7 @@ struct SaveData {
     v.set("spots", spots, SPOT_N);
     v.num("lap", lap, 0, 3600);
     v.num("aim", aim, 0, 99999);
+    v.num("heats", heats, 0, 9999);
     v.kinds("wanted", list);
     v.num("hour", hour, 0, 23.999);
     v.num("score", score, 0, 1e12);
@@ -88853,7 +89816,7 @@ struct Saves {
   std::string dir, last, lastIdle;
   SaveData held;
   float hour = -1, t = 0, due = -1, markT = 9;
-  std::array<long, 10> seen{};  // off: nothing is read or written, as in every test that does not ask for it. on: a game is running. held: the last game that
+  std::array<long, 11> seen{};  // off: nothing is read or written, as in every test that does not ask for it. on: a game is running. held: the last game that
                                 // is safe. ours: that is this one, or there was none. lost: the last try to write has failed
   std::thread pen;
   std::atomic<bool> busy{false};
@@ -88975,7 +89938,7 @@ struct Saves {
   void keep(SaveData &d) const;
   void options() const;
   void apply(const SaveData &d);
-  std::array<long, 10> marks() const;  // 83_progress.inc, once the menus are known
+  std::array<long, 11> marks() const;  // 83_progress.inc, once the menus are known
   void resume() {
     apply(held);
     start(true);
@@ -89737,6 +90700,7 @@ struct Front {
     left("Stunt jumps", places.jumps, JUMP_N);
     left("Skate spots", __builtin_popcount(missions.beaten), SPOT_N);
     left("Street races", __builtin_popcount(missions.raced), RACE_N);
+    left("Heats of the derby", std::min(missions.heats, 3), 3);
     left("Murray's Motors", missions.bought, STOCK_N);
     if (!missions.wanted.empty()) left("Adoption list", LIST_N - (int)missions.wanted.size(), LIST_N);
     gap();
@@ -89874,7 +90838,7 @@ void Saves::anew() {
   apply(SaveData());
   start(false);
 }
-std::array<long, 10> Saves::marks() const {
+std::array<long, 11> Saves::marks() const {
   long w = 0;
   for (int k : missions.wanted) w |= 1L << k;
   return {(long)missions.done,
@@ -89886,7 +90850,8 @@ std::array<long, 10> Saves::marks() const {
           w,
           places.tapes,
           places.jumps,
-          places.spent};
+          places.spent,
+          missions.heats};
 }
 SaveData Saves::take() const {
   SaveData d;
@@ -89913,6 +90878,7 @@ SaveData Saves::take() const {
   d.spots = M.beaten;
   d.lap = M.best;
   d.aim = M.aim;
+  d.heats = M.heats;
   for (int i = 0; i < TAPE_N; i++) d.tapes |= (uint64_t)places.tape[i] << i;
   for (int i = 0; i < JUMP_N; i++) d.jumps |= (uint64_t)places.jump[i] << i;
   d.score = sk8.score;
@@ -89970,6 +90936,7 @@ void Saves::apply(const SaveData &d) {
   M.beaten = (uint32_t)d.spots;
   M.best = d.lap;
   M.aim = d.aim;
+  M.heats = d.heats;
   M.wanted.clear();
   for (auto &q : LIST)
     if (d.list >> q.kind & 1) M.wanted.push_back(q.kind);
@@ -90201,7 +91168,7 @@ struct Game {
       if (!c.on) continue;
       if (traffic.slot[c.id]) had[c.id] = c.gen;
       if (traffic.slot[c.id] || c.id == hero.veh || c.id == player.target) continue;
-      bool own = missions.gift.i == c.id && missions.gift.gen == c.gen;
+      bool own = (missions.gift.i == c.id && missions.gift.gen == c.gen) || crunch.owns(c);
       auto is = [&](int car, uint32_t gen) { own |= car == c.id && gen == c.gen; };
       for (auto &q : police.u)
         if (q.on) is(q.car, q.gen);
@@ -90256,6 +91223,7 @@ struct Game {
     lots.step(hero.p);
     police.step(DT);
     cars.step(DT);
+    crunch.step(DT);  // while it is still known who hit whom
     arsenal.step(DT);
     fires.step(DT);
     int h = life.step(DT, hero.p, hero.v, hero.mode == PM_BOARD && sk8.st == SK_BAIL);
@@ -90283,6 +91251,7 @@ struct Game {
     police.write(cur);
     fires.write(cur);
     fairground.write(cur);
+    crunch.write(cur);
     recd.push(cur);
     fx.step(cur, DT);
   }
@@ -90526,6 +91495,7 @@ struct Game {
     harbor.draw(b, v);
     missions.draw(b, s, v);
     fairground.draw(s, v);
+    crunch.draw(s, v);
     fx.emitQuads(v, s);
     R.render(v, s.pos + vec3{0, .8f, 0}, terrainY(v.eye.x, v.eye.z), fb, pw, ph);
     if (!plain) front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);

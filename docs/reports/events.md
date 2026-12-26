@@ -1,6 +1,6 @@
 # Events all over the map
 
-> **What is built (25 December 2026):** the CLIFFTOP FAIR on the edge of the Palisades (x -1575 to -1386, z 406 to 752, 40 m above the river): a big wheel, flying chairs and a carousel that one can ride, stalls that sell and play, strings of lamps, up to two hundred visitors with balloons, bears and candy floss, an organ, a place on the map, a parking field, and THE MUD BOWL, an arena with two stands, ruts and puddles. The cars for the derby in it are built (below), the show itself comes next. Everything below "The derby car" is design.
+> **What is built (26 December 2026):** the CLIFFTOP FAIR on the edge of the Palisades (x -1575 to -1386, z 406 to 752, 40 m above the river): a big wheel, flying chairs and a carousel that one can ride, stalls that sell and play, strings of lamps, up to two hundred visitors with balloons, bears and candy floss, an organ, a place on the map, a parking field. Beside it THE MUD BOWL with CRUNCH NIGHT: from six in the evening until one, ten drivers, heats of eight cars, a gate, a board, a crew that drags out the wrecks, and a car for hire in which he drives himself. The stands are still empty. Everything below "Crunch Night" is design.
 
 The owner's wish: things going on everywhere, **of different kinds**, with vehicles made for them. The desert race was only an example of one or two of them, not the subject. Main missions come later.
 
@@ -10,7 +10,7 @@ One table in the game holds every event: place, name, hours, what the weather do
 | | Event | Where | Hours | State |
 |---|---|---|---|---|
 | A | The fair: rides, food, games | Clifftop, Palisade Heights | 12 noon to 1:30 at night | built; the games can be watched, not yet played by himself |
-| B | CRUNCH NIGHT: a demolition derby, to watch or to drive in | The Mud Bowl | 18 to 1 | the arena stands, the cars are built |
+| B | CRUNCH NIGHT: a demolition derby, to watch or to drive in | The Mud Bowl | 18 to 1 | built; people in the stands come next |
 | C | Drag race between lights, a meeting of show cars | River Road under the cliff; a parking deck | 22 to 4; 20 to 2 | design |
 | D | Motocross with riders and people at the fence | the quarry | 10 to 18, not in rain | track and jumps exist |
 | E | Fireworks from a barge; hot-air balloons to ride in | the Hudson; the hills | 21; 5:30 to 9 | design |
@@ -57,6 +57,23 @@ One table in the game holds every event: place, name, hours, what the weather do
 **What blows do to it:** they stop the engine and no more (`Vehicle::KNOCKOUT`): its tank is out, so it never burns from a crash, and the driver hangs in a harness.
 
 **Kinds have names in a save** (`VEH_TAG`), because their numbers move with every new one; files from before are read as they were meant. Every table with a row for each kind refuses to be compiled when one is missing. Both have a test in `suite save`.
+
+## Crunch Night
+Section 32, `struct CrunchNight`. **Nobody is moved by magic while somebody looks.** Every car of the evening is a vehicle like all others; drivers and crew work its pedals and its wheel (`VehCtl`), and what they do to each other is what the physics of a crash does. Only what nobody sees is put in its place at once (`unseen`).
+
+**An evening** goes round in phases: `COME` (each is called by name, drives once round the bowl for the people and takes his place, two rows tail to tail), `SET` (three bells, the gate falls), `HEAT`, `WON` (the winner spins and hoots), `CLEAR` (whoever still runs limps home, the crew fetches the others), `REST`. One round takes four to six minutes. Whoever comes by finds a heat that has been going on without him (`arrive`), farther away than 240 m there is nothing to compute.
+
+**The drivers** have two numbers each, fury and wits (`derby::ENTRANT`). The clever ones hit with the trunk and aim for the radiator, the furious ones come faster and wait less. They choose their prey anew every two seconds: near, ahead or behind, side on, standing still, or because it hit them last. They back off for a run-up, rock themselves loose, brake before the wall. An engine (`left`) dies of blows: most at the radiator, least at the trunk, less for the one who rammed. Out is also who stands still for ten seconds or hits nobody for thirty; the longer somebody has not hit anybody, the nearer prey he takes. A heat lasts one to two minutes.
+
+**The gate** is a real wall: 9 m of steel on two cables that falls when the third bell has rung, never on somebody, and goes up on a winch. **The crew**: two cars with an amber lamp back in through it, one at a time, put a hook on the wreck, pull it up with a winch (24 m of cable that pulls and does not push), swap the cable for a bar, and drag it through its bay in the pits, so that it stands where it belongs. In the pits somebody hammers for half a minute, dents become smaller, sparks fly.
+
+**He drives himself** (job `DERBY`): at the sign PITS, $50. While it is dark for a moment everybody gets to his place, he sits in THE RENTAL, white, 00. The board says how many are left, a bar how his engine does. $50 for each hard hit, $1,500 for the last car running and $500 more with every heat he has won, $600 and $300 for the next two. With every win the others get faster, cleverer, and more after him. After the third the rental stands outside his place. In the bowl the camera stands higher and farther back, for the blows come from the side. If somebody walks into a running heat there is a red flag and everybody stops.
+
+**The mud under the lamps** glittered white from afar, because its relief was finer than a pixel: where wet things shine the relief has to be coarser than that. Puddles are flat, dark water that mirrors the lamps.
+
+**Mistakes found on the way,** each with a limit in `suite derby` (30 of them): half of the cars had the colour of somebody else (`Cars::spawn` rolls the dice for it); head-on crashes counted for neither driver, so half a heat was sent off for being shy; wrecks were pulled through their bays into the lane, where everything got stuck for three minutes; a crew that was put back kept its cable on the last wreck; whoever was overtaken on the way in could not get to his place any more.
+
+`lab heats [n] [hour]` plays heats and says how they went (`LAB_WHO=1`: everybody every ten seconds, `LAB_PICS`: a plan of all ways), `lab derby [hour]` is the evening in pictures, `lab entry [n] [hour]` a robot at the wheel of the rental.
 
 ## G. The small desert (design, not built)
 **Where.** South of Palisade Heights, on the far side of the noise wall: x -2700 to -1260, z 1200 to 2480 (9 by 8 tiles of 160 m). The skyline of Manhattan stands across the river in the east, Knuckle Mountain in the north-west. The way there: Palisade Avenue (x -1560) goes on south from Edgewater Street, 13 m east of the quarry, through the woods and a gap in the wall.

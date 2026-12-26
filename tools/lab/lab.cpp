@@ -21,6 +21,7 @@
 #include "land.inc"
 #include "crowd.inc"
 #include "fair.inc"
+#include "derby.inc"
 #include "suite.inc"
 
 namespace lab {
@@ -103,6 +104,9 @@ static const struct Test {
     {"fair", "[hour]", true, [](const Args &q) { return fairShow(q.num(2, 20.5f)), 0; }},
     {"fairclose", "", false, [](const Args &) { return fairClose(), 0; }},
     {"fairfolk", "[hour]", true, [](const Args &q) { return fairFolk(q.num(2, 20.5f)), 0; }},
+    {"derby", "[hour]", true, [](const Args &q) { return derbyShow(q.num(2, 21)), 0; }},
+    {"entry", "[how many] [hour]", true, [](const Args &q) { return derbyJoin(q.whole(2, 1), q.num(3, 21)), 0; }},
+    {"heats", "[how many] [hour]", false, [](const Args &q) { return derbyHeats(q.whole(2, 3), q.num(3, 19)), 0; }},
     // animals
     {"zoo", "[hour]", true, [](const Args &q) { return zoo_(q.num(2, 15)), 0; }},
     {"zoowatch", "[x] [z] [hour] [minutes] [pictures]", true, [](const Args &q) { return zooWatch({q.num(2, -190), 0, q.num(3, 1)}, q.num(4, 15), q.num(5, 3), q.whole(6, 8)), 0; }},
