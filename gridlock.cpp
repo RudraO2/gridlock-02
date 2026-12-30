@@ -52734,9 +52734,9 @@ struct Audio : Mixer {
     radio.want.store(++serial << 8 | st, std::memory_order_release);
   }
   // The B key: the next station at the wheel, the tape on or off anywhere else.
-  void button() {
+  void button(int way = 1) {  // way: -1 back one station
     if (hero.riding() && hero.veh >= 0 && cars.v[hero.veh].s().cls != VC_BICYCLE) {
-      tune((station + 1) % ST_N);
+      tune((station + ST_N + way) % ST_N);
       play(SX_CLICK, .25f, 0, 1.3f);
     } else
       music = !music;
@@ -87936,6 +87936,7 @@ static const KeySheet &keySheet(int g) {
                                  {"Z", "Replay"},
                                  {"C", "Camera"},
                                  {"B", "Next radio station"},
+                                 {"SHIFT B", "Station before"},
                                  {FULL_KEY, "Full screen"}}};
   static const KeySheet S[GU_N] = {
       {"ON FOOT",
@@ -92580,7 +92581,7 @@ struct Game {
       front.openMap(true);
       return;
     }  // M is a grab in the air and the map everywhere else
-    if (pressed(K_MUSIC)) snd.button();
+    if (pressed(K_MUSIC)) snd.button(in.down[K_MANUAL] ? -1 : 1);
     if (pressed(K_HELP)) hud.help = !hud.help;
     pressed(K_FULL);
     if (pressed(K_HUD) && mode == PLAY) hud.hidden = !hud.hidden;
