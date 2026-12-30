@@ -90380,6 +90380,12 @@ struct Chart {
     n_ = {cosf(na), sinf(na)};
     ink.disc(cx + n_.x * (r + 2), cy + n_.y * (r + 2), 8.5f, Ink::C(Ink::CAB), 1.4f, Ink::C(Ink::NIGHT));
     ink.text(FN_CAPS, 11.5f, cx + n_.x * (r + 2), cy + n_.y * (r + 2), Ink::C(Ink::NIGHT), "N", 0);
+    if (gDash.goalOn || gDash.pinOn) {
+      const vec3 aim = gDash.goalOn ? gDash.goal : gDash.pin;
+      Ink::Fx o;
+      o.ol = 2;
+      ink.text(FN_DIN, 15, cx, cy + r - 17, Ink::C(gDash.goalOn ? 0xffc531 : 0xff8cc2), fmt("%.0f FT", len(flat(aim - s.pos)) * 3.28f), 0, o);
+    }
     vec2 me = e.to({s.pos.x, s.pos.z});
     Ink::Fx fx;
     fx.ol = 1.8f;
