@@ -88628,6 +88628,7 @@ struct Hud {
   int dialVeh = -1;
   uint32_t dialGen = 0;
   std::string dialName;
+  float peak = 0;  // the fastest of this ride, in what the dial counts
   void dial(const Snap &s, float dt) {
     const Vehicle *c = s.veh >= 0 && s.veh < VEH_MAX ? &cars.v[s.veh] : nullptr;
     bool on = c && c->on && (s.mode == PM_CAR || s.mode == PM_BIKE);
@@ -88637,6 +88638,7 @@ struct Hud {
       dialGen = c->gen;
       dialName = c->s().name;
       nameT = 0;
+      peak = 0;
     }
     if (!on) {
       if (s.mode != PM_ENTER) dialVeh = -1;
@@ -88673,6 +88675,12 @@ struct Hud {
       vec2 d{cosf(a), sinf(a)}, o{cx, cy};
       ink.line(o + d * (r - 11.f), o + d * (big ? r - 20.f : r - 16.f), big ? 2.2f : 1.4f, C(Ink::PAPER, big ? .95f : .55f));
       if (big) ink.text(FN_DIN, 14.5f, cx + d.x * (r - 31), cy + d.y * (r - 31), C(Ink::PAPER, .92f), fmt("%d", v), 0);
+    }
+    peak = std::max(peak, mph);
+    if (peak > 3) {
+      const float a = a0 + sp * sat(peak / top);
+      const vec2 d{cosf(a), sinf(a)}, o{cx, cy};
+      ink.line(o + d * (r - 2.f), o + d * (r + 6.f), 3, C(Ink::GO));
     }
     {
       float a = a0 + sp * sat(needle / top);
