@@ -88624,6 +88624,10 @@ struct Hud {
         if (i == 4 - st && fallT < .5f) ink.icon(IC_STAR, sx, y + 15, 25 + 70 * fallT, C(0xffffff, 1 - 2 * fallT));  // the one that has just gone
       }
       y += 34 * heatA;
+      if (lost) {
+        ink.text(FN_CAPS, 13, xr, y + 5, C(Ink::CAB, heatA), "OUT OF SIGHT", 1, ol(2.2f));
+        y += 17;
+      }
     }
     take(xr - 205, 16, 220, y - 12);
     cornerY = y;
