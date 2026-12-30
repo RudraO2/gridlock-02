@@ -70148,6 +70148,7 @@ struct Player {
       if (len(t[i].p - p) < len(t[b].p - p)) b = i;
     return t[b];
   }
+  static long bill(long cash) { return std::min(cash / 2, std::max(100L, std::min(500L, cash / 10))); }  // what the hospital or the judge takes
   float black() const { return fadeT; }  // 0 clear .. 1 black, for the camera
   void ending(float dt) {
     hero.deadT += dt;
@@ -70173,7 +70174,7 @@ struct Player {
     hero.armor = 0;
     hero.heat = 0;
     hero.stamina = 1;
-    hero.cash -= std::min(hero.cash / 2, std::max(100L, std::min(500L, hero.cash / 10)));
+    hero.cash -= bill(hero.cash);
     for (int i = 1; i < WP_N; i++)
       if (law) {  // the police keep what they find on him, the hospital hands it back
         hero.has[i] = false;
@@ -89632,6 +89633,8 @@ struct Hud {
     std::string n = std::string("NEXT STOP:  ") + r.name;
     float b = sat((q - 1.1f) * 4);
     ink.text(FN_CAPS, 22, X, y + 128, C(Ink::PAPER, b), n, 0, ol(2.4f));
+    if (const long c = Player::bill(hero.cash); c > 0 && (hero.dead || hero.busted))
+      ink.text(FN_CAPS, 17, X, y + 158, C(Ink::STOP, b), (hero.busted ? "BAIL  -$" + commas(c) + ",  AND THE POLICE KEEP YOUR WEAPONS" : "HOSPITAL BILL  -$" + commas(c)), 0, ol(2.4f));
   }
   void tape(const Replay &r, float dt) {  // camcorder overlay
     t += dt;
