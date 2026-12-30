@@ -89657,6 +89657,16 @@ struct Hud {
     ink.text(FN_TAPE, 22, x, H - b - 47, w, fmt("%s %d:%02d", m >= 720 ? "PM" : "AM", hh ? hh : 12, m % 60), -1, o);
     ink.text(FN_TAPE, 22, x, H - b - 20, w, "OCT 12 2002", -1, o);
     ink.text(FN_TAPE, 22, W_ - x, H - b - 20, w, fmt("0:%02d:%02d:%02d", sec / 60 % 60, sec % 60, (int)(fmod(r.t, 120) / 4)), 1, o);
+    // how far it has played, one piece for each shot
+    {
+      const int n = (int)r.shots.size();
+      const float pw_ = (W_ - 2 * x) / std::max(1, n), done = sat((float)((r.t - s.a) / std::max(1.0, s.b - s.a)));
+      for (int i = 0; i < n; i++) {
+        ink.box(x + i * pw_, H - b - 6, pw_ - 3, 3, 1, C(0xf4f4ee, .22f));
+        const float k = i < (int)r.cur ? 1.f : i == (int)r.cur ? done : 0.f;
+        if (k > 0) ink.box(x + i * pw_, H - b - 6, (pw_ - 3) * k, 3, 1, C(Ink::CAB));
+      }
+    }
     // caption bar: what it was, how to leave
     static const char *back[] = {"Walk on", "Skate on", "Drive on", "Ride on", "Back", "Swim on", "Back"};
     const char *go_ = back[std::max(0, std::min(6, r.snap.mode))];
