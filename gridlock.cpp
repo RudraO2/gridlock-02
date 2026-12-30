@@ -91864,7 +91864,11 @@ struct Front {
             {"Wrecks", fmt("%d", q.wrecks)},
             {"Busted", fmt("%d", q.busts)},
             {"Wiped out", fmt("%d", q.wipes)},
-            {"Trick score", commas(sk8.score)}};
+            {"Trick score", commas(sk8.score)},
+            {"Jobs done", fmt("%d of %d", __builtin_popcount(missions.done), DEF_N)},
+            {"Lost tapes", fmt("%d of %d", (int)places.tapes, TAPE_N)},
+            {"Stunt jumps", fmt("%d of %d", (int)places.jumps, JUMP_N)},
+            {"Street races", fmt("%d of %d", __builtin_popcount(missions.raced), RACE_N)}};
   }
   void summary(float x, float y, float w) {
     auto f = figures();
@@ -91892,12 +91896,12 @@ struct Front {
     ink.checkRow(x + 22, y + 56, w - 44, 3.6f, .85f);
     float cw = (w - 56) / 2;
     for (size_t i = 0; i < f.size(); i++) {
-      float xx = x + 28 + (i % 2) * cw, yy = y + 92 + (i / 2) * 37;
+      float xx = x + 28 + (i % 2) * cw, yy = y + 88 + (i / 2) * 30;
       ink.fit(FN_BODY, 18, xx, yy, C(Ink::PAPER), f[i].first, cw * .56f);
       ink.text(FN_STEN, 24, xx + cw - 26, yy, C(0xffffff), f[i].second, 1);
-      ink.box(xx, yy + 17, cw - 26, 1.2f, 0, C(Ink::DUST, .35f));
+      ink.box(xx, yy + 14, cw - 26, 1.2f, 0, C(Ink::DUST, .35f));
     }
-    float yy = y + 92 + 6 * 37 + 18;
+    float yy = y + 88 + 8 * 30 + 10;
     double all = 1;
     for (double q : tally.way) all += q;
     static const char *N[4] = {"On foot", "On the board", "At the wheel", "On two wheels"};
