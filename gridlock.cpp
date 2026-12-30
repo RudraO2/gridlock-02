@@ -91186,7 +91186,7 @@ static struct Choice {
 struct Tally {  // since the game was started
   double way[4] = {};
   int stolen = 0, crashes = 0, wrecks = 0, busts = 0, wipes = 0;
-  float air = 0, top = 0;
+  float air = 0, top = 0, airBefore = 0;  // airBefore: the record as it stood when this jump began
   long earned = 0, cashWas = 40;
   double secs = 0;
   float airT = 0;
@@ -91227,10 +91227,13 @@ struct Tally {  // since the game was started
       up = !(c.contact[0] || c.contact[1] || c.contact[2] || c.contact[3]) && len(c.v) > 3;
     }
     if (up) {
+      if (airT == 0) airBefore = air;
       airT += dt;
       if (airT > .35f) air = std::max(air, airT);
-    } else
+    } else {
+      if (airT > 1 && airBefore > 0 && airT > airBefore) gDash.hint(fmt("New longest jump: %.1f s", airT), 3);
       airT = 0;
+    }
   }
 };
 
