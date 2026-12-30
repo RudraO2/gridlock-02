@@ -90738,7 +90738,7 @@ struct SaveData {
     v.num("graphics", look, -1, 2);
     v.num("times", times, 0, 1);
     v.num("mouse", gain, 0, 4);
-    v.num("weather", sky, 0, 3);
+    v.num("weather", sky, 0, 4);
     v.num("traffic", cars, 0, 3);
     v.num("radio_off", mute, 0, 1);
     v.row("camera", view, 2, 0, 2);
@@ -91317,8 +91317,8 @@ struct Front {
     traffic.level = LEVEL[cars];
     if (!sky) return;
     auto to = [&](float &v, float w, float k) { v = v < w ? std::min(w, v + k * dt) : std::max(w, v - k * dt); };
-    to(gEnv.rain, sky == 2 ? .85f : 0, .25f);
-    to(gEnv.wet, sky == 2 ? 1.f : 0, sky == 2 ? .10f : .03f);
+    to(gEnv.rain, sky == 2 ? .85f : sky == 4 ? .3f : 0, .25f);
+    to(gEnv.wet, sky == 2 ? 1.f : sky == 4 ? .5f : 0, sky == 2 || sky == 4 ? .10f : .03f);
     to(gEnv.fog, sky == 3 ? .75f : 0, .15f);
   }
   static int dayPart(float h) {
@@ -91366,7 +91366,7 @@ struct Front {
         h = H[(dayPart(h) + d + 7) % 7];
       } break;
       case O_SKY:
-        sky = (sky + d + 4) % 4;
+        sky = (sky + d + 5) % 5;
         break;
       case O_CARS:
         cars = (cars + d + 4) % 4;
@@ -91413,7 +91413,7 @@ struct Front {
   int opts() const { return (int)lines().size(); }
   float optH = 40;  // how high a line of that page is
   std::string optValue(int i) const {
-    static const char *D[] = {"DAWN", "MORNING", "NOON", "AFTERNOON", "GOLDEN HOUR", "NIGHT", "MIDNIGHT"}, *S[] = {"AS IT COMES", "CLEAR", "RAIN", "FOG"},
+    static const char *D[] = {"DAWN", "MORNING", "NOON", "AFTERNOON", "GOLDEN HOUR", "NIGHT", "MIDNIGHT"}, *S[] = {"AS IT COMES", "CLEAR", "RAIN", "FOG", "DRIZZLE"},
                       *G[] = {"SLOW", "EASY", "NORMAL", "QUICK", "FAST"},
                       *T[] = {"NEARLY NONE", "LIGHT", "BUSY", "RUSH HOUR"}, *Q[] = {"LOW", "MEDIUM", "HIGH"};
     return i == O_MUSIC     ? snd.music ? "ON" : "OFF"
