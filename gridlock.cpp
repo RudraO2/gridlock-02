@@ -499,6 +499,7 @@ enum Key {
   K_OK,
   K_FIRE,
   K_AIM,
+  K_HUD,
   K_COUNT
 };  // F G H E Q X V T 1-5 RETURN, left mouse (or ctrl), right mouse
 struct Input {
@@ -87923,9 +87924,11 @@ static const KeySheet &keySheet(int g) {
                                  {"Z", "Replay"},
                                  {"C", "Camera"},
                                  {"B", "Music on / off"},
+                                 {"Y", "Hide the HUD"},
                                  {FULL_KEY, "Full screen"}}},
                         DIAL = {"GAME",
                                 {{"M", "City map"},
+                                 {"Y", "Hide the HUD"},
                                  {"TAB", "This list"},
                                  {"P", "Pause, options"},
                                  {"Z", "Replay"},
@@ -88070,7 +88073,7 @@ static std::string fingerWords(const std::string &s) { return s; }
 
 struct Hud {
   typedef Ink::Fx Fx;
-  bool help = false;
+  bool help = false, hidden = false;  // hidden: Y, for the bare picture
   float helpA = 0, t = 0;
   mat4 VP;
   struct Box {
@@ -91980,6 +91983,7 @@ struct Front {
       ui.begin(pw, ph);
       player.sight(v);
       ui.flush(fb, pw, ph);
+      Ink::Dim bare(ink, hud.hidden && !hud.help ? 0.f : 1.f);
       hud.live(sk8, s, v, dt);
       if (!gTouch) hud.take(20, ink.H - 206, 184, 206);
       Ink::Dim d(ink, (hero.dead || hero.busted ? sat(1 - hero.deadT * 2.5f) : 1.f) * (1 - hud.sceneA));
@@ -92570,6 +92574,7 @@ struct Game {
     if (pressed(K_MUSIC)) snd.button();
     if (pressed(K_HELP)) hud.help = !hud.help;
     pressed(K_FULL);
+    if (pressed(K_HUD) && mode == PLAY) hud.hidden = !hud.hidden;
     bool cam_ = pressed(K_CAM), pause = pressed(K_PAUSE), rep = pressed(K_REPLAY);
     if (mode == REPLAY) {
       if (pause || in.hit[K_OLLIE] || in.hit[K_OK] || in.hit[K_ENTER]) {
@@ -92774,7 +92779,7 @@ static int mapKey(int code) {
       {46, K_METHOD},     {6, K_REPLAY},      {8, K_CAM},        {15, K_RESET}, {11, K_MUSIC}, {35, K_PAUSE}, {53, K_PAUSE}, {48, K_HELP},
       {3, K_ENTER},       {5, K_BOARD},       {4, K_HORN},       {14, K_ACT},   {12, K_Q},     {7, K_X},      {9, K_V},      {17, K_T},
       {18, K_1},          {19, K_2},          {20, K_3},         {21, K_4},     {23, K_5},     {36, K_OK},    {76, K_OK},    {SRC_SHIFT, K_MANUAL},
-      {SRC_CTRL, K_FIRE}, {SRC_LEFT, K_FIRE}, {SRC_RIGHT, K_AIM}};
+      {SRC_CTRL, K_FIRE}, {SRC_LEFT, K_FIRE}, {SRC_RIGHT, K_AIM}, {16, K_HUD}};
   for (auto &q : k)
     if (q.first == code) return q.second;
   return -1;
