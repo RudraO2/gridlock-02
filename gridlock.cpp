@@ -91751,6 +91751,10 @@ struct Front {
     } else {
       header(page == HOME ? "PAUSED" : page == KEYS ? "CONTROLS" : page == STATS ? "STATS" : "OPTIONS", 66, 88);
       column(74, 200, 1);
+      if (page == HOME) {
+        const int m = (int)(fmodf(gEnv.hour + 24, 24.f) * 60), hh = m / 60 % 12;
+        ink.text(FN_BODY, 17, 70, 148, C(Ink::PAPER, .85f), fmt("%d:%02d %s,  %s", hh ? hh : 12, m % 60, m >= 720 ? "PM" : "AM", placeName(hero.p)), -1, Hud::ol(2));
+      }
     }
     if (page == HOME) {
       foot({{"W S", "Choose"}, {"ENTER", "Select"}, title ? KeyRow{"MOUSE", "Works too"} : KeyRow{"ESC", "Back to the street"}});
