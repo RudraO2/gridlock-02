@@ -88481,6 +88481,13 @@ struct Hud {
         }
       }
     }
+    if (const int w = hero.weapon, mag = ARMS[w].mag; hero.mode == PM_FOOT && mag > 1 && hero.clip[w] <= mag / 4 && hero.ammo[w] > hero.clip[w] && player.loadT < 0 && player.scope < .5f && !hero.dead && !gTouch) {
+      const float a = fmodf(t, .8f) < .55f ? 1.f : .45f, kw = gPad ? 0 : ink.keyW("R", 14) + 8, tw = ink.width(FN_STEN, 19, "RELOAD");
+      const float left = x - (kw + tw) * .5f;
+      Ink::Dim d(ink, a);
+      if (!gPad) ink.key(left, y + 74, "R", 14);
+      ink.text(FN_STEN, 19, left + kw, y + 74, C(hero.clip[w] ? Ink::CAB : Ink::STOP), "RELOAD", -1, ol(2.4f));
+    }
     const float ht = player.hitT, life_ = player.hitLast ? .42f : .20f;
     if (ht < life_ && hero.mode != PM_RAGDOLL) {  // four short strokes: that one sat. Red: the last one
       const float k = ht / life_, o = (player.hitLast ? 9 : 7) + 5 * k, L = player.hitLast ? 11 : 8;
