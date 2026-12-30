@@ -88411,6 +88411,12 @@ struct Hud {
     const float bump = places.shopT < .3f ? sinf(places.shopT * 60) * (places.deal ? 0 : 5) * (1 - places.shopT / .3f) : 0;
     ink.box(rx, y + 74, w - 390, 128, 10, C(Ink::PAPER, .08f));
     ink.icon(at < 0 ? IC_SHIELD : gunIcon(at), rx + (w - 390) * .5f + bump, y + 138, 104, C(Ink::PAPER));
+    {
+      const std::string have = at < 0                                  ? (hero.armor > 0 ? fmt("Vest: %.0f%% left", hero.armor * 100) : std::string())
+                               : ARMS[at].cap && player.owns(at) ? fmt("You carry %d", hero.ammo[at])
+                                                                 : std::string();
+      if (!have.empty()) ink.text(FN_BODY, 15, x + w - 34, y + 190, C(Ink::PAPER, .8f), have, 1);
+    }
     auto line = [&](const char *n, float v, float yy) {
       ink.text(FN_BODY, 16, rx, yy, C(Ink::PAPER, .75f), n);
       segments(rx + 92, yy - 5, w - 390 - 92, 10, v, 10, C(Ink::CAB), C(Ink::PAPER, .14f));
