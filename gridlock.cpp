@@ -88722,7 +88722,7 @@ struct Hud {
     ink.shade(x - 84, y - 38, 168, 82, 12, 8, C(0, .4f));
     ink.box(x - 80, y - 36, 160, 78, 10, C(Ink::NIGHT, .86f));
     ink.text(FN_STEN, 40, x, y - 4, C(late && fmodf(t, .3f) < .15f ? Ink::STOP : 0xffffff), fmt("%.0f", ft), 0, ol(2.4f, 0x1b1920));
-    ink.text(FN_CAPS, 12, x, y + 27, C(Ink::CAB), "FEET", 0);
+    ink.text(FN_CAPS, 12, x, y + 27, C(Ink::CAB), fmt("FEET    %.0f FT/S DOWN", std::max(0.f, -s.vel.y) * 3.28f), 0);
     take(x - 84, y - 38, 168, 82);
   }
   // The car from above: each part takes the colour of its state.
