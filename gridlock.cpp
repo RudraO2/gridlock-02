@@ -90465,7 +90465,7 @@ struct Chart {
         p.y = std::max(0.f, W.ground(p.x, p.z, 200).y);
         gDash.pin = p;
         gDash.pinOn = true;
-        flash = "PIN SET";
+        flash = fmt("PIN SET,  %.0f FT AWAY", len(flat(p - hero.p)) * 3.28f);
         snd_ = 1;
       }
       flashT = 0;
@@ -90674,7 +90674,7 @@ struct Chart {
     }
     if (flashT < 1.5f) {
       float q = sat(flashT * 9) * sat((1.5f - flashT) * 4);
-      ink.text(FN_STEN, 30, W_ * .5f, H - 92, Ink::C(flash == "PIN SET" ? 0xff8cc2 : Ink::PAPER, q), flash, 0, [] {
+      ink.text(FN_STEN, 30, W_ * .5f, H - 92, Ink::C(!flash.compare(0, 7, "PIN SET") ? 0xff8cc2 : Ink::PAPER, q), flash, 0, [] {
         Ink::Fx f;
         f.ol = 2.5f;
         f.drop = 2;
