@@ -88810,7 +88810,11 @@ struct Hud {
       Fx f;
       f.track = .04f;
       ink.text(FN_DIN, 19, x + 12, y + .5f, C(0xffffff), street, -1, f);
-      take(x, y - 13, w, 26);
+      static const char *WAY[] = {"E", "SE", "S", "SW", "W", "NW", "N", "NE"};  // yaw 0 looks east, a quarter turn on is south
+      const char *way = WAY[((int)lround(s.heading / (PI / 4)) % 8 + 8) % 8];
+      ink.box(x + w + 5, y - 13, 34, 26, 4, C(Ink::NIGHT, .82f));
+      ink.text(FN_DIN, 17, x + w + 22, y + .5f, C(Ink::CAB), way, 0);
+      take(x, y - 13, w + 39, 26);
     }
     if (a > .01f && dist) {
       const float up = b > .01f ? 1.f : 0.f;
