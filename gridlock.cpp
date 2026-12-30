@@ -90679,7 +90679,8 @@ struct Chart {
     for (auto &e :
          gTouch ? std::vector<K>()
                 : std::vector<K>{K{"W A S D", "Move"}, K{"Q E", "Zoom"}, K{"ENTER", gDash.pinOn && len(eye.to({gDash.pin.x, gDash.pin.z}) - cur) < 16 ? "Remove pin" : "Set a pin"},
-                                 K{"R", "Find me"}, K{"M", "Back"}}) {
+                                 K{"R", "Find me"}, K{gDash.goalOn || gDash.pinOn ? "G" : "", gDash.goalOn ? "Destination" : "My pin"}, K{"M", "Back"}}) {
+      if (!*e.k) continue;
       x += ink.keys(x, y, e.k, 13) + 8;
       ink.text(FN_BODY, 16, x, y, Ink::C(Ink::PAPER), e.d);
       x += ink.width(FN_BODY, 16, e.d) + 24;
@@ -91549,6 +91550,11 @@ struct Front {
       }
       if (in.hit[K_RESET]) {
         chart.look = {hero.p.x, hero.p.z};
+        chart.cur = {ink.W * .5f, ink.H * .5f};
+      }
+      if (in.hit[K_BOARD] && (gDash.goalOn || gDash.pinOn)) {
+        const vec3 to = gDash.goalOn ? gDash.goal : gDash.pin;
+        chart.look = {to.x, to.z};
         chart.cur = {ink.W * .5f, ink.H * .5f};
       }
       vec2 m{(float)(in.down[K_RIGHT] - in.down[K_LEFT]), (float)(in.down[K_DOWN] - in.down[K_UP])};
