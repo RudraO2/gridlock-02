@@ -517,6 +517,8 @@ struct Input {
 static bool gTouch = false;  // somebody plays with his fingers: there are buttons on the picture and no keys in the hints
 static bool gPad = false;    // or with a gamepad
 static bool gMenu = false;   // the hints being drawn are those of the menus, where a gamepad's buttons mean something else
+static bool gMetric = false;  // speeds in kilometres an hour (OPTIONS)
+static float speedOf(float ms) { return ms * (gMetric ? 3.6f : 2.237f); }
 static float gBuzz = 0;      // what its light motor should do for a moment, 0..1: shots
 static float gTime = 0;  // world time in seconds; drives water, signs and signals (rewinds during replay)
 
@@ -88641,11 +88643,11 @@ struct Hud {
     nameT += dt;
     if (dialA < .02f || !c || !c->on) return;
     const VehSpec &q = c->s();
-    const float r = 84, cx = ink.W - 28 - r, cy = ink.H - 28 - r + 50 * (1 - dialA), mph = len(c->v) * 2.237f;
+    const float r = 84, cx = ink.W - 28 - r, cy = ink.H - 28 - r + 50 * (1 - dialA), mph = speedOf(len(c->v));  // or km/h
     bool pedal = q.cls == VC_BICYCLE;
     Ink::Dim dim(ink, dialA);
     Ink::Shift low(ink, cx, cy, gTouch ? ink.W * .5f : cx, gTouch ? ink.H - 76 : cy, gTouch ? .72f : 1);
-    int top = pedal ? 40 : (int)ceilf(q.vmax * 2.237f * 1.08f / 20) * 20, step = top > 160 ? 40 : top > 60 ? 20 : 10;
+    int top = pedal ? (gMetric ? 60 : 40) : (int)ceilf(speedOf(q.vmax) * 1.08f / 20) * 20, step = top > 160 ? 40 : top > 60 ? 20 : 10;
     const float a0 = PI * .76f, sp = PI * 1.48f;
     needle = damp(needle, mph, 14, dt);
     ink.shade(cx - r - 5, cy - r - 2, 2 * r + 10, 2 * r + 12, r + 6, 9, C(0, .45f));
@@ -88678,7 +88680,7 @@ struct Hud {
       ink.disc(cx, cy, 9, C(0x2b2932), 1.4f, C(0x5b5762));
     }
     ink.text(FN_STEN, 35, cx, cy + 35, C(0xffffff), fmt("%.0f", mph), 0, ol(2.4f, 0x1b1920));
-    ink.text(FN_CAPS, 10.5f, cx, cy + 57, C(Ink::CAB), "MPH", 0);
+    ink.text(FN_CAPS, 10.5f, cx, cy + 57, C(Ink::CAB), gMetric ? "KM/H" : "MPH", 0);
     if (q.heli()) {
       const float up_ = c->p.y - std::max(W.ground(c->p.x, c->p.z, c->p.y + 1).y, waterY(c->p.x, c->p.z));
       ink.text(FN_CAPS, 13, cx, cy + 74.5f, C(Ink::PAPER), fmt("%.0f FT", std::max(0.f, up_) * 3.28f), 0);
@@ -90683,7 +90685,7 @@ struct SaveData {
   int aim = 0, heats = 0;
   double secs = 0, way[4] = {};
   bool gone = false, asked = false, pinned = false;  // gone: the Vesper at the barricade has been taken; asked: Murray has rung about his cars
-  bool music = true, shake = true, invert = false, mute = false, belt = false, times = false;
+  bool music = true, shake = true, invert = false, mute = false, belt = false, times = false, metric = false;
   int look = -1;
   int gain = 2, sky = 0, cars = 1, view[2] = {};  // the options, which outlive a game. cars: how much traffic. mute: car radios stay off; view: the cameras
   bool begun() const { return jobs || secs >= 1; }
@@ -90740,6 +90742,7 @@ struct SaveData {
     v.num("traffic", cars, 0, 3);
     v.num("radio_off", mute, 0, 1);
     v.row("camera", view, 2, 0, 2);
+    v.num("metric", metric, 0, 1);
   }
   // What fits by itself but not together.
   void mend() {
@@ -91322,7 +91325,7 @@ struct Front {
     h = fmodf(h + 24, 24.f);
     return h < 5 ? 6 : h < 7.5f ? 0 : h < 11 ? 1 : h < 14 ? 2 : h < 17.6f ? 3 : h < 19.6f ? 4 : h < 23 ? 5 : 6;
   }
-  enum Opt { O_MUSIC, O_SHAKE, O_INVERT, O_GAIN, O_HOUR, O_SKY, O_CARS, O_BELT, O_LOOK, O_COST, O_PICTURE, O_TEST, O_N };
+  enum Opt { O_MUSIC, O_SHAKE, O_INVERT, O_GAIN, O_HOUR, O_SKY, O_CARS, O_BELT, O_UNITS, O_LOOK, O_COST, O_PICTURE, O_TEST, O_N };
   std::vector<int> lines() const {  // of that page
     std::vector<int> o;
     for (int i = 0; i < O_N; i++) {
@@ -91371,6 +91374,9 @@ struct Front {
       case O_BELT:
         player.belt = !player.belt;
         break;
+      case O_UNITS:
+        gMetric = !gMetric;
+        break;
       case O_LOOK:
         look = ((look < 0 ? R.tier : look) + d + 3) % 3;  // takes effect when the page is left
         break;
@@ -91417,6 +91423,7 @@ struct Front {
            : i == O_HOUR    ? D[dayPart(title ? startHour : gEnv.hour)]
            : i == O_SKY     ? S[sky]
            : i == O_CARS    ? T[cars]
+           : i == O_UNITS   ? gMetric ? "KM/H" : "MPH"
            : i == O_LOOK    ? Q[look < 0 ? R.tier : look]
            : i == O_COST    ? gWatch.on ? "SHOWN" : "OFF"
            : i == O_PICTURE ? choice.want ? "NEW PICTURE" : "OLD PICTURE"
@@ -91788,8 +91795,8 @@ struct Front {
     }
   }
   void options(float x, float y, float w) {
-    static const char *N[O_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Traffic", "Seat belt", "Graphics", "Cost of a picture", "Picture", "Speed test"};
-    static const int I[O_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_CAR, IC_HEART, IC_MAP, IC_WRENCH, IC_STAR, IC_FLAG};
+    static const char *N[O_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Traffic", "Seat belt", "Speed units", "Graphics", "Cost of a picture", "Picture", "Speed test"};
+    static const int I[O_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_CAR, IC_HEART, IC_ARROW, IC_MAP, IC_WRENCH, IC_STAR, IC_FLAG};
     ink.text(FN_STEN, 25, x + 28, y + 32, C(Ink::CAB), "HOW YOU LIKE IT");
     if (const std::string s = choice.words(); !s.empty()) ink.fit(FN_BODY, 17, x + 236, y + 33, C(Ink::PAPER), s, w - 236 - 110);
     ink.checkRow(x + 22, y + 56, w - 44, 3.6f, .85f);
@@ -91819,7 +91826,7 @@ struct Front {
             {"Money made", "$" + commas(q.earned)},
             {"Best combo", commas(sk8.best)},
             {"Biggest jump", fmt("%.1f s", q.air)},
-            {"Top speed", fmt("%.0f mph", q.top)},
+            {"Top speed", gMetric ? fmt("%.0f km/h", q.top * 1.609344f) : fmt("%.0f mph", q.top)},
             {"Rides taken", fmt("%d", q.stolen)},
             {"Crashes", fmt("%d", q.crashes)},
             {"Wrecks", fmt("%d", q.wrecks)},
@@ -92028,6 +92035,7 @@ void Saves::keep(SaveData &d) const {
   d.look = front.look;
   d.gain = front.gain;
   d.sky = front.sky;
+  d.metric = gMetric;
   d.cars = front.cars;
   d.mute = ears.mute;
   d.view[0] = cam.mode;
@@ -92043,6 +92051,7 @@ void Saves::options() const {
   front.look = d.look;
   front.gain = d.gain;
   front.sky = d.sky;
+  gMetric = d.metric;
   front.cars = d.cars;
   ears.mute = d.mute;
   cam.mode = d.view[0];
