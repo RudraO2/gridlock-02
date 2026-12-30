@@ -91763,6 +91763,10 @@ struct Front {
         summary(W_ - 340, 200, 296);
       else {
         Hud::Fx f = Hud::ol(2, 0x101010, 1);
+        static const char *TIP[] = {"TAB shows every control for what you are doing.", "Lose the police: get out of sight, then out of the circle on the map.", "Z shows the last stunt or crash again.",
+                                    "Set a pin on the city map and a route leads you there.", "Every parked car can be taken.", "Hold T to see all your weapons at once."};
+        if (const float u = fmodf(t, 8.f); !gTouch && !gPad && !choice.back)
+          ink.fit(FN_BODY, 17, 74, H - 70, C(Ink::PAPER, .85f * sat(u * 2) * sat((8 - u) * 2) * smooth(1, 1.5f, t)), std::string("TIP:  ") + TIP[(int)(t / 8) % 6], W_ - 380, -1, Hud::ol(2));
         ink.text(FN_TAPE, 19, W_ - 44, H - 36, C(0xf4f4ee, .8f * smooth(1, 1.5f, t)), "OCT 12 2002", 1, f);
         ink.text(FN_BODY, 14, W_ - 44, H - 62, C(Ink::PAPER, .75f * smooth(1, 1.5f, t)), (choice.offered && R.phone ? "NEW PICTURE, " : "") + built(), 1, Hud::ol(1.6f));
         if (choice.back) ink.fit(FN_BODY, 19, 74, H - 40, C(Ink::PAPER, a), "The new picture did not get through its start, so this is the old one. OPTIONS has both.", W_ - 380, -1, Hud::ol(2));
