@@ -88699,6 +88699,7 @@ struct Hud {
       ink.box(cx - 10, cy + 65, 20, 18, 4, C(back < -.6f ? Ink::STOP : Ink::CAB));
       ink.text(FN_CAPS, 14, cx, cy + 74.5f, C(Ink::NIGHT), g, 0);
     }
+    if (c->siren) ink.text(FN_CAPS, 12, cx, cy - 27, C(fmodf(t, .5f) < .25f ? 0xff4b3a : 0x4b86ff), "SIREN", 0, ol(2, 0x1b1920));
     if (q.cls == VC_CAR)
       shape(*c, cx - r - 37, cy + 42);
     else if (c->health < .75f && !pedal)
